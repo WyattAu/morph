@@ -638,6 +638,17 @@ theorem agreeFwd_refl (acc : Flow) (hacc : HFlow)
     | broke => exact False.elim h
     | stuck => exact False.elim h
 
+/-- First-order expressions are never applications, so the print builtin's
+step declines on every first-order expression — print statements are
+themselves applications, hence outside the first-order scope this
+agreement quantifies over. -/
+theorem printStep_none_of_firstOrder {env : List (String × Syntax.Expr)}
+    {e : Syntax.Expr} (h : FirstOrder e) :
+    Morph.Interp.printStep env e = none := by
+  cases e with
+  | app hd args => exact absurd h (fun hco => nomatch hco)
+  | _ => rfl
+
 /-- Statement agreement at fuel `fuel`: all lowered statement runs
 agree and all lowered `while` runs agree. The `while` case of
 statements needs agreement at the same fuel, and loop bodies recurse
@@ -714,6 +725,7 @@ theorem agreeBoth : ∀ (fuel : Nat),
           simp only [toHIRStmt] at hs
           obtain ⟨e', he, rfl⟩ := toHIRStmt_map_arm hs
           simp only [runStmts, runHIRStmts]
+          rw [printStep_none_of_firstOrder hfo_e]
           cases hev : eval (ctxOf env) e with
           | none => exact Or.inl rfl
           | some v =>

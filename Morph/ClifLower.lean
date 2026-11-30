@@ -88,15 +88,25 @@ def unopInstr : Morph.MIR.UnOp → Nat → Nat → Option Instr
   | .notb, dst, src => some (.bnot dst src)
   | .not, _, _ => none
 
+/-- The builtins the D-4 fragment lowers to: effect-only runtime calls the
+driver imports from `morph-runtime`'s staticlib. v1 admits exactly one —
+`print`, one integer argument, no result (the D-4 gate on the argument's
+type lives in `inferBody`, which computes it). -/
+def builtinCall (fn : String) (args : List Morph.MIR.ValId)
+    (d : Morph.MIR.ValId) : Option Instr :=
+  match fn, args with
+  | "morph_print_i64", [v] => some (.call d fn [v] .unitType)
+  | _, _ => none
+
 /-- Encode one MIR instruction. The program context is optional and
-defaults to empty: with no program every callee is unknown, so the
-`call` case below reduces to the historic refusal and every existing
-statement about the one-argument form holds unchanged. Pass an explicit
-program to admit slotted calls (D-7 option B slice C1): the callee
+defaults to empty: user callees are unknown there, so the `call` case
+reduces to the historic refusal while the builtins still encode (the
+driver declares their imports — no program needed). Pass an explicit
+program to admit slotted user calls (D-7 option B slice C1): the callee
 must be known, take as many formals as actuals, and return a type with
 a CLIF slot (`clifTyOfTyp`, the marshal table — int, bool, string,
-pointer); effect-only calls (`dst = none`) and slotless results (unit,
-non-first-order) stay refused. -/
+pointer); effect-only user calls (`dst = none`) and slotless results
+(unit, non-first-order) stay refused. -/
 def instrEncode : Morph.MIR.Instr → (prog : Morph.MIR.Program := { funcs := [] }) →
     Option Instr
   | .const dst (.int n), _ => some (.iconst dst n)
@@ -104,6 +114,12 @@ def instrEncode : Morph.MIR.Instr → (prog : Morph.MIR.Program := { funcs := []
   | .unop dst op src _τ, _ => unopInstr op dst src
   | .call dst fn args, prog =>
       match Morph.MIR.findFunc prog fn, dst with
+      | none, some d =>
+          -- No such callee in the program: the builtins still encode (the
+          -- driver declares their imports — no program needed).
+          match builtinCall fn args d with
+          | some ci => some ci
+          | none => none
       | some callee, some d =>
           match clifTyOfTyp callee.retType with
           | some _ =>
@@ -185,22 +201,47 @@ theorem blockEncode_params {params : List (Reg × Typ)}
 @[simp] theorem instrEncode_load (dst loc : Nat) (cap : Capability) :
     instrEncode (.load dst loc cap) = none := rfl
 
-/-- Stage C item C8b, default program: with no program every callee is
-unknown, so `call` has no encoding and no call-bearing block reaches the
-target. Slice A named the target call (`Instr.call`); slices B1/C1
-admit slotted calls under an explicit program (see `callResolved`). The
-call/sig model itself lives additively in `Morph.ClifTarget`
-(`Sig`/`CFunc`/`bindCArgs`/`runCallee`), with the value-passing bridge below. -/
+/- Stage C item C8b, default program: with no program every USER callee
+is unknown, so a user `call` has no encoding and no call-bearing block
+reaches the target — while the builtins still encode, since the driver
+declares their imports. Slice A named the target call (`Instr.call`);
+slices B1/C1 admit slotted calls under an explicit program (see
+`callResolved`). The call/sig model itself lives additively in
+`Morph.ClifTarget` (`Sig`/`CFunc`/`bindCArgs`/`runCallee`), with the
+value-passing bridge below. -/
+/-- The builtin branch's load-bearing facts: a successful builtin encode
+names exactly `morph_print_i64` with exactly one actual. -/
+theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
+    {d : Morph.MIR.ValId} {ci : Instr}
+    (h : builtinCall fn args d = some ci) :
+    fn = "morph_print_i64" ∧ args.length = 1 := by
+  simp only [builtinCall] at h
+  split at h
+  · rename_i hargs hfn
+    obtain rfl := Option.some.inj h
+    exact ⟨rfl, rfl⟩
+  · exact absurd h (by simp)
+
 @[simp] theorem instrEncode_call (dst : Option Nat) (fn : String)
-    (args : List Nat) : instrEncode (.call dst fn args) = none := rfl
+    (args : List Nat) (h : fn ≠ "morph_print_i64") :
+    instrEncode (.call dst fn args) { funcs := [] } = none := by
+  simp only [instrEncode, Morph.MIR.findFunc, List.find?_nil]
+  cases dst with
+  | none => rfl
+  | some d =>
+      dsimp only
+      cases hb : builtinCall fn args d with
+      | some ci => exact absurd (builtinCall_some hb).1 h
+      | none => rfl
 
 /-- What an encoded call guarantees about its callee: known, arity
 matching, and a result with a CLIF slot. Effect-only calls
 (`dst = none`) never satisfy this — they stay refused. -/
 def callResolved (prog : Morph.MIR.Program) : Morph.MIR.Instr → Prop
   | .call (some _) fn args =>
-      ∃ f, Morph.MIR.findFunc prog fn = some f ∧
-        f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t
+      (fn = "morph_print_i64" ∧ args.length = 1) ∨
+      (∃ f, Morph.MIR.findFunc prog fn = some f ∧
+        f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t)
   | .call none _ _ => False
   | _ => True
 
@@ -251,7 +292,16 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
         | call dst fn args =>
             simp only [instrEncode] at hci
             cases hf : Morph.MIR.findFunc prog fn with
-            | none => simp [hf] at hci
+            | none =>
+                cases hd : dst with
+                | none => simp [hf, hd] at hci
+                | some d =>
+                    cases hb : builtinCall fn args d with
+                    | some ci =>
+                        simp only [hf, hd, hb, Option.some.injEq] at hci
+                        obtain rfl := hci
+                        exact Or.inl (builtinCall_some hb)
+                    | none => simp [hf, hd, hb] at hci
             | some callee =>
                 cases hd : dst with
                 | none => simp [hf, hd] at hci
@@ -263,7 +313,7 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
                         by_cases hlen : callee.params.length = args.length
                         · simp only [dif_pos hlen] at hci
                           obtain rfl := Option.some.inj hci
-                          exact ⟨callee, hf, hlen, t, hs⟩
+                          exact Or.inr ⟨callee, hf, hlen, t, hs⟩
                         · simp only [dif_neg hlen] at hci
                           simp at hci
         | phi dst pred src => exact True.intro
@@ -274,30 +324,32 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
 /-- Encoder success implies the list is call-free. -/
 theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
     {cs : List Instr} (h : instrEncodes is = some cs) :
-    ∀ dst fn args, Morph.MIR.Instr.call dst fn args ∉ is := by
+    ∀ dst fn args, fn ≠ "morph_print_i64" →
+      Morph.MIR.Instr.call dst fn args ∉ is := by
   induction is generalizing cs with
   | nil =>
-      intro dst fn args hmem
+      intro dst fn args _hfn hmem
       exact absurd hmem (by simp)
   | cons i rest ih =>
-      intro dst fn args hmem
+      intro dst fn args hfn hmem
       rw [instrEncodes_cons] at h
       obtain ⟨c, cs', henc, hrest, rfl⟩ := h
       simp only [List.mem_cons] at hmem
       rcases hmem with rfl | hmem
-      · simp [instrEncode_call] at henc
-      · exact ih hrest dst fn args hmem
+      · simp [instrEncode_call dst fn args hfn] at henc
+      · exact ih hrest dst fn args hfn hmem
 
 /-- Any instruction list containing a `call` is refused by the encoder. -/
 theorem instrEncodes_of_hasCall {is : List Morph.MIR.Instr}
-    (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ is) :
+    (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ is ∧
+      fn ≠ "morph_print_i64") :
     instrEncodes is = none := by
   cases henc : instrEncodes is with
   | none => rfl
   | some cs =>
-      obtain ⟨dst, fn, args, hmem⟩ := h
+      obtain ⟨dst, fn, args, hmem, hfn⟩ := h
       exact absurd hmem
-        (instrEncodes_some_noCall henc dst fn args)
+        (instrEncodes_some_noCall henc dst fn args hfn)
 
 /-! ## Value-passing bridge (Stage C, item C8 remainder)
 

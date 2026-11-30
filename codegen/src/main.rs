@@ -27,14 +27,24 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use cranelift_codegen::ir::{types, AbiParam};
+use cranelift_codegen::ir::{types, AbiParam, Signature};
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
-use cranelift_module::{default_libcall_names, Linkage, Module};
+use cranelift_module::{default_libcall_names, FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 /// The symbol the artifact is exported under, and what the runner calls.
 const ENTRY_SYMBOL: &str = "morph_main";
+
+/// The runtime functions the fragment's builtins lower to, declared ahead of
+/// the program's own functions (so their `FuncId`s are the table indices) and
+/// imported — the symbols live in the linked runtime library
+/// (`MORPH_RUNTIME_LIB`, `morph-runtime`'s staticlib), not in the artifact.
+/// `abiName` on the Lean side emits exactly these names.
+const RUNTIME_BUILTINS: &[(&str, &[types::Type])] = &[
+    ("morph_print_i64", &[types::I64]),
+    ("morph_print_bool", &[types::I8]),
+];
 
 /// The runner for integer-valued programs: prints the function's i64 result
 /// as decimal, the same shape as `morph run`'s output.
@@ -121,34 +131,38 @@ fn run() -> Result<(), String> {
         })
         .collect();
 
-    let program_text: String = text
-        .lines()
-        .filter_map(|l| {
-            let t = l.trim_start();
-            if t.starts_with("function ") && !t.contains('{') {
-                return None; // ABI documentation line, not a definition
-            }
-            // The artifact references callees symbolically (`fn0 = %add sig0`),
-            // but cranelift-module can only relocate `ExternalName::user`
-            // targets — a user name encodes the callee's FuncId as `u0:<n>`,
-            // and testcase (`%name`) targets panic in the relocation path (they
-            // exist for filetests only). Rewrite each symbolic reference to the
-            // numeric encoding of the position the callee will be declared at.
-            if t.starts_with("fn") && t.contains(" = %") {
-                if let Some((lhs, rest)) = t.split_once(" = %") {
-                    let mut parts = rest.split_whitespace();
-                    let name = parts.next().unwrap_or("");
-                    let sig = parts.next().unwrap_or("");
-                    if let Some(idx) = names.iter().position(|n| *n == name) {
-                        return Some(format!("{lhs} = u0:{idx} {sig}"));
-                    }
+    let mut uses_runtime = false;
+    let mut out_lines: Vec<String> = Vec::new();
+    for l in text.lines() {
+        let t = l.trim_start();
+        if t.starts_with("function ") && !t.contains('{') {
+            continue; // ABI documentation line, not a definition
+        }
+        // The artifact references callees symbolically (`fn0 = %add sig0`),
+        // but cranelift-module can only relocate `ExternalName::user`
+        // targets — a user name encodes the callee's FuncId as `u0:<n>`,
+        // and testcase (`%name`) targets panic in the relocation path (they
+        // exist for filetests only). Rewrite each symbolic reference to the
+        // numeric encoding of the position the callee will be declared at:
+        // runtime builtins are declared first (FuncId == table index), the
+        // program's own functions follow in file order.
+        let mut line = l.to_string();
+        if t.starts_with("fn") && t.contains(" = %") {
+            if let Some((lhs, rest)) = t.split_once(" = %") {
+                let mut parts = rest.split_whitespace();
+                let name = parts.next().unwrap_or("");
+                let sig = parts.next().unwrap_or("");
+                if let Some(k) = RUNTIME_BUILTINS.iter().position(|(n, _)| *n == name) {
+                    line = format!("{lhs} = u0:{k} {sig}");
+                    uses_runtime = true;
+                } else if let Some(idx) = names.iter().position(|n| *n == name) {
+                    line = format!("{lhs} = u0:{} {sig}", RUNTIME_BUILTINS.len() + idx);
                 }
             }
-            Some(l.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let program_text = format!("{program_text}\n");
+        }
+        out_lines.push(line);
+    }
+    let program_text = format!("{}\n", out_lines.join("\n"));
 
     // The reader is the trusted entry point: whatever the filtered text says,
     // this is where it becomes a `Function`. A rejection here is a bug in the
@@ -202,10 +216,21 @@ fn run() -> Result<(), String> {
     let mut module = ObjectModule::new(obj_builder);
 
     // Declare everything before defining anything, so the `sig`/`fn` references
-    // in a call-bearing body bind inside this module. The entry exports under
-    // `morph_main` (a name that cannot collide with C's `main`); callees keep
-    // their artifact names, local to the object.
-    let mut func_ids = Vec::with_capacity(funcs.len());
+    // in a call-bearing body bind inside this module. Runtime builtins come
+    // first (their FuncIds are the table indices — what the u0 rewrite above
+    // encodes), imported from the linked runtime library. Then the entry
+    // exports under `morph_main` (a name that cannot collide with C's `main`)
+    // and callees keep their artifact names, local to the object.
+    let conv = funcs[main_idx].signature.call_conv;
+    let mut func_ids: Vec<FuncId> = Vec::with_capacity(RUNTIME_BUILTINS.len() + funcs.len());
+    for (name, params) in RUNTIME_BUILTINS {
+        let mut sig = Signature::new(conv);
+        sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
+        let id = module
+            .declare_function(name, Linkage::Import, &sig)
+            .map_err(|e| format!("declaring builtin {name}: {e}"))?;
+        func_ids.push(id);
+    }
     for (i, f) in funcs.iter().enumerate() {
         let (symbol, linkage) = if i == main_idx {
             (ENTRY_SYMBOL.to_string(), Linkage::Export)
@@ -220,9 +245,10 @@ fn run() -> Result<(), String> {
 
     for (i, f) in funcs.into_iter().enumerate() {
         let mut ctx = Context::for_function(f);
+        let fid = func_ids[RUNTIME_BUILTINS.len() + i];
         module
-            .define_function(func_ids[i], &mut ctx)
-            .map_err(|e| format!("compiling function {}: {e}", func_ids[i]))?;
+            .define_function(fid, &mut ctx)
+            .map_err(|e| format!("compiling function {fid}: {e}"))?;
     }
 
     let product = module.finish();
@@ -251,9 +277,20 @@ fn run() -> Result<(), String> {
     fs::write(&runner_path, runner_source)
         .map_err(|e| format!("{}: {e}", runner_path.display()))?;
 
+    // Builtins resolve against the runtime library; the harness exports
+    // `MORPH_RUNTIME_LIB` (morph-runtime's staticlib) alongside the binary.
+    let runtime_lib = env::var("MORPH_RUNTIME_LIB").ok();
+    if uses_runtime && runtime_lib.is_none() {
+        return Err(
+            "artifact uses runtime builtins but MORPH_RUNTIME_LIB is not set (path to morph-runtime's staticlib)"
+                .to_string(),
+        );
+    }
+
     let status = Command::new("cc")
         .arg(&runner_path)
         .arg(&obj_path)
+        .args(runtime_lib.iter().map(|p| Path::new(p)))
         .arg("-o")
         .arg(&exe_path)
         .status()

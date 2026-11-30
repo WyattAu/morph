@@ -62,6 +62,55 @@ def Flow.replace : Flow → Expr → Flow
   | .value _, u => .value u
   | f, _ => f
 
+/-- Render a value the way `morph run` prints it — the same rendering the
+runtime's `morph_print_*` symbols use, which is exactly what the native
+differential compares byte for byte. Lives here (not in the driver) so
+the print builtin can render with it while staying pure. -/
+def renderValue : Core.Value → String
+  | .int n => toString n
+  | .bool b => toString b
+  | .string s => s
+  | .float f => toString f
+  | .unit => "()"
+  | .undef => "undef"
+  | .none => "none"
+  | .some v => s!"some ({renderValue v})"
+  | .ok v => s!"ok ({renderValue v})"
+  | .err v => s!"err ({renderValue v})"
+  | .tuple_ vs => s!"({String.intercalate ", " (vs.map renderValue)})"
+  | .array_ vs => s!"[{String.intercalate ", " (vs.map renderValue)}]"
+  | .loc n => s!"loc {n}"
+  | .pointer p => reprStr p
+  | .closure f l => s!"<closure {f}@{l}>"
+
+/-- The hidden binding the print builtin appends to: one rendered line per
+call, newline-terminated. `morph run` lifts it into the outcome ahead of
+the program's value — the same order the native runner prints in. -/
+def printLogKey : String := "_morph_prints"
+
+/-- Append one printed line to the run's output log (an ordinary binding in
+the statement environment — no interpreter state changes shape). -/
+def withPrint (env : List (String × Expr)) (v : Core.Value) : List (String × Expr) :=
+  let old := match env.find? (fun p => p.1 == printLogKey) with
+    | some (_, .lit (.string s)) => s
+    | _ => ""
+  (printLogKey, .lit (.string (old ++ renderValue v ++ "\n"))) ::
+    (env.filter fun p => p.1 != printLogKey)
+
+/-- The print builtin's step: an unbound `print` (a bound one is the user's
+function and evaluates normally) applied to exactly one argument, whose
+value renders into the output log. `none` = not a print step, so the
+statement evaluates normally. -/
+def printStep (env : List (String × Expr)) (e : Expr) : Option (List (String × Expr)) :=
+  match e with
+  | .app (.fvar x) [arg] =>
+      if x = "print" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) arg with
+        | some (.lit w) => some (withPrint env w)
+        | _ => none
+      else none
+  | _ => none
+
 mutual
 
 /-- Run statements to completion. `acc` carries the most recent expression
@@ -72,10 +121,13 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
   | 0, env, _, _ => (.stuck, env)
   | _ + 1, env, [], acc => (acc, env)
   | fuel + 1, env, .nop :: rest, acc => runStmts fuel env rest acc
-  | fuel + 1, env, .exprStmt e :: rest, _ =>
-      match eval (ctxOf env) e with
-      | none => (.stuck, env)
-      | some v => runStmts fuel env rest (.value v)
+  | fuel + 1, env, .exprStmt e :: rest, acc =>
+      match printStep env e with
+      | some env' => runStmts fuel env' rest acc
+      | none =>
+          match eval (ctxOf env) e with
+          | none => (.stuck, env)
+          | some v => runStmts fuel env rest (.value v)
   | fuel + 1, env, .varDecl x _ init :: rest, acc =>
       match eval (ctxOf env) init with
       | none => (.stuck, env)

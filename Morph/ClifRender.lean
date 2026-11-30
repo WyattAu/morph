@@ -408,12 +408,14 @@ def abiName (s : String) : String :=
 theorem abiName_main : abiName "main" = "main" := by native_decide
 
 /-- The declared type of a call's result in the Cranelift text: the marshal
-table's slot type. The fallback never fires on admitted programs — the
-emitter's body gate (`bodySlotTyp`) refuses unslotted results first. -/
+table's slot type. Slotted results render as their type; unit renders as
+the empty string — an effect-only call's signature has no result row
+(`sig0 = (i64)`), which is what `retTyText` declares for it. Other
+unslotted types never reach a sig: the emitter refuses their calls. -/
 def retTyText : Typ → String
   | τ => match clifTyOfTyp τ with
          | some t => ClifTy.text t
-         | none => "i64"
+         | none => ""
 
 /-- The CLIF text for a function. Not proved to be its own inverse here: the
 reader of this text is `cranelift-reader`, a trusted component per ADR-032 §3.
@@ -439,12 +441,17 @@ def callDeclText (i : Nat) (fn : String) (args : List ValId) (ret : Typ) : Strin
     String.intercalate ", " (args.map fun _ => "i64") ++ ") -> " ++ retTyText ret ++ "\n" ++
   "    fn" ++ toString i ++ " = %" ++ abiName fn ++ " sig" ++ toString i ++ "\n"
 
-/-- The body line for one instruction, given its call index. -/
+/-- The body line for one instruction, given its call index. A call whose
+declared result occupies no slot is an effect-only call: no result
+register, no `=` — exactly the form the reader accepts for a
+no-return signature. -/
 def instrLine (i : Nat) (ins : Instr) : String :=
   match ins with
-  | .call d fn args _ =>
-      "  v" ++ toString d ++ " = call fn" ++ toString i ++ "(" ++
-        String.intercalate ", " (args.map fun a => "v" ++ toString a) ++ ")"
+  | .call d fn args ret =>
+      let lhs := match clifTyOfTyp ret with
+        | some _ => "  v" ++ toString d ++ " = call fn" ++ toString i
+        | none => "  call fn" ++ toString i
+      lhs ++ "(" ++ String.intercalate ", " (args.map fun a => "v" ++ toString a) ++ ")"
   | ins => Instr.text ins
 
 /-- Calls advance the per-function call counter by one. -/

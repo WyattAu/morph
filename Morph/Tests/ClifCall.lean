@@ -38,7 +38,7 @@ example : instrEncodes
     [.const 0 (.int 5), .call (some 2) "add" [0, 1]] = none := by
   apply instrEncodes_of_hasCall
   exact ⟨some 2, "add", [0, 1],
-    List.mem_cons_of_mem _ (List.mem_cons.mpr (Or.inl rfl))⟩
+    List.mem_cons_of_mem _ (List.mem_cons.mpr (Or.inl rfl)), by decide⟩
 
 /-- Call-free code still encodes: the contrast case. -/
 example : instrEncodes [.const 0 (.int 5)] =
@@ -71,7 +71,7 @@ def addCF : CFunc := ⟨"add", [0, 1], ⟨[], [.iadd 2 0 1], 2⟩⟩
 /-- A call-bearing block is refused by the CFG encoder. -/
 example : Cfg.encodeBlock (⟨"f", [], [], 0, .unitType⟩ : Morph.MIR.Func)
     ⟨0, [.call (some 2) "add" [0, 1]], .return_ 2⟩ = none :=
-  Cfg.encodeBlock_hasCall ⟨some 2, "add", [0, 1], by simp⟩
+  Cfg.encodeBlock_hasCall ⟨some 2, "add", [0, 1], by simp, by decide⟩
 
 /-- A call-bearing function is refused by the CFG encoder. -/
 example : Cfg.encodeFunc (⟨"f", [],
@@ -81,7 +81,7 @@ example : Cfg.encodeFunc (⟨"f", [],
     (b := (⟨0, [.call (some 2) "add" [0, 1]], .return_ 2⟩ :
       Morph.MIR.Block))
   · simp
-  · refine ⟨some 2, "add", [0, 1], ?_⟩
+  · refine ⟨some 2, "add", [0, 1], ?_, by decide⟩
     change Morph.MIR.Instr.call (some 2) "add" [0, 1] ∈
       [Morph.MIR.Instr.call (some 2) "add" [0, 1]]
     exact List.mem_cons.mpr (Or.inl rfl)
@@ -266,7 +266,7 @@ example : instrEncode (.call (some 2) "notfn" [0]) ⟨[notMIR]⟩
 
 /-- ...and resolves, naming the slot. -/
 example : callResolved ⟨[notMIR]⟩ (.call (some 2) "notfn" [0]) :=
-  ⟨notMIR, rfl, rfl, Morph.Clif.ClifTy.i8, rfl⟩
+  Or.inr ⟨notMIR, rfl, rfl, Morph.Clif.ClifTy.i8, rfl⟩
 
 /-- A unit-returning callee refuses (no slot). -/
 def unitMIR : Morph.MIR.Func :=
@@ -281,7 +281,7 @@ example : instrEncodes [.const 0 (.int 5), .call (some 2) "add" [0, 1]] progAdd
 
 /-- The encoded call satisfies the resolved-call contract. -/
 example : callResolved progAdd (.call (some 2) "add" [0, 1]) :=
-  ⟨addMIR, rfl, rfl, Morph.Clif.ClifTy.i64, rfl⟩
+  Or.inr ⟨addMIR, rfl, rfl, Morph.Clif.ClifTy.i64, rfl⟩
 
 /-! ## Typed-runner and stepping pins (D-7 option B, slice B1) -/
 

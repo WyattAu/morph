@@ -219,11 +219,12 @@ theorem splitPhis_call_mem {is : List Morph.MIR.Instr} {dst : Option ValId}
 
 /-- A call-bearing block is refused by the CFG encoder. -/
 theorem encodeBlock_hasCall {f : Morph.MIR.Func} {b : Morph.MIR.Block}
-    (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ b.instrs) :
+    (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ b.instrs ∧
+      fn ≠ "morph_print_i64") :
     encodeBlock f b = none := by
-  obtain ⟨dst, fn, args, hmem⟩ := h
+  obtain ⟨dst, fn, args, hmem, hfn⟩ := h
   have henc := instrEncodes_of_hasCall (is := (splitPhis b.instrs).2)
-    ⟨dst, fn, args, splitPhis_call_mem hmem⟩
+    ⟨dst, fn, args, splitPhis_call_mem hmem, hfn⟩
   simp only [encodeBlock, henc]
   by_cases h1 : (!noDupPairs (splitPhis b.instrs).1) = true <;>
     by_cases h2 : (!noPhiChain (splitPhis b.instrs).1) = true <;>
@@ -234,16 +235,21 @@ on the block as the encoder sees it (prologue stripped at the entry). -/
 theorem encodeFunc_hasCall {f : Morph.MIR.Func} {b : Morph.MIR.Block}
     (hmem : b ∈ f.blocks)
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈
-      (if b.id == f.entry then stripPrologue b else b).instrs) :
+      (if b.id == f.entry then stripPrologue b else b).instrs ∧
+      fn ≠ "morph_print_i64") :
     encodeFunc f = none := by
   have hblk : encodeBlockAt f b = none := by
     cases heq : (b.id == f.entry) with
     | true =>
         simp only [encodeBlockAt, heq, if_true]
-        exact encodeBlock_hasCall (by simpa [heq] using h)
+        obtain ⟨dst, fn, args, hmem, hfn⟩ := h
+        exact encodeBlock_hasCall
+          ⟨dst, fn, args, by simpa [heq] using hmem, hfn⟩
     | false =>
         simp only [encodeBlockAt, heq]
-        exact encodeBlock_hasCall (by simpa [heq] using h)
+        obtain ⟨dst, fn, args, hmem, hfn⟩ := h
+        exact encodeBlock_hasCall
+          ⟨dst, fn, args, by simpa [heq] using hmem, hfn⟩
   have hmap : f.blocks.mapM (fun bb => encodeBlockAt f bb { funcs := [] }) = none :=
     mapM_none_of_mem_none hmem hblk
   unfold encodeFunc

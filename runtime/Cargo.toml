@@ -5,5 +5,10 @@ edition = "2021"
 license = "Apache-2.0"
 description = "Morph Runtime Environment (MRE)"
 
+[lib]
+# rlib keeps the Rust-side users; staticlib is what morph-clif links into
+# native executables so the emitted CLIF's runtime imports resolve.
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
 thiserror = "2"

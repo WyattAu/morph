@@ -55,6 +55,7 @@ def allI64 : List Instr → Bool
               | .and => false | .or => false
               | _ => true)
         | .unop _ op _ _ => (match op with | .not => false | .notb => true)
+        | .call _ fn _ => !(fn == "morph_print_i64")
         | _ => true) && allI64 rest
 
 /-- The corollaries that make the gate non-vacuous: any comparison, boolean
@@ -179,7 +180,21 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
         | store loc src cap => simp [Morph.Clif.instrEncode] at hci
         | alloc dst cap τ => simp [Morph.Clif.instrEncode] at hci
         | free loc => simp [Morph.Clif.instrEncode] at hci
-        | call dst fn args => simp at hci
+        | call dst fn args =>
+            simp [allI64] at hall
+            simp only [Morph.Clif.instrEncode, Morph.MIR.findFunc,
+              List.find?_nil] at hci
+            cases dst with
+            | none => simp at hci
+            | some d =>
+                dsimp only at hci
+                cases hb : Morph.Clif.builtinCall fn args d with
+                | some ci =>
+                    rw [hb] at hci
+                    simp only [Option.some.injEq] at hci
+                    obtain rfl := hci
+                    exact absurd (Morph.Clif.builtinCall_some hb).1 hall.1
+                | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci
         | callClosure dst clo args => simp [Morph.Clif.instrEncode] at hci

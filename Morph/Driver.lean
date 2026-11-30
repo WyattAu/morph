@@ -38,23 +38,10 @@ namespace Morph.Driver
 
 open Morph.Core Morph.Syntax
 
-/-- Render a computed value the way the CLI prints it. -/
-def renderValue : Value → String
-  | .int n => toString n
-  | .bool b => toString b
-  | .string s => s
-  | .float f => toString f
-  | .unit => "()"
-  | .undef => "undef"
-  | .none => "none"
-  | .some v => s!"some ({renderValue v})"
-  | .ok v => s!"ok ({renderValue v})"
-  | .err v => s!"err ({renderValue v})"
-  | .tuple_ vs => s!"({String.intercalate ", " (vs.map renderValue)})"
-  | .array_ vs => s!"[{String.intercalate ", " (vs.map renderValue)}]"
-  | .loc n => s!"loc {n}"
-  | .pointer p => reprStr p
-  | .closure f l => s!"<closure {f}@{l}>"
+/-- The driver's value rendering: the interpreter's own (the print
+builtin renders with the same function, so `morph run`'s printed lines
+and its final value are one rendering). -/
+def renderValue : Value → String := Morph.Interp.renderValue
 
 /-- What one pipeline run produced. Every outcome is a value; nothing throws. -/
 inductive Outcome where
@@ -112,11 +99,19 @@ Total by construction, like `runSource`. -/
 def runProgram (src : String) : Outcome :=
   match Morph.Frontend.parseProgram src with
   | .ok prog =>
-      match Morph.Interp.runProgram prog with
-      | .value (.lit v) => .value (renderValue v)
-      | .value e => .value (reprStr e)
-      | .returned (.lit v) => .value (renderValue v)
-      | .returned e => .value (reprStr e)
+      -- The print builtin's output log rides in the environment; the
+      -- outcome is the printed lines ahead of the program's value — the
+      -- same order the native runner prints in (the differential
+      -- compares the two streams byte for byte).
+      let ran := Morph.Interp.runStmts 1024 [] prog.stmts (.value (.lit .unit))
+      let prints := match (ran.2.find? fun p => p.1 == Morph.Interp.printLogKey) with
+        | some (_, .lit (.string s)) => s
+        | _ => ""
+      match ran.1 with
+      | .value (.lit v) => .value (prints ++ renderValue v)
+      | .value e => .value (prints ++ reprStr e)
+      | .returned (.lit v) => .value (prints ++ renderValue v)
+      | .returned e => .value (prints ++ reprStr e)
       | _ => .stuck
   | .error errs => .parseFailed (renderErrors errs)
 

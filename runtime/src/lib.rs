@@ -26,6 +26,8 @@ pub mod scheduler;
 pub mod sync;
 /// Core value types and message payloads.
 pub mod value;
+/// C ABI surface the compiled pipeline links against.
+pub mod ffi;
 
 pub use actor::{Actor, ActorMessage, ActorState, SupervisionStrategy};
 pub use arc::{MorphArc, MorphWeak};

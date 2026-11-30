@@ -29,6 +29,18 @@ if [ ! -x "$CLIF_BIN" ]; then
   exit 1
 fi
 
+# The runtime staticlib: the driver links it so the emitted CLIF's builtin
+# imports (morph_print_*) resolve. Built on demand next to morph-clif's own
+# target dir; MORPH_RUNTIME_LIB is the path the driver links.
+export MORPH_RUNTIME_LIB="$TGT/debug/libmorph_runtime.a"
+if [ ! -f "$MORPH_RUNTIME_LIB" ]; then
+  (cd "$ROOT/runtime" && cargo build -q) || { echo "cannot build morph-runtime" >&2; exit 1; }
+fi
+if [ ! -f "$MORPH_RUNTIME_LIB" ]; then
+  echo "no morph-runtime staticlib at $MORPH_RUNTIME_LIB" >&2
+  exit 1
+fi
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -51,8 +63,11 @@ while IFS=$'\t' read -r file want; do
     bad=$((bad + 1)); echo "MISMATCH $file: no native executable"; continue
   fi
   got=$("$exe")
-  if [ "$got" != "$want" ]; then
-    bad=$((bad + 1)); echo "MISMATCH $file: native printed '$got', lean says '$want'"
+  # `want` encodes newlines as the two characters \n (print programs print
+  # more than the final value); %b decodes them.
+  want_dec=$(printf '%b' "$want")
+  if [ "$got" != "$want_dec" ]; then
+    bad=$((bad + 1)); echo "MISMATCH $file: native printed '$got', lean says '$want_dec'"
     continue
   fi
   echo "ok       $file: native $got = lean $want"
