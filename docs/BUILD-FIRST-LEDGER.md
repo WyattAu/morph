@@ -107,6 +107,26 @@ Known sharp edges (follow-ups, none blocking):
 - Identity functions (`fn x -> x`) still refuse (typed surface parameters
   would lift it); the v1 int-actuals contract stands.
 
+## Landed: the print runtime — driver imports + native linking (ef8822c)
+
+Item 2's first milestone (real I/O): the runtime crate gains a C-ABI
+surface (`runtime/src/ffi.rs`) — `morph_print_i64` / `morph_print_bool`
+print exactly what `morph run` renders — built as a staticlib that
+`morph-clif` links (`MORPH_RUNTIME_LIB`; native.sh builds it on demand).
+The driver declares the builtins as imports ahead of the program's own
+functions and rewrites symbolic `fn` references to their user-name
+encoding. Verified end to end against a hand-written artifact: prints
+interleave in program order, the runner prints the final value after.
+
+Deliberately deferred (scoped, not dropped): the `print` STATEMENT's
+oracle-side (the `Interp.printStep` arm landed in the stash-era work and
+needs re-deriving) and its build-lowering (`lowerCallStmts` print branch
++ `inferBody` gate) — the blocker is the call-fragment preservation
+churn in `Proofs/Call/Correct.lean` (`lowerCallStmts.eq_2..eq_7` shifted
+by the print arm; the exprStmt-refusal theorems need the print-shape
+exclusion). `lowerCallStmts.eq_2..eq_7` is the precise churn surface.
+The corpus differential for print lands with them.
+
 ## Also open
 
 - D3 invariant decision: `docs/STAGE-D3-INVARIANT-MEMO.md` (A/B/C, deadline
