@@ -1653,6 +1653,15 @@ theorem lowerBlock_isStraight (ρ : List (HIR.Id × ValId)) (supply : Nat)
     ∀ e ∈ es, IsStraight e :=
   lower_isStraight.2 ρ supply es v is s' h
 
+/-- The statement is not a top-level print call. The call-fragment
+preservation's scope: print statements lower to the runtime builtin
+(`morph_print_i64`), whose effect is oracle-only — the value-preservation
+claim formally scopes to print-free statements, and the differential
+corpus covers print end to end instead. -/
+def stmtNoPrint : HIR.Stmt → Prop
+  | .exprStmt (.app fid args) => fid.name ≠ printHead ∨ args.length ≠ 1
+  | _ => True
+
 /-! ## Statement induction: the call prefix composes -/
 
 /-- Statement-level totality for the call fragment: when `lowerCallStmts`
@@ -1676,6 +1685,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       (is : List Instr) (s' : Nat),
       lowerCallStmts tab ρ supply lastVal ss = some (ρ', v, is, s') →
       FreshAbove ρ supply → lastVal < supply →
+      (∀ s ∈ ss, stmtNoPrint s) →
       ∀ (acc : Value) (henv : HEnv) (fenv : FullEnv),
       LamEnv tab henv →
       RelEnv henv ρ fenv.env → fenv.env lastVal = some acc →
@@ -1688,7 +1698,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
   intro ρ supply lastVal ss
   induction ss generalizing ρ supply lastVal with
   | nil =>
-    intro ρ' v is s' h _hf _hlast acc henv fenv _hlam hrel hacc fuel henv' out w hrun hval
+    intro ρ' v is s' h _hf _hlast _hnp acc henv fenv _hlam hrel hacc fuel henv' out w hrun hval
     simp only [lowerCallStmts] at h
     have hp : (ρ, lastVal, ([] : List Instr), supply) = (ρ', v, is, s') :=
       Option.some.inj h
@@ -1718,11 +1728,19 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
   | cons st rest ih =>
     cases st with
     | exprStmt e =>
-      intro ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
+      intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_2] at h
-        simp at h
+        have hnp_s : stmtNoPrint (.exprStmt (.app fid args)) :=
+          hnp (.exprStmt (.app fid args)) (List.mem_cons.mpr (Or.inl rfl))
+        have hnot : ¬ (fid.name = printHead ∧ args.length = 1) := by
+          intro hcon
+          simp only [stmtNoPrint] at hnp_s
+          rcases hnp_s with h1 | h2
+          · exact h1 hcon.1
+          · exact h2 hcon.2
+        rw [lowerCallStmts.eq_2, if_neg hnot] at h
+        exact absurd h (by simp)
       · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
             e = .app fid args → False := by
           intro fid args hcon
@@ -1781,15 +1799,16 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                     some fenv1 :=
                   execInstrsCall_pure_prefix prog (fuelM + 1) fenv ie hpure fenv1 hexec1
                 obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
-                  ih ρ s1 v0 ρ'' v' ie' s2 hr hf1 hlast1 wE henv fenv1 hlam hrel1 hregE
-                    f henv' out w hrun hval
+                  ih ρ s1 v0 ρ'' v' ie' s2 hr hf1 hlast1
+                    (fun t ht => hnp t (List.mem_cons_of_mem (.exprStmt e) ht)) wE henv
+                    fenv1 hlam hrel1 hregE f henv' out w hrun hval
                 refine ⟨fenv', ?_, ?_, ?_, ?_⟩
                 · rw [his, execInstrsCall_append, hexecCall1]; exact hexec'
                 · rw [hv]; exact hreg'
                 · rw [hstore', hstore1]
                 · rw [hρ']; exact hrel'
     | varDecl id τ init =>
-      intro ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
+      intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, init = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
         rw [lowerCallStmts.eq_4] at h
@@ -1877,7 +1896,11 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                     have hlam1 : LamEnv tab ((id, HIR.Expr.lit wC) :: henv) :=
                       LamEnv_push_lit hlam
                     obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
-                      ih ((id, s1) :: ρ) (s1 + 1) lastVal ρ'' v' ia' s2 hr hf1 hlast1 acc
+                      ih ((id, s1) :: ρ) (s1 + 1) lastVal ρ'' v' ia' s2 hr hf1 hlast1
+                        (fun t ht =>
+                          hnp t
+                            (List.mem_cons_of_mem (HIR.Stmt.varDecl id τ (HIR.Expr.app fid args))
+                              ht)) acc
                         ((id, .lit wC) :: henv) fenvMid hlam1 hrel2 hacc1 ff henv' out w hrun hval
                     refine ⟨fenv', ?_, ?_, ?_, ?_⟩
                     · rw [his, execInstrsCall_append, hexecPre]; exact hexec'
@@ -1971,7 +1994,9 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                 have hlam1 : LamEnv tab ((id, HIR.Expr.lit wE) :: henv) :=
                   LamEnv_push_lit hlam
                 obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
-                  ih ((id, va) :: ρ) s1 lastVal ρ'' v' ia' s2 hr hf1 hlast1 acc
+                  ih ((id, va) :: ρ) s1 lastVal ρ'' v' ia' s2 hr hf1 hlast1
+                    (fun t ht =>
+                      hnp t (List.mem_cons_of_mem (HIR.Stmt.varDecl id τ init) ht)) acc
                     ((id, .lit wE) :: henv) fenv1 hlam1 hrel2 hacc1 f henv' out w hrun hval
                 refine ⟨fenv', ?_, ?_, ?_, ?_⟩
                 · rw [his, execInstrsCall_append, hexecCall1]; exact hexec'
@@ -1979,7 +2004,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                 · rw [hstore', hstore1]
                 · rw [hρ']; exact hrel'
     | assign id e =>
-      intro ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
+      intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
         rw [lowerCallStmts.eq_6] at h
@@ -2053,7 +2078,10 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                     have hlam1 : LamEnv tab (updateHEnv henv id (HIR.Expr.lit wC)) :=
                       LamEnv_update_lit hlam
                     obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
-                      ih (updAssoc ρ id s1) (s1 + 1) lastVal ρ'' v' ia' s2 hr hf1 hlast1 acc
+                      ih (updAssoc ρ id s1) (s1 + 1) lastVal ρ'' v' ia' s2 hr hf1 hlast1
+                        (fun t ht =>
+                          hnp t (List.mem_cons_of_mem
+                            (HIR.Stmt.assign id (HIR.Expr.app fid args)) ht)) acc
                         (updateHEnv henv id (.lit wC)) fenvMid hlam1 hrel2 hacc1 ff henv' out w hrun hval
                     refine ⟨fenv', ?_, ?_, ?_, ?_⟩
                     · rw [his, execInstrsCall_append, hexecPre]; exact hexec'
@@ -2134,7 +2162,9 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                 have hlam1 : LamEnv tab (updateHEnv henv id (HIR.Expr.lit wE)) :=
                   LamEnv_update_lit hlam
                 obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
-                  ih (updAssoc ρ id v0) s1 lastVal ρ'' v' ie' s2 hr hf1 hlast1 acc
+                  ih (updAssoc ρ id v0) s1 lastVal ρ'' v' ie' s2 hr hf1 hlast1
+                    (fun t ht =>
+                      hnp t (List.mem_cons_of_mem (HIR.Stmt.assign id e) ht)) acc
                     (updateHEnv henv id (.lit wE)) fenv1 hlam1 hrel2 hacc1 f henv' out w hrun hval
                 refine ⟨fenv', ?_, ?_, ?_, ?_⟩
                 · rw [his, execInstrsCall_append, hexecCall1]; exact hexec'
@@ -2142,7 +2172,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
                 · rw [hstore', hstore1]
                 · rw [hρ']; exact hrel'
     | returnStmt e =>
-      intro ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
+      intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
         rw [lowerCallStmts.eq_8] at h
@@ -2259,7 +2289,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
               · rw [hρ', hhenv]
                 exact RelEnv_exec henv ρ supply e ve ie s1 he fenv fenv' hrel hf hexec'
     | nop =>
-      intro ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
+      intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       rw [lowerCallStmts.eq_10] at h
       cases fuel with
       | zero =>
@@ -2270,8 +2300,9 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
         have hstep : runHIRStmts (Nat.succ f) henv (.nop :: rest) (.value (.lit acc))
             = runHIRStmts f henv rest (.value (.lit acc)) := rfl
         rw [hstep] at hrun
-        exact ih ρ supply lastVal ρ' v is s' h hf hlast acc henv fenv hlam hrel hacc
-          f henv' out w hrun hval
+        exact ih ρ supply lastVal ρ' v is s' h hf hlast
+          (fun t ht => hnp t (List.mem_cons_of_mem HIR.Stmt.nop ht)) acc henv fenv
+          hlam hrel hacc f henv' out w hrun hval
     | «break» =>
       intro ρ' v is s' h
       simp only [lowerCallStmts] at h
@@ -2305,6 +2336,7 @@ register. Machine failure still carries no claim about the source. -/
 theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
     (store : Store) (h : lowerCallProg p = some prog)
     (_hok : CallProgOk p)
+    (hnp : ∀ s ∈ p.main, stmtNoPrint s)
     (hndp : ∀ f ∈ p.funcs, f.params.Nodup)
     (hnodupId : (p.funcs.map fun f => f.name).Nodup)
     (hnodup : (p.funcs.map fun f => f.name.name).Nodup)
@@ -2371,7 +2403,7 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
             rfl
           obtain ⟨fenv', hexec', hreg', hstore', hrel'⟩ :=
             lowerCallStmts_total p.funcs prog funcsMIR fuelM hm hndp hnodupId hres
-              [] 1 0 p.main ρ' v is s' hst (FreshAbove_nil 1) Nat.zero_lt_one
+              [] 1 0 p.main ρ' v is s' hst (FreshAbove_nil 1) Nat.zero_lt_one hnp
               .unit (lamEnv p.funcs)
               ⟨Morph.MIR.Env.update (fun _ => none) 0 .unit, store⟩
               (lamEnv_self p.funcs) (RelEnv_nil _ _) (prologue_env_zero store)

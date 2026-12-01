@@ -438,7 +438,10 @@ and an `fn` reference bound to the callee's ABI name. Calls are numbered in
 body order; `i` is how many calls came before this one. -/
 def callDeclText (i : Nat) (fn : String) (args : List ValId) (ret : Typ) : String :=
   "    sig" ++ toString i ++ " = (" ++
-    String.intercalate ", " (args.map fun _ => "i64") ++ ") -> " ++ retTyText ret ++ "\n" ++
+    String.intercalate ", " (args.map fun _ => "i64") ++ ")" ++
+    (match retTyText ret with
+     | "" => ""
+     | t => " -> " ++ t) ++ "\n" ++
   "    fn" ++ toString i ++ " = %" ++ abiName fn ++ " sig" ++ toString i ++ "\n"
 
 /-- The body line for one instruction, given its call index. A call whose

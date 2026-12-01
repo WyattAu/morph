@@ -27,7 +27,10 @@ while IFS=$'\t' read -r file want; do
   total=$((total + 1))
   cp "$DIR/corpus/$file" "$TMP/$file"
   got=$("$BIN" run "$TMP/$file" 2>&1)
-  if [ $? -ne 0 ] || [ "$got" != "$want" ]; then
+  # `want` encodes newlines as the two characters \n (print programs print
+  # more than the final value); %b decodes them.
+  want_dec=$(printf '%b' "$want")
+  if [ $? -ne 0 ] || [ "$got" != "$want_dec" ]; then
     fail "corpus/$file" "run printed '$got', want '$want'"
     continue
   fi

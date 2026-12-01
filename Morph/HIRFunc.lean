@@ -173,6 +173,16 @@ def lowerArgs (ρ : List (HIR.Id × ValId)) :
           | none => none
           | some (vs, ias, s2) => some (va :: vs, ia ++ ias, s2)
 
+/-- The runtime function the `print` builtin lowers to. v1 admits exactly
+this one: one integer argument, no result. The runtime library
+(`morph-runtime`'s staticlib) provides the symbol; the driver imports it. -/
+def printBuiltin : String := "morph_print_i64"
+
+/-- The HIR head name an unbound `print` carries: HIRLower names free
+variables `free:`-prefixed, so a user-declared `print` (a bound
+function) and the builtin are distinct. -/
+def printHead : String := "free:print"
+
 /-- The declared result type of a lowered callee, by name: the `call`
 instruction's result type comes from its callee. -/
 def calleeRet (rets : List (String × Typ)) (fn : String) : Option Typ :=
@@ -198,13 +208,25 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
       match (env.find? (fun p => p.1 == src)).map (·.2) with
       | some τ => inferBody rets ((dst, τ) :: env) is r
       | none => inferBody rets env is r
-  | .call dst fn _ :: is, r =>
-      match calleeRet rets fn with
-      | some τ =>
-          match dst with
-          | some d => inferBody rets ((d, τ) :: env) is r
-          | none => inferBody rets env is r
-      | none => none
+  | .call dst fn args :: is, r =>
+      if fn == printBuiltin then
+        -- The print builtin: one integer argument, unit result, the
+        -- argument's computed type checked here (the D-4 gate — print of
+        -- anything unslotted refuses instead of marshalling wrong).
+        match args, dst with
+        | [v], some d =>
+            match (env.find? (fun p => p.1 == v)).map (·.2) with
+            | some Typ.intType =>
+                inferBody rets ((d, Typ.unitType) :: env) is r
+            | _ => none
+        | _, _ => none
+      else
+        match calleeRet rets fn with
+        | some τ =>
+            match dst with
+            | some d => inferBody rets ((d, τ) :: env) is r
+            | none => inferBody rets env is r
+        | none => none
   | _ :: is, r => inferBody rets env is r
 
 /-- Lower one function to a single-block MIR function. Parameters bind to
@@ -250,7 +272,20 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
     (supply : Nat) (lastVal : ValId) :
     List HIR.Stmt → Option (List (HIR.Id × ValId) × ValId × List Instr × Nat)
   | [] => some (ρ, lastVal, [], supply)
-  | .exprStmt (.app _ _) :: _ => none
+  | .exprStmt (.app fid args) :: rest =>
+      -- The print builtin: an unbound `print` with exactly one argument
+      -- lowers to the runtime call, its result register discarded. Every
+      -- other bare call statement stays refused — the value would be lost
+      -- (the D-4 contract records the refusal, it does not drop results).
+      if fid.name = printHead ∧ args.length = 1 then
+        match lowerArgs ρ supply args with
+        | none => none
+        | some (vs, ias, s1) =>
+            match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
+            | some (ρ', v', ia', s2) =>
+                some (ρ', v', ias ++ [.call (some s1) printBuiltin vs.reverse] ++ ia', s2)
+            | none => none
+      else none
   | .exprStmt e :: rest =>
       match lowerExpr ρ supply e with
       | some (v, ie, s1) =>
