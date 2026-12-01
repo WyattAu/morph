@@ -160,6 +160,38 @@ resume-scope (for the record):
    stmts are hnp-excluded → vacuous); the executor's builtin arm (the
    no-op-bind) only matters if the pipeline ever executes print-MIR.
 
+## The print-bool slice: attempted 2026-12-01, reverted, scoped
+
+The `print` of booleans (print_bool.hum) was attempted and reverted — the
+tree is green at 16/16 with int-only print. The precise recipe for the
+next attempt:
+
+1. HIRFunc: `printBuiltinInt`/`printBuiltinBool` defs + `printBuiltinArg`
+   (the name → the expected-arg-type lookup) + the `lowerCallStmts` print
+   branch dispatching by the argument's computed type
+   (`inferBody [] [] ias v` — works for literal/binop arguments; variable
+   arguments are type-unknown and default to int — the known sharp edge),
+   and the `inferBody` builtin gate dispatching by the computed type
+   against `printBuiltinArg fn`.
+2. ClifLower: `builtinCall` gains the bool arm — RESTRICTURE the def to
+   the fn-match-first (the args-match inside); the flat
+   `(fn == A ∨ fn == B)`-condition def makes `builtinCall_some`'s proof a
+   one-line `simp` (the String-literal-match + `split at h` + `rename_i`
+   shape fights the tactics; the by_cases + `subst` + per-arm
+   `simp only [builtinCall] at h` shape is the reliable one).
+3. The exemption-widening chain (all six sites): `builtinCall_some` (the
+   conclusion's `(A ∨ B) ∧ len`), `callResolved` (the disjunct),
+   `instrEncode_call`/`instrEncodes_some_noCall`/`instrEncodes_of_hasCall`
+   (the h-shape as `¬(fn = A ∨ fn = B)` — the `absurd`-discharge needs the
+   ¬(A ∨ B) form, NOT the ¬A ∧ ¬B conjunction: they are not defeq),
+   `encodeBlock_hasCall`/`encodeFunc_haveCall` (the hypothesis +
+   witnesses), `Tests/ClifCall` (the witnesses + the callResolved pins).
+4. ClifEmit: `allI64`'s call arm excludes both builtin names;
+   `encodes_allI64_int`'s call-case discharges from the widened `hall`
+   (the Bool-and extraction: `Beq.bne_iff_ne.mp` — NOT `hall.1`).
+5. The Rust driver's RUNTIME_BUILTINS already lists both builtins — no
+   change. The corpus: print_bool.hum (`print (1 < 2); 7`).
+
 ## Also open
 
 - D3 invariant decision: `docs/STAGE-D3-INVARIANT-MEMO.md` (A/B/C, deadline
