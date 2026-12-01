@@ -118,9 +118,13 @@ functions and rewrites symbolic `fn` references to their user-name
 encoding. Verified end to end against a hand-written artifact: prints
 interleave in program order, the runner prints the final value after.
 
-Deliberately deferred (scoped, not dropped): the `print` STATEMENT's
-oracle-side and build-lowering. The precise resume-scope (worked out in
-the 2026-11-30/12-01 session, then reverted to keep the tree green):
+~~Deliberately deferred~~ **LANDED 2026-12-01 (dff6f8d)**: the `print`
+statement lowers, prints natively, and the corpus differential passes
+(native.sh 16/16, check.sh 24/24 — both harnesses decode the
+escaped-newline wants). The item-2 remainder below is the historical
+resume-scope; item 2's next steps are the remaining ABI rows (strings,
+pointers) and the runtime's fuller I/O surface. The original
+resume-scope (for the record):
 
 1. **Oracle side** (`Morph/Interp.lean`): a `printStep` helper (an
    unbound `.app (.fvar "print") [arg]`, `withPrint` appending the
