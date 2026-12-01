@@ -119,13 +119,42 @@ encoding. Verified end to end against a hand-written artifact: prints
 interleave in program order, the runner prints the final value after.
 
 Deliberately deferred (scoped, not dropped): the `print` STATEMENT's
-oracle-side (the `Interp.printStep` arm landed in the stash-era work and
-needs re-deriving) and its build-lowering (`lowerCallStmts` print branch
-+ `inferBody` gate) — the blocker is the call-fragment preservation
-churn in `Proofs/Call/Correct.lean` (`lowerCallStmts.eq_2..eq_7` shifted
-by the print arm; the exprStmt-refusal theorems need the print-shape
-exclusion). `lowerCallStmts.eq_2..eq_7` is the precise churn surface.
-The corpus differential for print lands with them.
+oracle-side and build-lowering. The precise resume-scope (worked out in
+the 2026-11-30/12-01 session, then reverted to keep the tree green):
+
+1. **Oracle side** (`Morph/Interp.lean`): a `printStep` helper (an
+   unbound `.app (.fvar "print") [arg]`, `withPrint` appending the
+   rendered line to a hidden `_morph_prints` binding in the statement
+   environment) + the `exprStmt` arm branching on it, and
+   `Driver.runProgram` lifting the log ahead of the program's value.
+   `renderValue` moves to `Interp` (the driver delegates). No agreement
+   churn: `FirstOrder` has no `.app` constructor, so `agreeBoth`'s scope
+   already excludes print statements
+   (`printStep_none_of_firstOrder` proves the discharge by `cases`+
+   `nomatch` alone).
+2. **Build-lowering** (`Morph/HIRFunc.lean`): `printBuiltin`/`printHead`
+   defs, the `inferBody` builtin gate (one int argument, unit result,
+   the argument's computed type checked — print of anything unslotted
+   refuses), and the `lowerCallStmts` print branch.
+3. **The blocker — the call-fragment preservation** (`Proofs/Call/
+   Correct.lean` `lowerCallStmts_total`): print statements lower
+   SUCCESSFULLY (the runtime call), but their value-flow diverges (the
+   surface's exprStmt flow becomes the print-call's result; the MIR's
+   `lastVal` stays) — the theorem needs a print-freedom hypothesis
+   (`stmtNoPrint` on the statement: not `.exprStmt (.app (.fvar
+   "free:print") [_])`) + the exprStmt case discharging the print-shape
+   from it (`rw [eq_2]; split at h ×2; the discharge via hnp_s`), and
+   `runHIRStmts`'s stuck-derivation for the eval-none case (the unbound
+   `free:print` head's lookup fails). Equation numbering is UNCHANGED
+   (the print arm replaces the refusal arm — `eq_2..eq_7` stay).
+4. **The name reservation**: a user-declared `print` function is
+   indistinguishable from the builtin at the HIR-name level
+   (`free:print`); the differential corpus excludes user-print programs
+   and the reservation is documented (ideally refused at typecheck
+   later).
+5. **The MIR executor** needs no change for the preservation (print
+   stmts are hnp-excluded → vacuous); the executor's builtin arm (the
+   no-op-bind) only matters if the pipeline ever executes print-MIR.
 
 ## Also open
 
