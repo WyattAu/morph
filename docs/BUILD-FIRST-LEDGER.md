@@ -214,8 +214,33 @@ The working recipe: rsync the repo to /tmp/opencode/morphbuild excluding
 Morph+Tests+exe suite drops from hours-stuck to ~7 minutes. Copy the
 oleans back afterwards.
 
+## Landed: the string-ABI foundations — stack materialization, validated (2026-12-03)
+
+The string literal ABI is probed end to end through `morph-clif` (the same
+de-risking pass the i8 row got before its Lean side landed): bytes packed
+into i64 immediates, `ss0 = explicit_slot 8` + `v = stack_addr.i64 ss0` +
+`store.i64 v10, v11` materialize them on the stack, and the call passes
+(address, length) to the runtime. `morph-clif` compiles it; the binary
+prints `hello`.
+
+- Runtime: `morph_print_str(ptr: i64, len: i64)` — writes the bytes
+  as-is + newline (UTF-8 well-formedness is the frontend's contract).
+- Driver: `RUNTIME_BUILTINS` gains `("morph_print_str", [I64, I64])` —
+  name-keyed, so existing artifacts' u0:N mappings are unaffected.
+- cranelift 0.137's reader: `stack_store` is NOT in the text grammar
+  (Unknown opcode); `stack_alloc` neither — the accepted forms are the
+  static-slot decl `ssN = explicit_slot <bytes>` + `stack_addr.i64 ssN`
+  + `store.i64 v, p`. The Lean render emits exactly that triple.
+- Alignment: i64 stores at offset 0 of an 8-byte slot.
+
 ## Also open
 
+- The string slice's Lean side (one pass): a Clif instr arm for the
+  packed-const materialization (one Instr with a byte-list payload
+  rendering the triple above), its render text + encode arms + the
+  allI64 exclusion, HIRFunc's print dispatch for `stringType`
+  (a string literal argument → the materialization + the
+  `morph_print_str` call), corpus print_str.hum, native.sh 18/18.
 - The emission lemma: `lowerCallStmts` emits `free:print` calls only at
   print positions — discharges `lowerCallProg_correct`'s `hnosent` from
   `hnp`. Next proof slice; nothing else gates on it.
