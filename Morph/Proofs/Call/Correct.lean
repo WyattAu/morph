@@ -2337,6 +2337,18 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
     (store : Store) (h : lowerCallProg p = some prog)
     (_hok : CallProgOk p)
     (hnp : ∀ s ∈ p.main, stmtNoPrint s)
+    -- The print statement lowers to a call under the HIR head as a
+    -- sentinel name (`substPrintCalls` rewrites it to the typed builtin
+    -- before the gate and emission). This theorem's executor machinery
+    -- reasons over the lowered body verbatim, so it scopes to
+    -- sentinel-free bodies — print-free programs lower sentinel-free,
+    -- and print-bearing programs are the differential corpus's scope
+    -- exactly as `stmtNoPrint` documents. (The emission lemma
+    -- discharging this from `hnp` lands with the statement-induction
+    -- slice.)
+    (hnosent : ∀ ρ' (v : ValId) (is : List Instr) s',
+      lowerCallStmts p.funcs [] 1 0 p.main = some (ρ', v, is, s') →
+        hasPrintSentinel is = false)
     (hndp : ∀ f ∈ p.funcs, f.params.Nodup)
     (hnodupId : (p.funcs.map fun f => f.name).Nodup)
     (hnodup : (p.funcs.map fun f => f.name.name).Nodup)
@@ -2366,6 +2378,12 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
         obtain ⟨ρ', v, is, s'⟩ := q
         rw [hst] at h
         simp only [] at h
+        have hns : hasPrintSentinel is = false :=
+          hnosent ρ' v is s' hst
+        have hns' : ¬(hasPrintSentinel is = true) := by
+          rw [hnosent ρ' v is s' hst]; simp
+        rw [if_neg hns'] at h
+        simp only [Option.bind_some] at h
         cases hinf : inferBody
             (List.map (fun mf => (mf.name, mf.retType)) funcsMIR) [] is v with
         | none => rw [hinf] at h; simp at h

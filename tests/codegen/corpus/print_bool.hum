@@ -1,0 +1,5 @@
+let add = fn a b -> a + b;
+let r = add 2 3;
+print r;
+print (1 < 2);
+r

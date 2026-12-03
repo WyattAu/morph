@@ -173,15 +173,44 @@ def lowerArgs (ρ : List (HIR.Id × ValId)) :
           | none => none
           | some (vs, ias, s2) => some (va :: vs, ia ++ ias, s2)
 
-/-- The runtime function the `print` builtin lowers to. v1 admits exactly
-this one: one integer argument, no result. The runtime library
-(`morph-runtime`'s staticlib) provides the symbol; the driver imports it. -/
-def printBuiltin : String := "morph_print_i64"
+/-- The runtime functions the `print` builtin lowers to, by the argument's
+computed type: integers print in decimal, booleans print as true/false —
+the same rendering `morph run` uses. The runtime library
+(`morph-runtime`'s staticlib) provides the symbols; the driver imports
+them. -/
+def printBuiltinInt : String := "morph_print_i64"
+
+def printBuiltinBool : String := "morph_print_bool"
+
+/-- A print builtin's expected argument type: the dispatch key. -/
+def printBuiltinArg : String → Option Typ
+  | "morph_print_i64" => some Typ.intType
+  | "morph_print_bool" => some Typ.boolType
+  | _ => none
 
 /-- The HIR head name an unbound `print` carries: HIRLower names free
 variables `free:`-prefixed, so a user-declared `print` (a bound
 function) and the builtin are distinct. -/
 def printHead : String := "free:print"
+
+/-- The print builtin for an argument type: int → decimal print, bool →
+true/false print, anything else → `none` (the D-4 gate — the argument's
+type must be one of the marshal table's int/bool rows). -/
+def printBuiltinArgOf : Typ → Option String
+  | Typ.intType => some printBuiltinInt
+  | Typ.boolType => some printBuiltinBool
+  | _ => none
+
+/-- Whether a lowered body still carries a call under the HIR head name —
+the sentinel only the print statement's lowering emits. Print-free
+programs lower sentinel-free, so `lowerCallProg`'s guarded rewrite takes
+its definitionally-identity path for them, and `lowerCallProg_correct`
+scopes to exactly those programs (print-bearing programs are the
+differential corpus's scope, as `stmtNoPrint` documents). -/
+def hasPrintSentinel : List Instr → Bool
+  | [] => false
+  | .call _ fn _ :: is => (fn == printHead) || hasPrintSentinel is
+  | _ :: is => hasPrintSentinel is
 
 /-- The declared result type of a lowered callee, by name: the `call`
 instruction's result type comes from its callee. -/
@@ -209,25 +238,78 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
       | some τ => inferBody rets ((dst, τ) :: env) is r
       | none => inferBody rets env is r
   | .call dst fn args :: is, r =>
-      if fn == printBuiltin then
-        -- The print builtin: one integer argument, unit result, the
-        -- argument's computed type checked here (the D-4 gate — print of
-        -- anything unslotted refuses instead of marshalling wrong).
+      match printBuiltinArg fn, args, dst with
+      | some τb, [v], some d =>
+          -- The print builtin's gate: the argument's computed type must
+          -- match the builtin's expected row (the D-4 gate — print of
+          -- anything else refuses instead of marshalling wrong).
+          match (env.find? (fun p => p.1 == v)).map (·.2) with
+          | some τa =>
+              if τa = τb then inferBody rets ((d, Typ.unitType) :: env) is r
+              else none
+          | _ => none
+      | _, _, _ =>
+          match calleeRet rets fn with
+          | some τ =>
+              match dst with
+              | some d => inferBody rets ((d, τ) :: env) is r
+              | none => inferBody rets env is r
+          | none => none
+  | _ :: is, r => inferBody rets env is r
+
+/-- Rewrite each print sentinel — a call under the HIR head name, which
+no user function can carry and no callee row resolves — to the print
+builtin its argument's register type selects: int prints in decimal,
+bool prints as true/false, anything else refuses (the D-4 gate). The
+register-type environment threads exactly as `inferBody` threads it —
+same arms, same refusals — so a body that refuses here also refuses in
+the gate that follows. -/
+def substPrintCalls (rets : List (String × Typ)) :
+    List (ValId × Typ) → List Instr → Option (List Instr)
+  | _, [] => some []
+  | τenv, .const dst v :: is =>
+      match Morph.Clif.valueTyp v with
+      | none => none
+      | some τ =>
+          (substPrintCalls rets ((dst, τ) :: τenv) is).map
+            fun is' => .const dst v :: is'
+  | τenv, .binop dst op l r τ :: is =>
+      (substPrintCalls rets ((dst, τ) :: τenv) is).map
+        fun is' => .binop dst op l r τ :: is'
+  | τenv, .unop dst op src τ :: is =>
+      (substPrintCalls rets ((dst, τ) :: τenv) is).map
+        fun is' => .unop dst op src τ :: is'
+  | τenv, .copy dst src :: is =>
+      match (τenv.find? (fun p => p.1 == src)).map (·.2) with
+      | some τ =>
+          (substPrintCalls rets ((dst, τ) :: τenv) is).map
+            fun is' => .copy dst src :: is'
+      | none =>
+          (substPrintCalls rets τenv is).map
+            fun is' => .copy dst src :: is'
+  | τenv, .call dst fn args :: is =>
+      if fn = printHead then
         match args, dst with
         | [v], some d =>
-            match (env.find? (fun p => p.1 == v)).map (·.2) with
-            | some Typ.intType =>
-                inferBody rets ((d, Typ.unitType) :: env) is r
-            | _ => none
+            match (τenv.find? (fun p => p.1 == v)).map (·.2) with
+            | none => none
+            | some τa =>
+                match printBuiltinArgOf τa with
+                | none => none
+                | some name =>
+                    (substPrintCalls rets ((d, Typ.unitType) :: τenv) is).map
+                      fun is' => .call (some d) name [v] :: is'
         | _, _ => none
       else
         match calleeRet rets fn with
-        | some τ =>
-            match dst with
-            | some d => inferBody rets ((d, τ) :: env) is r
-            | none => inferBody rets env is r
         | none => none
-  | _ :: is, r => inferBody rets env is r
+        | some τ =>
+            (substPrintCalls rets
+              (match dst with
+               | some d => (d, τ) :: τenv
+               | none => τenv) is).map
+              fun is' => .call dst fn args :: is'
+  | _, _ => none
 
 /-- Lower one function to a single-block MIR function. Parameters bind to
 registers `1..n` (`0` stays the unit prologue, mirroring `lowerProgram`);
@@ -280,11 +362,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
       if fid.name = printHead ∧ args.length = 1 then
         match lowerArgs ρ supply args with
         | none => none
-        | some (vs, ias, s1) =>
+        | some ([v], ias, s1) =>
+            -- The call goes out under the HIR head as a sentinel name:
+            -- no user function can carry `free:print` (HIR identifiers
+            -- cannot contain `:`) and no callee row resolves it, and
+            -- `substPrintCalls` rewrites it to the typed builtin once
+            -- `lowerCallProg` holds the register types. Emitting the
+            -- builtin here directly would need a typing environment
+            -- threaded through every arm; the sentinel keeps this arm
+            -- type-free.
             match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
             | some (ρ', v', ia', s2) =>
-                some (ρ', v', ias ++ [.call (some s1) printBuiltin vs.reverse] ++ ia', s2)
+                some (ρ', v',
+                  ias ++ [.call (some s1) printHead [v]] ++ ia', s2)
             | none => none
+        | _ => none
       else none
   | .exprStmt e :: rest =>
       match lowerExpr ρ supply e with
@@ -362,10 +454,14 @@ def lowerCallProg (p : CallProg) : Option MIR.Program :=
         | none => none
         | some (_, v, is, _) =>
         let rets := funcsMIR.map (fun mf => (mf.name, mf.retType))
-        match inferBody rets [] is v with
+        match (if hasPrintSentinel is then substPrintCalls rets [] is
+               else some is) with
+        | none => none
+        | some is' =>
+        match inferBody rets [] is' v with
         | none => none
         | some τ =>
-            some ⟨⟨"main", [], [⟨0, [.const 0 .unit] ++ is, .return_ v⟩],
+            some ⟨⟨"main", [], [⟨0, [.const 0 .unit] ++ is', .return_ v⟩],
               0, τ⟩ :: funcsMIR⟩
 
 end Morph.HIRFunc

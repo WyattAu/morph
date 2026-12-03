@@ -220,7 +220,7 @@ theorem splitPhis_call_mem {is : List Morph.MIR.Instr} {dst : Option ValId}
 /-- A call-bearing block is refused by the CFG encoder. -/
 theorem encodeBlock_hasCall {f : Morph.MIR.Func} {b : Morph.MIR.Block}
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ b.instrs ∧
-      fn ≠ "morph_print_i64") :
+      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool")) :
     encodeBlock f b = none := by
   obtain ⟨dst, fn, args, hmem, hfn⟩ := h
   have henc := instrEncodes_of_hasCall (is := (splitPhis b.instrs).2)
@@ -236,7 +236,7 @@ theorem encodeFunc_hasCall {f : Morph.MIR.Func} {b : Morph.MIR.Block}
     (hmem : b ∈ f.blocks)
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈
       (if b.id == f.entry then stripPrologue b else b).instrs ∧
-      fn ≠ "morph_print_i64") :
+      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool")) :
     encodeFunc f = none := by
   have hblk : encodeBlockAt f b = none := by
     cases heq : (b.id == f.entry) with

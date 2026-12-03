@@ -160,40 +160,70 @@ resume-scope (for the record):
    stmts are hnp-excluded → vacuous); the executor's builtin arm (the
    no-op-bind) only matters if the pipeline ever executes print-MIR.
 
-## The print-bool slice: attempted 2026-12-01, reverted, scoped
+## Landed: print-bool end to end (2026-12-03)
 
-The `print` of booleans (print_bool.hum) was attempted and reverted — the
-tree is green at 16/16 with int-only print. The precise recipe for the
-next attempt:
+`print` of booleans is live on every path: `morph run` renders true/false,
+`morph build` lowers `print (1 < 2)` to a native binary via
+`morph_print_bool`, and the differential is 17/17 native, 25/25 corpus,
+0 sorry.
 
-1. HIRFunc: `printBuiltinInt`/`printBuiltinBool` defs + `printBuiltinArg`
-   (the name → the expected-arg-type lookup) + the `lowerCallStmts` print
-   branch dispatching by the argument's computed type
-   (`inferBody [] [] ias v` — works for literal/binop arguments; variable
-   arguments are type-unknown and default to int — the known sharp edge),
-   and the `inferBody` builtin gate dispatching by the computed type
-   against `printBuiltinArg fn`.
-2. ClifLower: `builtinCall` gains the bool arm — RESTRICTURE the def to
-   the fn-match-first (the args-match inside); the flat
-   `(fn == A ∨ fn == B)`-condition def makes `builtinCall_some`'s proof a
-   one-line `simp` (the String-literal-match + `split at h` + `rename_i`
-   shape fights the tactics; the by_cases + `subst` + per-arm
-   `simp only [builtinCall] at h` shape is the reliable one).
-3. The exemption-widening chain (all six sites): `builtinCall_some` (the
-   conclusion's `(A ∨ B) ∧ len`), `callResolved` (the disjunct),
-   `instrEncode_call`/`instrEncodes_some_noCall`/`instrEncodes_of_hasCall`
-   (the h-shape as `¬(fn = A ∨ fn = B)` — the `absurd`-discharge needs the
-   ¬(A ∨ B) form, NOT the ¬A ∧ ¬B conjunction: they are not defeq),
-   `encodeBlock_hasCall`/`encodeFunc_haveCall` (the hypothesis +
-   witnesses), `Tests/ClifCall` (the witnesses + the callResolved pins).
-4. ClifEmit: `allI64`'s call arm excludes both builtin names;
-   `encodes_allI64_int`'s call-case discharges from the widened `hall`
-   (the Bool-and extraction: `Beq.bne_iff_ne.mp` — NOT `hall.1`).
-5. The Rust driver's RUNTIME_BUILTINS already lists both builtins — no
-   change. The corpus: print_bool.hum (`print (1 < 2); 7`).
+The lowering shape (differs from the 2026-12-01 recipe in one structural
+way — the type does not thread through `lowerCallStmts` at all):
+
+1. HIRFunc: `printBuiltinInt`/`printBuiltinBool` + `printBuiltinArg`
+   (name → expected arg type) + `printBuiltinArgOf` (arg type → name);
+   the `inferBody` builtin gate dispatches by the computed type against
+   the row. `lowerCallStmts`'s print arm stays TYPE-FREE: it emits the
+   call under the HIR head itself as a SENTINEL name (`free:print` — no
+   user function can carry it, no callee row resolves it).
+2. `substPrintCalls rets τenv` (HIRFunc): a MIR postpass in
+   `lowerCallProg` that rewrites each sentinel to the typed builtin —
+   the register-type environment threads exactly as `inferBody`
+   threads it (same arms, same refusals), so variable actuals type via
+   the threaded env and inline exprs via their instructions. The
+   `inferBody` gate then validates the REWRITTEN body.
+3. `hasPrintSentinel` guards the postpass: sentinel-free bodies take the
+   `some is` identity path (definitionally), so `lowerCallProg_correct`
+   survives with ONE added hypothesis — `hnosent` (the lowered body has
+   no sentinel), discharged today by scope: `stmtNoPrint` already
+   excluded print statements from the proven fragment, and the
+   differential corpus covers them. FOLLOW-UP: the emission lemma
+   (`lowerCallStmts` emits sentinels only at print positions) discharges
+   `hnosent` from `hnp`; that is the next proof slice, not a new gate.
+4. ClifLower: `builtinCall` fn-match-first with both arms;
+   `builtinCall_some` via by_cases+subst+per-arm `simp only [builtinCall]
+   at h`; the exemption chain's h-shape is `¬(fn = A ∨ fn = B)` (NOT the
+   ¬A ∧ ¬B conjunction — not defeq); ClifEmit's `allI64` call arm as the
+   Bool-conjunction `(fn != A) && (fn != B)` so the enclosing
+   `simp [allI64]` lands `hall` as the nested conjunction, discharged by
+   `rcases (builtinCall_some hb).left` + `absurd h1 hall.left.1` /
+   `absurd h2 hall.left.2`.
+5. The ABI row: the cranelift `icmp` result is `i8`, so
+   `ClifRender.callParamText` emits `(i8)` for `morph_print_bool`,
+   the runtime's `morph_print_bool(v: i8)` takes i8, and the driver's
+   `RUNTIME_BUILTINS` already declared `types::I8` — all three agree and
+   the verifier passes.
+6. `hasPrintSentinel`'s scan must CONTINUE past non-sentinel calls
+   (`(fn == printHead) || hasPrintSentinel is`) — the early-return form
+   silently misses sentinels behind a user call (caught by the probe).
+
+Environment note: the dev-tree btrfs stalled all builds this session
+(`folio_wait_bit_common`, disk 97% full, btrfs-cleaner running 5 days).
+The working recipe: rsync the repo to /tmp/opencode/morphbuild excluding
+`.lake/packages`, symlink packages back, build there — the full
+Morph+Tests+exe suite drops from hours-stuck to ~7 minutes. Copy the
+oleans back afterwards.
 
 ## Also open
 
+- The emission lemma: `lowerCallStmts` emits `free:print` calls only at
+  print positions — discharges `lowerCallProg_correct`'s `hnosent` from
+  `hnp`. Next proof slice; nothing else gates on it.
+- String/pointer ABI rows: data-materialization design (string literals
+  via cranelift-object data sections or runtime interning); then
+  `morph_print_str(ptr, len)`.
+- Read-line surface (returns a string — depends on the string rows).
+- Stdlib core; actors; the 1.0 freeze list.
 - D3 invariant decision: `docs/STAGE-D3-INVARIANT-MEMO.md` (A/B/C, deadline
   2026-12-18; default A on silence — ADR-033 mechanism). **Decided A
   2026-11-27, recorded as ADR-034; the `ActorStmts` fragment + progress

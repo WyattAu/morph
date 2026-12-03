@@ -55,7 +55,8 @@ def allI64 : List Instr → Bool
               | .and => false | .or => false
               | _ => true)
         | .unop _ op _ _ => (match op with | .not => false | .notb => true)
-        | .call _ fn _ => !(fn == "morph_print_i64")
+        | .call _ fn _ =>
+            (fn != "morph_print_i64") && (fn != "morph_print_bool")
         | _ => true) && allI64 rest
 
 /-- The corollaries that make the gate non-vacuous: any comparison, boolean
@@ -193,7 +194,9 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                     rw [hb] at hci
                     simp only [Option.some.injEq] at hci
                     obtain rfl := hci
-                    exact absurd (Morph.Clif.builtinCall_some hb).1 hall.1
+                    rcases (Morph.Clif.builtinCall_some hb).left with h1 | h2
+                    · exact absurd h1 hall.left.1
+                    · exact absurd h2 hall.left.2
                 | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci

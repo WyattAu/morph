@@ -433,12 +433,18 @@ def blockParams : List (Reg × Typ) → String
   | ps => "(" ++ String.intercalate ", "
       (ps.map fun p => "v" ++ toString p.1 ++ ": i64") ++ ")"
 
+/-- The ABI param text for one call's actuals: `i64` for everything except
+the boolean print builtin, whose row is the cranelift `icmp` result's
+`i8` — the type the runtime's `morph_print_bool` imports. -/
+def callParamText (fn : String) (args : List ValId) : String :=
+  String.intercalate ", " (args.map fun _ =>
+    if fn = "morph_print_bool" then "i8" else "i64")
+
 /-- The Cranelift per-function declarations a call needs: a signature line
 and an `fn` reference bound to the callee's ABI name. Calls are numbered in
 body order; `i` is how many calls came before this one. -/
 def callDeclText (i : Nat) (fn : String) (args : List ValId) (ret : Typ) : String :=
-  "    sig" ++ toString i ++ " = (" ++
-    String.intercalate ", " (args.map fun _ => "i64") ++ ")" ++
+  "    sig" ++ toString i ++ " = (" ++ callParamText fn args ++ ")" ++
     (match retTyText ret with
      | "" => ""
      | t => " -> " ++ t) ++ "\n" ++

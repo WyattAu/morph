@@ -94,9 +94,16 @@ driver imports from `morph-runtime`'s staticlib. v1 admits exactly one —
 type lives in `inferBody`, which computes it). -/
 def builtinCall (fn : String) (args : List Morph.MIR.ValId)
     (d : Morph.MIR.ValId) : Option Instr :=
-  match fn, args with
-  | "morph_print_i64", [v] => some (.call d fn [v] .unitType)
-  | _, _ => none
+  match fn with
+  | "morph_print_i64" =>
+      match args with
+      | [v] => some (.call d fn [v] .unitType)
+      | _ => none
+  | "morph_print_bool" =>
+      match args with
+      | [v] => some (.call d fn [v] .unitType)
+      | _ => none
+  | _ => none
 
 /-- Encode one MIR instruction. The program context is optional and
 defaults to empty: user callees are unknown there, so the `call` case
@@ -210,20 +217,35 @@ slices B1/C1 admit slotted calls under an explicit program (see
 `Morph.ClifTarget` (`Sig`/`CFunc`/`bindCArgs`/`runCallee`), with the
 value-passing bridge below. -/
 /-- The builtin branch's load-bearing facts: a successful builtin encode
-names exactly `morph_print_i64` with exactly one actual. -/
+names a print builtin (`morph_print_i64` or `morph_print_bool`) with
+exactly one actual. -/
 theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     {d : Morph.MIR.ValId} {ci : Instr}
     (h : builtinCall fn args d = some ci) :
-    fn = "morph_print_i64" ∧ args.length = 1 := by
-  simp only [builtinCall] at h
-  split at h
-  · rename_i hargs hfn
-    obtain rfl := Option.some.inj h
-    exact ⟨rfl, rfl⟩
-  · exact absurd h (by simp)
+    (fn = "morph_print_i64" ∨ fn = "morph_print_bool") ∧ args.length = 1 := by
+  by_cases h1 : fn = "morph_print_i64"
+  · subst h1
+    simp only [builtinCall] at h
+    cases args with
+    | nil => simp at h
+    | cons v rest =>
+      cases rest with
+      | nil => exact ⟨Or.inl rfl, rfl⟩
+      | cons _ _ => simp at h
+  · by_cases h2 : fn = "morph_print_bool"
+    · subst h2
+      simp only [builtinCall] at h
+      cases args with
+      | nil => simp at h
+      | cons v rest =>
+        cases rest with
+        | nil => exact ⟨Or.inr rfl, rfl⟩
+        | cons _ _ => simp at h
+    · simp only [builtinCall, if_neg h1, if_neg h2] at h
+      simp at h
 
 @[simp] theorem instrEncode_call (dst : Option Nat) (fn : String)
-    (args : List Nat) (h : fn ≠ "morph_print_i64") :
+    (args : List Nat) (h : ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool")) :
     instrEncode (.call dst fn args) { funcs := [] } = none := by
   simp only [instrEncode, Morph.MIR.findFunc, List.find?_nil]
   cases dst with
@@ -231,7 +253,10 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
   | some d =>
       dsimp only
       cases hb : builtinCall fn args d with
-      | some ci => exact absurd (builtinCall_some hb).1 h
+      | some ci =>
+          rcases (builtinCall_some hb).1 with h1 | h2
+          · exact absurd h1 (fun hco => h (Or.inl hco))
+          · exact absurd h2 (fun hco => h (Or.inr hco))
       | none => rfl
 
 /-- What an encoded call guarantees about its callee: known, arity
@@ -239,7 +264,7 @@ matching, and a result with a CLIF slot. Effect-only calls
 (`dst = none`) never satisfy this — they stay refused. -/
 def callResolved (prog : Morph.MIR.Program) : Morph.MIR.Instr → Prop
   | .call (some _) fn args =>
-      (fn = "morph_print_i64" ∧ args.length = 1) ∨
+      ((fn = "morph_print_i64" ∨ fn = "morph_print_bool") ∧ args.length = 1) ∨
       (∃ f, Morph.MIR.findFunc prog fn = some f ∧
         f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t)
   | .call none _ _ => False
@@ -324,7 +349,7 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
 /-- Encoder success implies the list is call-free. -/
 theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
     {cs : List Instr} (h : instrEncodes is = some cs) :
-    ∀ dst fn args, fn ≠ "morph_print_i64" →
+    ∀ dst fn args, ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool") →
       Morph.MIR.Instr.call dst fn args ∉ is := by
   induction is generalizing cs with
   | nil =>
@@ -342,7 +367,7 @@ theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
 /-- Any instruction list containing a `call` is refused by the encoder. -/
 theorem instrEncodes_of_hasCall {is : List Morph.MIR.Instr}
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ is ∧
-      fn ≠ "morph_print_i64") :
+      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool")) :
     instrEncodes is = none := by
   cases henc : instrEncodes is with
   | none => rfl
