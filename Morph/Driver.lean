@@ -96,14 +96,16 @@ def checkSource (src : String) : Outcome :=
 /-- **The statement pipeline** (loop 74): parse a statement sequence, run it.
 The sequence's value is its last expression statement; `return` short-circuits.
 Total by construction, like `runSource`. -/
-def runProgram (src : String) : Outcome :=
+def runProgram (src : String) (input : String) : Outcome :=
   match Morph.Frontend.parseProgram src with
   | .ok prog =>
       -- The print builtin's output log rides in the environment; the
       -- outcome is the printed lines ahead of the program's value — the
       -- same order the native runner prints in (the differential
       -- compares the two streams byte for byte).
-      let ran := Morph.Interp.runStmts 1024 [] prog.stmts (.value (.lit .unit))
+      let ran := Morph.Interp.runStmts 1024
+        [(Morph.Interp.readLogKey, .lit (.string input))] prog.stmts
+        (.value (.lit .unit))
       let prints := match (ran.2.find? fun p => p.1 == Morph.Interp.printLogKey) with
         | some (_, .lit (.string s)) => s
         | _ => ""

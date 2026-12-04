@@ -97,6 +97,35 @@ def withPrint (env : List (String × Expr)) (v : Core.Value) : List (String × E
   (printLogKey, .lit (.string (old ++ renderValue v ++ "\n"))) ::
     (env.filter fun p => p.1 != printLogKey)
 
+/-- The hidden binding the read builtin pops from: the runner seeds it
+with the run's input lines (newline-separated); an exhausted log reads
+the empty string (EOF). -/
+def readLogKey : String := "_morph_reads"
+
+/-- Pop one line off the run's input log, returning it with the
+remaining log. -/
+def readLineOf (env : List (String × Expr)) : String × List (String × Expr) :=
+  match env.find? (fun p => p.1 == readLogKey) with
+  | some (_, .lit (.string s)) =>
+      match s.splitOn "\n" with
+      | first :: rest =>
+          (first, (readLogKey, .lit (.string (String.intercalate "\n" rest))) ::
+            (env.filter fun p => p.1 != readLogKey))
+      | [] => ("", env)
+  | _ => ("", env)
+
+/-- The read builtin's step: an unbound zero-actual `read` evaluates to
+the next input line. `none` = not a read step, so the statement
+evaluates normally. -/
+def readStep (env : List (String × Expr)) (e : Expr) :
+    Option (String × List (String × Expr)) :=
+  match e with
+  | .app (.fvar x) [_arg] =>
+      if x = "read" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        some (readLineOf env)
+      else none
+  | _ => none
+
 /-- The print builtin's step: an unbound `print` (a bound one is the user's
 function and evaluates normally) applied to exactly one argument, whose
 value renders into the output log. `none` = not a print step, so the
@@ -129,9 +158,13 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
           | none => (.stuck, env)
           | some v => runStmts fuel env rest (.value v)
   | fuel + 1, env, .varDecl x _ init :: rest, acc =>
-      match eval (ctxOf env) init with
-      | none => (.stuck, env)
-      | some v => runStmts fuel ((x.name, v) :: env) rest acc
+      match readStep env init with
+      | some (line, env') =>
+          runStmts fuel ((x.name, .lit (.string line)) :: env') rest acc
+      | none =>
+          match eval (ctxOf env) init with
+          | none => (.stuck, env)
+          | some v => runStmts fuel ((x.name, v) :: env) rest acc
   | fuel + 1, env, .assign x e :: rest, acc =>
       match eval (ctxOf env) e with
       | none => (.stuck, env)

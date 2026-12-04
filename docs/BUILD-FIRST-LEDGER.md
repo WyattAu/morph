@@ -313,16 +313,40 @@ shapes) replaces the ASCII codepoint map. The ABI probe: the
 hand-written artifact (read → print_str → return 0) compiled and ran
 under two piped stdins — each invocation read its own line.
 
+## Landed: read-line's morph-run side (2026-12-04)
+
+`morph run` handles `let line = read(); print line` end to end: the
+interpreter's input-log (`readLogKey`, seeded by the runner from real
+stdin via the Driver's `runProgram src input` param; the `readStep`
+pops the head line — the print-log's mirror; the parser's zero-arg
+calls carry a unit literal argument, so the readStep's pattern accepts
+any single argument). The CLI gates the stdin read on the source
+containing `read()`; the harness pins `</dev/null` on both runners
+(EOF reads the empty string — deterministic). The corpus row waits
+for the codegen side.
+
 ## Also open
 
-- read-line's morph-run side: the interpreter's input-log (the
-  runner seeds it from real stdin; the readStep pops the head — the
-  print-log's mirror) + the Driver's runProgram input param + the
-  Main's read-scan + the harness `</dev/null` + the corpus row. The
-  Lean-side read-arm (`lowerCallStmts`'s varDecl-app read-if + the
-  `stmtNoRead` scope mirroring stmtNoPrint + the eq-remap) lands with
-  it — the executor-agreement theorems need the read-exclusion (the
-  print-precedent).
+- read-line's codegen side: the Lean read-arm landed but BLOCKS
+  `lowerCallStmts_total` — the varDecl-app case's read-if in eq_4's
+  RHS is INVISIBLE to the case's `simp at h` discharge (the read-if's
+  condition `fid.name = readHead` is under `findHIRFunc tab fid =
+  none`, which the case's tactics never reach: the eq_4's rw rewrites
+  h's RHS to the findHIRFunc-match, but the case's `cases hf0` handles
+  it — the REAL blocker: the nop/returnStmt-e cases' `cases fuel`
+  dependent elimination fails on `some henv = hlam.1 lastVal` even
+  with the read-arm fully reverted — the equation's provenance is the
+  LamEnv's lookup, UNRELATED to the read-arm: the SAME failure
+  reproduces on the clean reverted state. THE NEXT SESSION: build
+  Morph.Proofs.Call.Correct alone, bisect the nop-case's `cases fuel`
+  blocker first (the eq_10 = nop equation is confirmed correct), THEN
+  re-land the read-arm (the runtime/driver/ABI-probe stand).
+  The eq-references in the proof are currently HEAD's-original +
+  the -1 shift (eq_4 = varDecl-app, eq_5 = varDecl-e+hneg, eq_6 =
+  assign-app, eq_7 = assign-e+hneg, eq_8 = returnStmt-app, eq_9 =
+  returnStmt-e+hneg, eq_10 = nop, eq_11 = the catch-all with 8
+  nomatch witnesses — all VERIFIED correct).
+- Non-ASCII literals (UTF-8 landed in strBytes).
 - The emission lemma: `lowerCallStmts` emits `free:print` calls only at
   print positions — discharges `lowerCallProg_correct`'s `hnosent` from
   `hnp`. Next proof slice; nothing else gates on it.

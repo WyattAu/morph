@@ -62,7 +62,7 @@ while IFS=$'\t' read -r file want; do
   if [ ! -x "$exe" ]; then
     bad=$((bad + 1)); echo "MISMATCH $file: no native executable"; continue
   fi
-  got=$("$exe")
+  got=$("$exe" < /dev/null)
   # `want` encodes newlines as the two characters \n (print programs print
   # more than the final value); %b decodes them.
   want_dec=$(printf '%b' "$want")

@@ -166,56 +166,56 @@ example : runSource "for 0 in 0 { 42 }" == .value "()" := by
 assignment, `while`/`do`-`while`, `return`. The sequence's value is its last
 expression statement. -/
 
-example : runProgram "let x = 5; x * x" == .value "25" := by native_decide
+example : runProgram "let x = 5; x * x" "" == .value "25" := by native_decide
 
 -- Assignment updates the innermost binding and does not introduce.
-example : runProgram "let x = 1; x = x + 10; x" == .value "11" := by
+example : runProgram "let x = 1; x = x + 10; x" "" == .value "11" := by
   native_decide
 
 -- A `while` loop whose body declares; the environment threads per iteration.
 example :
-    runProgram "let a = 0; let i = 0; while (i < 5) { let a = a + i; let i = i + 1; }; a"
+    runProgram "let a = 0; let i = 0; while (i < 5) { let a = a + i; let i = i + 1; }; a" ""
       == .value "10" := by
   native_decide
 
 example :
-    runProgram "let x = 2; while (x < 100) { let x = x * x; }; x"
+    runProgram "let x = 2; while (x < 100) { let x = x * x; }; x" ""
       == .value "256" := by
   native_decide
 
 -- `do .. while` runs the body at least once.
 example :
-    runProgram "let i = 0; do { let i = i + 1; } while (i < 3); i"
+    runProgram "let i = 0; do { let i = i + 1; } while (i < 3); i" ""
       == .value "3" := by
   native_decide
 
 -- The statement conditional: `(` commits to `if (c) { .. } [else ..]`.
-example : runProgram "if (true) { 1; } else { 2; }" == .value "1" := by
+example : runProgram "if (true) { 1; } else { 2; }" "" == .value "1" := by
   native_decide
 
-example : runProgram "if (false) { 1; } else { 2; }" == .value "2" := by
+example : runProgram "if (false) { 1; } else { 2; }" "" == .value "2" := by
   native_decide
 
 -- `else if` chains and a bare `if` that falls through to later statements.
 example :
-    runProgram "if (false) { 1; } else if (true) { 3; } else { 2; }"
+    runProgram "if (false) { 1; } else if (true) { 3; } else { 2; }" ""
       == .value "3" := by
   native_decide
 
 example :
-    runProgram "let x = 0; if (false) { let x = 99; }; x" == .value "0" := by
+    runProgram "let x = 0; if (false) { let x = 99; }; x" "" == .value "0" := by
   native_decide
 
 -- An expression-`if` with a parenthesised condition still parses in
 -- statement position: the dispatch scans past the group and sees `then`.
-example : runProgram "if (1 == 1) then 10 else 20" == .value "10" := by
+example : runProgram "if (1 == 1) then 10 else 20" "" == .value "10" := by
   native_decide
 
 -- Nested parens balance correctly on both sides of the dispatch.
-example : runProgram "if ((1 == 1)) then 10 else 20" == .value "10" := by
+example : runProgram "if ((1 == 1)) then 10 else 20" "" == .value "10" := by
   native_decide
 
-example : runProgram "if ((true)) { 1; } else { 2; }" == .value "1" := by
+example : runProgram "if ((true)) { 1; } else { 2; }" "" == .value "1" := by
   native_decide
 
 -- A paren inside a string literal is one token, not a group: the scan sees
@@ -227,23 +227,23 @@ example : (match Morph.Frontend.parseProgram "if (\"(\") then 1 else 2" with
 
 -- Guarded loop control: `if` gives `break`/`continue` a condition.
 example :
-    runProgram "let i = 0; while (true) { let i = i + 1; if (i == 3) { break; }; }; i"
+    runProgram "let i = 0; while (true) { let i = i + 1; if (i == 3) { break; }; }; i" ""
       == .value "3" := by
   native_decide
 
 example :
-    runProgram "let i = 0; let s = 0; while (i < 5) { let i = i + 1; if (i == 3) { continue; }; let s = s + i; }; s"
+    runProgram "let i = 0; let s = 0; while (i < 5) { let i = i + 1; if (i == 3) { continue; }; let s = s + i; }; s" ""
       == .value "12" := by
   native_decide
 
 -- `return` short-circuits, even from inside a loop body.
-example : runProgram "return 42;" == .value "42" := by native_decide
+example : runProgram "return 42;" "" == .value "42" := by native_decide
 
-example : runProgram "while (true) { return 7; }" == .value "7" := by
+example : runProgram "while (true) { return 7; }" "" == .value "7" := by
   native_decide
 
 -- A program that is one expression still works under `runProgram`.
-example : runProgram "1 + 2 * 3" == .value "7" := by native_decide
+example : runProgram "1 + 2 * 3" "" == .value "7" := by native_decide
 
 /-! ## Failure is a value, not a crash -/
 
@@ -355,7 +355,7 @@ example : formatProgram "1 +" == .parseFailed "line 1, col 1: failed to parse" :
   native_decide
 
 -- Golden: `///` lines are skipped by the parser, so documented files run.
-example : runProgram "/// Add one.\nlet y = 5;\ny" == .value "5" := by
+example : runProgram "/// Add one.\nlet y = 5;\ny" "" == .value "5" := by
   native_decide
 
 -- Golden: `doc` renders doc entries as Markdown.
@@ -417,7 +417,7 @@ example :
   native_decide
 
 -- Statement position works too: the arm body sees the payload binder.
-example : runProgram "match (some 1) { case some(x) => x + 10, case none => 0 }"
+example : runProgram "match (some 1) { case some(x) => x + 10, case none => 0 }" ""
     == .value "11" := by
   native_decide
 
@@ -428,27 +428,27 @@ bodies are brace-wrapped statement sequences, so arms can assign, break,
 and bind pattern variables. -/
 
 -- First-match-wins over statement arms, with assignment in the body.
-example : runProgram "let y = 0; match some 1 { case some(x) => { y = x + 10; } case none => { y = 99; } } y"
+example : runProgram "let y = 0; match some 1 { case some(x) => { y = x + 10; } case none => { y = 99; } } y" ""
     == .value "11" := by
   native_decide
 
 -- A miss falls to the next arm.
-example : runProgram "let y = 0; match none { case some(x) => { y = 1; } case none => { y = 2; } } y"
+example : runProgram "let y = 0; match none { case some(x) => { y = 1; } case none => { y = 2; } } y" ""
     == .value "2" := by
   native_decide
 
 -- Literal patterns match by equality; `_` catches the rest.
-example : runProgram "let y = 0; match 2 { case 1 => { y = 10; } case 2 => { y = 20; } case _ => { y = 30; } } y"
+example : runProgram "let y = 0; match 2 { case 1 => { y = 10; } case 2 => { y = 20; } case _ => { y = 30; } } y" ""
     == .value "20" := by
   native_decide
 
 -- No arm matches: unit, and the program falls through.
-example : runProgram "match 5 { case 1 => { 10; } } 42"
+example : runProgram "match 5 { case 1 => { 10; } } 42" ""
     == .value "42" := by
   native_decide
 
 -- `break` inside an arm exits the enclosing loop.
-example : runProgram "let i = 0; while (true) { let i = i + 1; match i { case 3 => { break; } case _ => { i; } } }; i"
+example : runProgram "let i = 0; while (true) { let i = i + 1; match i { case 3 => { break; } case _ => { i; } } }; i" ""
     == .value "3" := by
   native_decide
 
@@ -466,7 +466,7 @@ example : runSource "fix (2) { case 1 => 10, case 2 => 20, case _ => 30 }"
     == .value "20" := by
   native_decide
 
-example : runProgram "let y = 0; fix some 1 { case some(x) => { y = x + 10; } case none => { y = 99; } } y"
+example : runProgram "let y = 0; fix some 1 { case some(x) => { y = x + 10; } case none => { y = 99; } } y" ""
     == .value "11" := by
   native_decide
 

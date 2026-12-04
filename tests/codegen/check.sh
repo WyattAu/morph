@@ -26,7 +26,7 @@ while IFS=$'\t' read -r file want; do
   case "$file" in \#*|"") continue ;; esac
   total=$((total + 1))
   cp "$DIR/corpus/$file" "$TMP/$file"
-  got=$("$BIN" run "$TMP/$file" 2>&1)
+  got=$("$BIN" run "$TMP/$file" < /dev/null 2>&1)
   # `want` encodes newlines as the two characters \n (print programs print
   # more than the final value); %b decodes them.
   want_dec=$(printf '%b' "$want")

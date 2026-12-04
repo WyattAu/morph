@@ -30,7 +30,12 @@ def main (args : List String) : IO UInt32 := do
   | ["parse", src] => finish (parseSource src)
   | ["check", src] => finish (checkSource src)
   | ["run", "--hir", path] => finish (runProgramHIR (← IO.FS.readFile path))
-  | ["run", path] => finish (runProgram (← IO.FS.readFile path))
+  | ["run", path] =>
+      let src ← IO.FS.readFile path
+      -- read-programs consume stdin (the runner seeds the input log);
+      -- everything else leaves stdin untouched.
+      let input := if src.contains "read()" then (← (← IO.getStdin).readToEnd) else ""
+      finish (runProgram src input)
   | ["build", "--codegen=cranelift", path] =>
       match buildClif (← IO.FS.readFile path) with
       | .value text =>
