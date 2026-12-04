@@ -299,12 +299,30 @@ NUL-terminated buffer) drops in with a one-row marshal entry.
   (v2000 + 2000*slot — the duplicate-entity collision), word k ≥ 1
   stores at the iadd-advanced address (the store-all-at-base bug).
 
+## Landed: read-line ABI + UTF-8 literals (2026-12-04)
+
+The read-line native path is live and probe-validated:
+`morph_read_line() -> i64` (the runtime-owned NUL-terminated line —
+EOF reads the empty string), the driver's row with the RETURNS
+plumbing (the (name, params, ret) triples — read_line returns I64),
+the `builtinCall`'s zero-actual arm (the CLIF ret = intType — the
+address register, machine-honest), `builtinCall_some` relaxed to
+`args.length ≤ 1` with the fourth disjunct, the exemption chain's
+quad-negation h-shape. UTF-8 literals: `utf8Bytes` (the 1-4 byte
+shapes) replaces the ASCII codepoint map. The ABI probe: the
+hand-written artifact (read → print_str → return 0) compiled and ran
+under two piped stdins — each invocation read its own line.
+
 ## Also open
 
-- read-line: `morph_read_line() -> i64` + the `read()` builtin — the
-  result's marshal row (the pointer-as-string register) is the design
-  step; the NUL-terminated ABI makes the print side trivial.
-- Non-ASCII literals (UTF-8 encoding in `strBytes`).
+- read-line's morph-run side: the interpreter's input-log (the
+  runner seeds it from real stdin; the readStep pops the head — the
+  print-log's mirror) + the Driver's runProgram input param + the
+  Main's read-scan + the harness `</dev/null` + the corpus row. The
+  Lean-side read-arm (`lowerCallStmts`'s varDecl-app read-if + the
+  `stmtNoRead` scope mirroring stmtNoPrint + the eq-remap) lands with
+  it — the executor-agreement theorems need the read-exclusion (the
+  print-precedent).
 - The emission lemma: `lowerCallStmts` emits `free:print` calls only at
   print positions — discharges `lowerCallProg_correct`'s `hnosent` from
   `hnp`. Next proof slice; nothing else gates on it.

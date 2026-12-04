@@ -41,10 +41,14 @@ const ENTRY_SYMBOL: &str = "morph_main";
 /// imported — the symbols live in the linked runtime library
 /// (`MORPH_RUNTIME_LIB`, `morph-runtime`'s staticlib), not in the artifact.
 /// `abiName` on the Lean side emits exactly these names.
-const RUNTIME_BUILTINS: &[(&str, &[types::Type])] = &[
-    ("morph_print_i64", &[types::I64]),
-    ("morph_print_bool", &[types::I8]),
-    ("morph_print_str", &[types::I64]),
+/// The runtime imports: the parameter types and, for the builtins that
+/// return a value, the return type (`morph_read_line` hands back the
+/// address of the runtime-owned NUL-terminated line).
+const RUNTIME_BUILTINS: &[(&str, &[types::Type], Option<types::Type>)] = &[
+    ("morph_print_i64", &[types::I64], None),
+    ("morph_print_bool", &[types::I8], None),
+    ("morph_print_str", &[types::I64], None),
+    ("morph_read_line", &[], Some(types::I64)),
 ];
 
 /// The runner for integer-valued programs: prints the function's i64 result
@@ -153,7 +157,7 @@ fn run() -> Result<(), String> {
                 let mut parts = rest.split_whitespace();
                 let name = parts.next().unwrap_or("");
                 let sig = parts.next().unwrap_or("");
-                if let Some(k) = RUNTIME_BUILTINS.iter().position(|(n, _)| *n == name) {
+                if let Some(k) = RUNTIME_BUILTINS.iter().position(|(n, _, _)| *n == name) {
                     line = format!("{lhs} = u0:{k} {sig}");
                     uses_runtime = true;
                 } else if let Some(idx) = names.iter().position(|n| *n == name) {
@@ -224,9 +228,12 @@ fn run() -> Result<(), String> {
     // and callees keep their artifact names, local to the object.
     let conv = funcs[main_idx].signature.call_conv;
     let mut func_ids: Vec<FuncId> = Vec::with_capacity(RUNTIME_BUILTINS.len() + funcs.len());
-    for (name, params) in RUNTIME_BUILTINS {
+    for (name, params, ret) in RUNTIME_BUILTINS {
         let mut sig = Signature::new(conv);
         sig.params.extend(params.iter().map(|t| AbiParam::new(*t)));
+        if let Some(r) = ret {
+            sig.returns.push(AbiParam::new(*r));
+        }
         let id = module
             .declare_function(name, Linkage::Import, &sig)
             .map_err(|e| format!("declaring builtin {name}: {e}"))?;

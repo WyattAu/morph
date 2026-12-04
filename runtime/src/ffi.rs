@@ -21,6 +21,23 @@ pub extern "C" fn morph_print_bool(v: i8) {
     println!("{}", if v != 0 { "true" } else { "false" });
 }
 
+/// Reads one line from stdin (the trailing newline stripped; an empty
+/// string at EOF), NUL-terminates it into a runtime-owned buffer, and
+/// returns the address — the read builtin's ABI: the caller treats the
+/// register as a string value and materializes/prints it like any
+/// other. The buffer is intentionally leaked: the runtime owns every
+/// string it hands out, and lines are small.
+#[no_mangle]
+pub extern "C" fn morph_read_line() -> i64 {
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+    let line = line.trim_end_matches('\n').trim_end_matches('\r');
+    let mut buf = line.as_bytes().to_vec();
+    buf.push(0);
+    let slice = buf.into_boxed_slice();
+    Box::into_raw(slice) as *mut u8 as i64
+}
+
 /// Prints the NUL-terminated bytes at `ptr` followed by a newline — the
 /// same rendering `morph run` uses for string values. The ABI for
 /// strings: the emitter materializes the bytes NUL-terminated on the

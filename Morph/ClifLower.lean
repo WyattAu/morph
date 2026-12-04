@@ -107,13 +107,29 @@ def builtinCall (fn : String) (args : List Morph.MIR.ValId)
       match args with
       | [va] => some (.call d fn [va] .unitType)
       | _ => none
+  | "morph_read_line" =>
+      match args with
+      | [] => some (.call d fn [] .intType)
+      | _ => none
   | _ => none
 
-/-- The byte view of a literal, NUL-terminated: v1 scopes string
-materialization to ASCII (codepoint = byte, and no NUL in source
-literals); non-ASCII literals refuse at the frontend's gate rather than
-mis-encode here. -/
-def strBytes (s : String) : List Nat := s.data.map (·.toNat) ++ [0]
+/-- The UTF-8 bytes of one character (the standard 1-4 byte shapes; a
+NUL codepoint cannot appear in a source literal — the frontend's
+contract — so the terminator stays unambiguous). -/
+def utf8Bytes (c : Char) : List Nat :=
+  let cp := c.toNat
+  if cp < 0x80 then [cp]
+  else if cp < 0x800 then
+    [0xC0 + cp / 64, 0x80 + cp % 64]
+  else if cp < 0x10000 then
+    [0xE0 + cp / 4096, 0x80 + (cp / 64) % 64, 0x80 + cp % 64]
+  else
+    [0xF0 + cp / 262144, 0x80 + (cp / 4096) % 64, 0x80 + (cp / 64) % 64,
+      0x80 + cp % 64]
+
+/-- The byte view of a literal, NUL-terminated: the frontend's contract
+rules out NUL in source literals, so the terminator stays unambiguous. -/
+def strBytes (s : String) : List Nat := s.data.flatMap utf8Bytes ++ [0]
 
 /-- Encode one MIR instruction. The program context is optional and
 defaults to empty: user callees are unknown there, so the `call` case
@@ -233,8 +249,9 @@ exactly one actual. -/
 theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     {d : Morph.MIR.ValId} {ci : Instr}
     (h : builtinCall fn args d = some ci) :
-    (fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str") ∧
-    args.length = 1 := by
+    (fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
+      fn = "morph_read_line") ∧
+    args.length ≤ 1 := by
   by_cases h1 : fn = "morph_print_i64"
   · subst h1
     simp only [builtinCall] at h
@@ -242,7 +259,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     | nil => simp at h
     | cons v rest =>
       cases rest with
-      | nil => exact ⟨Or.inl rfl, rfl⟩
+      | nil => exact ⟨Or.inl rfl, Nat.le.refl⟩
       | cons _ _ => simp at h
   · by_cases h2 : fn = "morph_print_bool"
     · subst h2
@@ -251,7 +268,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
       | nil => simp at h
       | cons v rest =>
         cases rest with
-        | nil => exact ⟨Or.inr (Or.inl rfl), rfl⟩
+        | nil => exact ⟨Or.inr (Or.inl rfl), Nat.le.refl⟩
         | cons _ _ => simp at h
     · by_cases h3 : fn = "morph_print_str"
       · subst h3
@@ -260,14 +277,21 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
         | nil => simp at h
         | cons va rest =>
           cases rest with
-          | nil => exact ⟨Or.inr (Or.inr rfl), rfl⟩
+          | nil => exact ⟨Or.inr (Or.inr (Or.inl rfl)), Nat.le.refl⟩
           | cons _ _ => simp at h
-      · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3] at h
-        simp at h
+      · by_cases h4 : fn = "morph_read_line"
+        · subst h4
+          simp only [builtinCall] at h
+          cases args with
+          | nil => exact ⟨Or.inr (Or.inr (Or.inr rfl)), Nat.zero_le _⟩
+          | cons _ _ => simp at h
+        · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3,
+            if_neg h4] at h
+          simp at h
 
 @[simp] theorem instrEncode_call (dst : Option Nat) (fn : String)
     (args : List Nat)
-    (h : ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str")) :
+    (h : ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨ fn = "morph_read_line")) :
     instrEncode (.call dst fn args) { funcs := [] } = none := by
   simp only [instrEncode, Morph.MIR.findFunc, List.find?_nil]
   cases dst with
@@ -277,10 +301,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
       cases hb : builtinCall fn args d with
       | some ci =>
           rcases builtinCall_some hb with ⟨hfn, _⟩
-          rcases hfn with h1 | h2 | h3
-          · exact absurd h1 (fun hco => h (Or.inl hco))
-          · exact absurd h2 (fun hco => h (Or.inr (Or.inl hco)))
-          · exact absurd h3 (fun hco => h (Or.inr (Or.inr hco)))
+          exact absurd hfn h
       | none => rfl
 
 /-- What an encoded call guarantees about its callee: known, arity
@@ -288,8 +309,8 @@ matching, and a result with a CLIF slot. Effect-only calls
 (`dst = none`) never satisfy this — they stay refused. -/
 def callResolved (prog : Morph.MIR.Program) : Morph.MIR.Instr → Prop
   | .call (some _) fn args =>
-      ((fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str") ∧
-        args.length = 1) ∨
+      ((fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
+        fn = "morph_read_line") ∧ args.length ≤ 1) ∨
       (∃ f, Morph.MIR.findFunc prog fn = some f ∧
         f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t)
   | .call none _ _ => False
@@ -378,7 +399,8 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
 theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
     {cs : List Instr} (h : instrEncodes is = some cs) :
     ∀ dst fn args,
-      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str") →
+      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
+      fn = "morph_read_line") →
       Morph.MIR.Instr.call dst fn args ∉ is := by
   induction is generalizing cs with
   | nil =>
@@ -396,7 +418,8 @@ theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
 /-- Any instruction list containing a `call` is refused by the encoder. -/
 theorem instrEncodes_of_hasCall {is : List Morph.MIR.Instr}
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ is ∧
-      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str")) :
+      ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
+        fn = "morph_read_line")) :
     instrEncodes is = none := by
   cases henc : instrEncodes is with
   | none => rfl
