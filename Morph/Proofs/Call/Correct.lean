@@ -1911,7 +1911,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             init = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_4 _ _ _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_5 _ _ _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply init with
         | none => rw [he] at h; simp at h
         | some p =>
@@ -2006,7 +2006,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_4] at h
+        rw [lowerCallStmts.eq_6] at h
         cases hf0 : findHIRFunc tab fid with
         | none => rw [hf0] at h; simp at h
         | some f =>
@@ -2092,7 +2092,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             e = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_4 _ _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_7 _ _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply e with
         | none => rw [he] at h; simp at h
         | some p =>
@@ -2174,7 +2174,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_4] at h
+        rw [lowerCallStmts.eq_8] at h
         cases hf0 : findHIRFunc tab fid with
         | none => rw [hf0] at h; simp at h
         | some f =>
@@ -2233,7 +2233,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             e = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_4 _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_9 _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply e with
         | none => rw [he] at h; simp at h
         | some p =>
