@@ -105,6 +105,7 @@ inductive Instr where
   | bnot (dst : Reg) (src : Reg)
   | ishl (dst : Reg) (l r : Reg)
   | sshr (dst : Reg) (l r : Reg)
+  | constBytes (dst : Reg) (payload : List Nat)
   | call (dst : Reg) (fn : String) (args : List Reg) (ret : Typ)
   deriving Repr, BEq
 
@@ -208,6 +209,10 @@ def step (env : Env) : Instr → Option Env
     -- which is what an arithmetic shift right computes; it cannot overflow, so
     -- unlike `ishl` there is no `wrap` here.
     some (env.set dst (.int (Int.shiftRight a n)))
+  -- The simulated materialization binds a dummy int address: the payload
+  -- bytes live in unmodeled memory, and `resultTyp` types the register
+  -- `intType` — which `.int 0` satisfies.
+  | .constBytes dst _ => some (env.set dst (.int 0))
   -- A call names a callee `step` cannot resolve (no program in scope), so
   -- the program-blind step stalls; resolved callees run additively through
   -- `runCallee`/`runCall`. The encoder's refusal pins stay green through
@@ -489,6 +494,7 @@ def Instr.dst : Instr → Reg
   | .bnot d _ => d
   | .ishl d _ _ => d
   | .sshr d _ _ => d
+  | .constBytes d _ => d
   | .call d _ _ _ => d
 
 /-- The result type of one instruction. -/
@@ -503,6 +509,11 @@ def Instr.resultTyp : Instr → Typ
   | .bnot _ _ => .intType
   | .ishl _ _ _ => .intType
   | .sshr _ _ _ => .intType
+  -- The string-materialization address: an i64 pointer register. The
+  -- payload bytes never flow through a register (the store's target is
+  -- unmodeled memory), so the simulated address is a dummy int — which
+  -- is exactly what `intType` types.
+  | .constBytes _ _ => .intType
   | .call _ _ _ τ => τ
 
 /-- `evalCond` only ever produces booleans. -/
@@ -579,6 +590,10 @@ theorem step_resultTyp {env : Env} {i : Instr} {env' : Env}
     ∃ v, env' i.dst = some v ∧ valueTyp v = some i.resultTyp := by
   cases i with
   | iconst d n =>
+      simp only [step] at h
+      obtain rfl := Option.some.inj h
+      exact ⟨_, Env.set_same _ _ _, rfl⟩
+  | constBytes d p =>
       simp only [step] at h
       obtain rfl := Option.some.inj h
       exact ⟨_, Env.set_same _ _ _, rfl⟩

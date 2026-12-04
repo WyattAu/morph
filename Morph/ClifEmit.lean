@@ -56,7 +56,8 @@ def allI64 : List Instr → Bool
               | _ => true)
         | .unop _ op _ _ => (match op with | .not => false | .notb => true)
         | .call _ fn _ =>
-            (fn != "morph_print_i64") && (fn != "morph_print_bool")
+            (fn != "morph_print_i64") && (fn != "morph_print_bool") &&
+              (fn != "morph_print_str")
         | _ => true) && allI64 rest
 
 /-- The corollaries that make the gate non-vacuous: any comparison, boolean
@@ -120,7 +121,12 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                 obtain rfl := Option.some.inj hci
                 rfl
             | bool b => simp [Morph.Clif.instrEncode] at hci
-            | string s => simp [Morph.Clif.instrEncode] at hci
+            -- The string const materializes (`constBytes`), whose result
+            -- register is the i64 address — `intType` by definition.
+            | string s =>
+                simp only [Morph.Clif.instrEncode] at hci
+                obtain rfl := Option.some.inj hci
+                rfl
             | pointer p => simp [Morph.Clif.instrEncode] at hci
             | float f => simp [Morph.Clif.instrEncode] at hci
             | unit => simp [Morph.Clif.instrEncode] at hci
@@ -194,9 +200,11 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                     rw [hb] at hci
                     simp only [Option.some.injEq] at hci
                     obtain rfl := hci
-                    rcases (Morph.Clif.builtinCall_some hb).left with h1 | h2
-                    · exact absurd h1 hall.left.1
-                    · exact absurd h2 hall.left.2
+                    rcases Morph.Clif.builtinCall_some hb with ⟨hfn, _⟩ | ⟨hfn, _⟩
+                    · rcases hfn with h1 | h2
+                      · exact absurd h1 hall.left.left.left
+                      · exact absurd h2 hall.left.left.right
+                    · exact absurd hfn hall.left.right
                 | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci

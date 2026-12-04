@@ -233,14 +233,54 @@ prints `hello`.
   + `store.i64 v, p`. The Lean render emits exactly that triple.
 - Alignment: i64 stores at offset 0 of an 8-byte slot.
 
+## Landed: print-string end to end (2026-12-04)
+
+The string slice's Lean side is live on every path: `morph run` prints
+string literals, `morph build` materializes them on the stack and calls
+`morph_print_str`, and the differential is 18/18 native, 26/26 corpus,
+0 sorry.
+
+- ClifTarget: the `constBytes (dst) (payload)` instruction — `dst` is
+  the slot-address register (`resultTyp = intType`, the simulated step
+  binds a dummy int); `Instr.dst`/`resultTyp`/`step`/`step_resultTyp`
+  arms included.
+- ClifLower: `strBytes` (ASCII, codepoint = byte — non-ASCII refuses at
+  the frontend, follow-up), the `.const dst (.string s)` encode arm →
+  `.constBytes`, `builtinCall`'s str arm (two actuals),
+  `builtinCall_some` as the Or-of-ANDS `((A ∨ B) ∧ 1) ∨ (C ∧ 2)`
+  (mirroring `callResolved`'s shape — the consumers rcases it),
+  `callResolved`'s str disjunct, the exemption chain's ¬(A ∨ B ∨ C)
+  h-shape, `instrEncodes_some_resolved`'s string case → `True.intro`.
+- ClifRender: `slotBytes`/`wordAt`/`constBytesLines`/`slotDeclsTexts`/
+  `slotDelta`; `bodyText` threads the slot index; `renderFuncFor`
+  emits the `ssN = explicit_slot` decls; fresh registers live in a
+  per-materialization band `v2000 + 2000 * slot` (≈660 words each —
+  the collision fix); word k ≥ 1 stores through an `iadd`-advanced
+  address (the probe's store-all-at-base bug caught by the corpus).
+  The token spec (`toksInstr`/`parseInstr`) gains the length-prefixed
+  `constbytes` compound unit + `parseImms`/`parseImms_toksBytes`/
+  `map_upcast_toNat` — the round trip stays total.
+- HIRFunc: `printBuiltinStr` + `printBuiltinArgTys` (the positional
+  row: str takes [stringType, intType]) + `printBuiltinArgOf`'s string
+  arm; the `inferBody` gate compares actual-types position-wise;
+  `substPrintCalls`'s sentinel arm handles the two-actual shape;
+  `lowerCallStmts`'s print arm special-cases a string-literal argument
+  (the two consts + the sentinel call — v1: literals only, variables
+  follow with read-line).
+- Proofs/Call/Correct: `lowerCallStmts`'s equation-lemma numbering
+  shifted (+1 from the new inner match); the shadowed plain arms
+  (exprStmt-e, varDecl-plain, assign-plain, returnStmt-e) still carry
+  their not-app witnesses — pass them to the eq lemmas explicitly.
+- The corpus: print_str.hum (a 5-byte and a 44-byte literal — the long
+  one exercises the multi-word `iadd` chain) — 18/18 native, 26/26
+  corpus.
+
 ## Also open
 
-- The string slice's Lean side (one pass): a Clif instr arm for the
-  packed-const materialization (one Instr with a byte-list payload
-  rendering the triple above), its render text + encode arms + the
-  allI64 exclusion, HIRFunc's print dispatch for `stringType`
-  (a string literal argument → the materialization + the
-  `morph_print_str` call), corpus print_str.hum, native.sh 18/18.
+- String variables (`let s = "x"; print s`) — needs the string value to
+  live in a register slot (the marshal table's pointer row) or a
+  second materialization at the read point; scope with read-line.
+- Non-ASCII literals (UTF-8 encoding in `strBytes`).
 - The emission lemma: `lowerCallStmts` emits `free:print` calls only at
   print positions — discharges `lowerCallProg_correct`'s `hnosent` from
   `hnp`. Next proof slice; nothing else gates on it.

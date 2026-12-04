@@ -188,6 +188,19 @@ def printBuiltinArg : String → Option Typ
   | "morph_print_bool" => some Typ.boolType
   | _ => none
 
+/-- The runtime function a string-literal print lowers to: it takes the
+materialized address and the byte count. -/
+def printBuiltinStr : String := "morph_print_str"
+
+/-- A print builtin's expected actual-type row, position-wise: the int and
+bool builtins take one actual, the string builtin takes (address-of-
+string, length). -/
+def printBuiltinArgTys : String → Option (List Typ)
+  | "morph_print_i64" => some [Typ.intType]
+  | "morph_print_bool" => some [Typ.boolType]
+  | "morph_print_str" => some [Typ.stringType, Typ.intType]
+  | _ => none
+
 /-- The HIR head name an unbound `print` carries: HIRLower names free
 variables `free:`-prefixed, so a user-declared `print` (a bound
 function) and the builtin are distinct. -/
@@ -199,6 +212,7 @@ type must be one of the marshal table's int/bool rows). -/
 def printBuiltinArgOf : Typ → Option String
   | Typ.intType => some printBuiltinInt
   | Typ.boolType => some printBuiltinBool
+  | Typ.stringType => some printBuiltinStr
   | _ => none
 
 /-- Whether a lowered body still carries a call under the HIR head name —
@@ -238,17 +252,20 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
       | some τ => inferBody rets ((dst, τ) :: env) is r
       | none => inferBody rets env is r
   | .call dst fn args :: is, r =>
-      match printBuiltinArg fn, args, dst with
-      | some τb, [v], some d =>
-          -- The print builtin's gate: the argument's computed type must
-          -- match the builtin's expected row (the D-4 gate — print of
-          -- anything else refuses instead of marshalling wrong).
-          match (env.find? (fun p => p.1 == v)).map (·.2) with
-          | some τa =>
-              if τa = τb then inferBody rets ((d, Typ.unitType) :: env) is r
+      match printBuiltinArgTys fn with
+      | some τbs =>
+          -- The print builtin's gate: each actual's computed type must
+          -- match the builtin's expected row, position-wise (the D-4
+          -- gate — print of anything else refuses instead of
+          -- marshalling wrong), and the call must slot its unit result.
+          match dst with
+          | none => none
+          | some d =>
+              if args.map (fun v => (env.find? (fun p => p.1 == v)).map (·.2))
+                 = τbs.map some then
+                inferBody rets ((d, Typ.unitType) :: env) is r
               else none
-          | _ => none
-      | _, _, _ =>
+      | none =>
           match calleeRet rets fn with
           | some τ =>
               match dst with
@@ -299,6 +316,14 @@ def substPrintCalls (rets : List (String × Typ)) :
                 | some name =>
                     (substPrintCalls rets ((d, Typ.unitType) :: τenv) is).map
                       fun is' => .call (some d) name [v] :: is'
+        | [va, vl], some d =>
+            -- the string case: (address, length) actuals
+            match (τenv.find? (fun p => p.1 == va)).map (·.2),
+                  (τenv.find? (fun p => p.1 == vl)).map (·.2) with
+            | some Typ.stringType, some Typ.intType =>
+                (substPrintCalls rets ((d, Typ.unitType) :: τenv) is).map
+                  fun is' => .call (some d) printBuiltinStr [va, vl] :: is'
+            | _, _ => none
         | _, _ => none
       else
         match calleeRet rets fn with
@@ -360,23 +385,35 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
       -- other bare call statement stays refused — the value would be lost
       -- (the D-4 contract records the refusal, it does not drop results).
       if fid.name = printHead ∧ args.length = 1 then
-        match lowerArgs ρ supply args with
-        | none => none
-        | some ([v], ias, s1) =>
-            -- The call goes out under the HIR head as a sentinel name:
+        match args with
+        | [.lit (.string s)] =>
+            -- The string-literal print: the address register carries the
+            -- materialization (`constBytes` at the CLIF), the length
+            -- register the byte count, and the sentinel call carries
+            -- both — `substPrintCalls` retypes them to morph_print_str.
+            match lowerCallStmts tab ρ (supply + 3) lastVal rest with
+            | some (ρ', v', ia', s2) =>
+                some (ρ', v',
+                  [.const supply (.string s),
+                   .const (supply + 1) (.int s.length),
+                   .call (some (supply + 2)) printHead [supply, supply + 1]]
+                  ++ ia', s2)
+            | none => none
+        | _ =>
+            -- The int/bool path: the sentinel call under the HIR head —
             -- no user function can carry `free:print` (HIR identifiers
             -- cannot contain `:`) and no callee row resolves it, and
             -- `substPrintCalls` rewrites it to the typed builtin once
-            -- `lowerCallProg` holds the register types. Emitting the
-            -- builtin here directly would need a typing environment
-            -- threaded through every arm; the sentinel keeps this arm
-            -- type-free.
-            match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
-            | some (ρ', v', ia', s2) =>
-                some (ρ', v',
-                  ias ++ [.call (some s1) printHead [v]] ++ ia', s2)
+            -- `lowerCallProg` holds the register types.
+            match lowerArgs ρ supply args with
             | none => none
-        | _ => none
+            | some ([v], ias, s1) =>
+                match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
+                | some (ρ', v', ia', s2) =>
+                    some (ρ', v',
+                      ias ++ [.call (some s1) printHead [v]] ++ ia', s2)
+                | none => none
+            | _ => none
       else none
   | .exprStmt e :: rest =>
       match lowerExpr ρ supply e with

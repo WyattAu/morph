@@ -18,3 +18,4 @@ boolean_value.hum	true
 calls_add.hum	5
 print_call.hum	5\n7\n5
 print_bool.hum	5\ntrue\n5
+print_str.hum	hello\nthe quick brown fox jumps over the lazy dog\n5

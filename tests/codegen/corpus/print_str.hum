@@ -1,0 +1,5 @@
+let add = fn a b -> a + b;
+let r = add 2 3;
+print "hello";
+print "the quick brown fox jumps over the lazy dog";
+r

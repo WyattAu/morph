@@ -63,7 +63,7 @@ format an `Instr` value to print an instruction's name. -/
 inductive Name where
   | iconst | iadd | isub | imul | icmp
   | band | bor | bnot | ishl | sshr
-  | call
+  | call | constbytes
   | fn | ret
   deriving Repr, BEq, DecidableEq
 
@@ -104,6 +104,11 @@ def toksInstr : Instr → List Tok
   | .call d fn args ret =>
       [.kw .call, .reg d, .str fn, .arity args.length] ++
         args.map .reg ++ [.typ ret]
+  -- The materialization: a length-prefixed compound unit (the arity
+  -- header pattern the call case uses), one immediate per payload byte.
+  | .constBytes d p =>
+      [.kw .constbytes, .reg d, .arity p.length] ++
+        p.map (fun (b : Nat) => Tok.imm (b : Int))
 
 /-- Read `n` register tokens. Bounded by `n` so the recursion is
 structural in the fuel; the call arity header supplies the bound, and
@@ -127,6 +132,47 @@ theorem parseRegs_toksRegs (rs : List Reg) (rest : List Tok) :
       show parseRegs (Nat.succ rs.length) (.reg r :: (rs.map .reg ++ rest)) = _
       simp only [parseRegs, ih]
 
+/-- Read `n` immediate tokens: the payload-side mirror of `parseRegs`. -/
+def parseImms : Nat → List Tok → Option (List Int × List Tok)
+  | 0, toks => some ([], toks)
+  | n + 1, .imm i :: rest =>
+      match parseImms n rest with
+      | some (is, rest') => some (i :: is, rest')
+      | none => none
+  | _, _ => none
+
+/-- Reading back the immediates an integer list tokenises returns them
+and leaves the tail alone (the `parseRegs_toksRegs` shape). -/
+theorem parseImms_toksImms (is : List Int) (rest : List Tok) :
+    parseImms is.length (is.map .imm ++ rest) = some (is, rest) := by
+  induction is generalizing rest with
+  | nil => rfl
+  | cons i is ih =>
+      simp only [List.map_cons]
+      show parseImms (Nat.succ is.length) (.imm i :: (is.map .imm ++ rest)) = _
+      simp only [parseImms, ih]
+
+/-- Reading back the immediates a constBytes tokenises returns their
+integer image and leaves the tail alone. -/
+theorem parseImms_toksBytes (bs : List Nat) (rest : List Tok) :
+    parseImms bs.length (bs.map (fun (b : Nat) => Tok.imm (b : Int)) ++ rest)
+      = some (bs.map (fun (b : Nat) => (b : Int)), rest) := by
+  have hlen : bs.length = (bs.map (fun (b : Nat) => (b : Int))).length := by
+    rw [List.length_map]
+  have hmap : bs.map (fun (b : Nat) => Tok.imm (b : Int))
+      = (bs.map (fun (b : Nat) => (b : Int))).map Tok.imm := by
+    simp [List.map_map, Function.comp_apply]
+  rw [hlen, hmap]
+  exact parseImms_toksImms _ rest
+
+/-- The payload survives its integer detour: upcast then `toNat` is the
+identity on every byte. -/
+theorem map_upcast_toNat (p : List Nat) :
+    List.map (Int.toNat ∘ fun (b : Nat) => (b : Int)) p = p := by
+  induction p with
+  | nil => rfl
+  | cons b p ih => simp [Function.comp_apply, Int.toNat_of_nonneg, ih]
+
 /-- Read one instruction, returning it with the tokens it did not consume. -/
 def parseInstr : List Tok → Option (Instr × List Tok)
   | .kw .iconst :: .reg d :: .imm v :: rest => some (.iconst d v, rest)
@@ -142,6 +188,10 @@ def parseInstr : List Tok → Option (Instr × List Tok)
   | .kw .call :: .reg d :: .str fn :: .arity n :: rest =>
       match parseRegs n rest with
       | some (args, .typ ret :: rest') => some (.call d fn args ret, rest')
+      | _ => none
+  | .kw .constbytes :: .reg d :: .arity n :: rest =>
+      match parseImms n rest with
+      | some (bs, rest') => some (.constBytes d (bs.map Int.toNat), rest')
       | _ => none
   | _ => none
 
@@ -161,6 +211,10 @@ theorem parseInstr_toksInstr (i : Instr) (rest : List Tok) :
   | bnot d s => rfl
   | ishl d l r => rfl
   | sshr d l r => rfl
+  | constBytes d p =>
+      show parseInstr ([.kw .constbytes, .reg d, .arity p.length] ++
+        (p.map (fun (b : Nat) => Tok.imm (b : Int)) ++ rest)) = _
+      simp [parseInstr, parseImms_toksBytes, map_upcast_toNat]
   | call d fn args ret =>
       rw [show toksInstr (.call d fn args ret) ++ rest
             = .kw .call :: .reg d :: .str fn :: .arity args.length ::
@@ -382,6 +436,9 @@ def retSuffix : Typ → String
 
 /-- Text of one instruction, in the grammar at the top of the file. -/
 def Instr.text : Instr → String
+  -- The materialization renders multi-line via `instrLine`/`constBytesLines`;
+  -- the single-line projector never sees it.
+  | .constBytes _ _ => ""
   | .iconst d v => s!"  v{d} = iconst.i64 {v}"
   | .iadd d l r => s!"  v{d} = iadd v{l}, v{r}"
   | .isub d l r => s!"  v{d} = isub v{l}, v{r}"
@@ -450,12 +507,64 @@ def callDeclText (i : Nat) (fn : String) (args : List ValId) (ret : Typ) : Strin
      | t => " -> " ++ t) ++ "\n" ++
   "    fn" ++ toString i ++ " = %" ++ abiName fn ++ " sig" ++ toString i ++ "\n"
 
+/-- The byte length of a materialization's stack slot: the payload
+padded up to a whole 8-byte word, minimum one word (an empty `print ""`
+still gets a slot the runtime reads zero bytes from). -/
+def slotBytes (payload : List Nat) : Nat :=
+  if payload.isEmpty then 8 else 8 * ((payload.length + 7) / 8)
+
+/-- The `k`-th little-endian word of the payload, zero-padded. -/
+def wordAt (payload : List Nat) (k : Nat) : Nat :=
+  (payload.drop (8 * k)).take 8 |>.foldr (fun b acc => acc * 256 + b) 0
+
+/-- The body lines materializing one payload: the slot address into the
+call's first actual register, then one packed-word `iconst`/`store` pair
+per word (the offset for word `k` is an immediate feeding an `iadd`).
+Fresh registers number from `v2000 + 2000 * slot` — a `slot`-local band
+of 2000 names (≈660 words each) disjoint from the program's registers
+and from every other materialization's. -/
+def constBytesLines (d : Reg) (payload : List Nat) (slot : Nat) (k : Nat) : String :=
+  if 8 * k ≥ payload.length then ""
+  else
+    let w := wordAt payload k
+    let base := 2000 + 2000 * slot
+    let wreg := base + 3 * k
+    let pre := if k = 0 then "" else
+      "  v" ++ toString (base + 3 * k + 1) ++ " = iconst.i64 " ++ toString (8 * k) ++ "\n" ++
+      "  v" ++ toString (base + 3 * k + 2) ++ " = iadd v" ++ toString d ++
+        ", v" ++ toString (base + 3 * k + 1) ++ "\n"
+    -- word 0 stores at the slot address; word k stores at the address
+    -- advanced by the `iadd` (`pre`).
+    let atReg := if k = 0 then toString d else toString (base + 3 * k + 2)
+    pre ++
+      "  v" ++ toString wreg ++ " = iconst.i64 " ++ toString w ++ "\n" ++
+      "  store.i64 v" ++ toString wreg ++ ", v" ++ atReg ++ "\n" ++
+      constBytesLines d payload slot (k + 1)
+
+/-- The `ssN = explicit_slot` declaration lines for every materialization
+in `ins`, in body order — the slot index is the occurrence count. -/
+def slotDeclsTexts : Nat → List Instr → String
+  | _, [] => ""
+  | k, .constBytes _ p :: rest =>
+      "    ss" ++ toString k ++ " = explicit_slot " ++ toString (slotBytes p) ++ "\n" ++
+        slotDeclsTexts (k + 1) rest
+  | k, _ :: rest => slotDeclsTexts k rest
+
+/-- How many stack slots one instruction consumes. -/
+def slotDelta : Instr → Nat
+  | .constBytes _ _ => 1
+  | _ => 0
+
+
 /-- The body line for one instruction, given its call index. A call whose
 declared result occupies no slot is an effect-only call: no result
 register, no `=` — exactly the form the reader accepts for a
 no-return signature. -/
-def instrLine (i : Nat) (ins : Instr) : String :=
+def instrLine (i k : Nat) (ins : Instr) : String :=
   match ins with
+  | .constBytes d p =>
+      "  v" ++ toString d ++ " = stack_addr.i64 ss" ++ toString k ++ "\n" ++
+        constBytesLines d p k 0
   | .call d fn args ret =>
       let lhs := match clifTyOfTyp ret with
         | some _ => "  v" ++ toString d ++ " = call fn" ++ toString i
@@ -468,11 +577,12 @@ def callDelta : Instr → Nat
   | .call _ _ _ _ => 1
   | _ => 0
 
-def bodyText : Nat → List Instr → String
-  | _, [] => ""
-  | i, ins :: rest => instrLine i ins ++ "\n" ++ bodyText (i + callDelta ins) rest
+def bodyText : Nat → Nat → List Instr → String
+  | _, _, [] => ""
+  | i, k, ins :: rest =>
+      instrLine i k ins ++ "\n" ++
+        bodyText (i + callDelta ins) (k + slotDelta ins) rest
 
-/-- The `sig`/`fn` declaration lines for every call in `ins`, in body order. -/
 def callDeclTexts : Nat → List Instr → String
   | _, [] => ""
   | i, .call _ fn args ret :: rest =>
@@ -487,8 +597,9 @@ ones render byte-identically to the historic form. -/
 def renderFuncFor (name : String) (ret : Typ) (f : Func) : String :=
   "function %" ++ name ++ paramText f.params ++ retSuffix ret ++ " {\n" ++
     callDeclTexts 0 f.instrs ++
+    slotDeclsTexts 0 f.instrs ++
     "block0" ++ blockParams f.params ++ ":\n" ++
-    bodyText 0 f.instrs ++
+    bodyText 0 0 f.instrs ++
     "  return v" ++ toString f.retSrc ++ "\n}\n"
 
 /-- The historic renderer is the `main`/`intType` case. -/
