@@ -200,11 +200,11 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                     rw [hb] at hci
                     simp only [Option.some.injEq] at hci
                     obtain rfl := hci
-                    rcases Morph.Clif.builtinCall_some hb with ⟨hfn, _⟩ | ⟨hfn, _⟩
-                    · rcases hfn with h1 | h2
-                      · exact absurd h1 hall.left.left.left
-                      · exact absurd h2 hall.left.left.right
-                    · exact absurd hfn hall.left.right
+                    rcases Morph.Clif.builtinCall_some hb with ⟨hfn, _⟩
+                    rcases hfn with h1 | h2 | h3
+                    · exact absurd h1 hall.left.left.left
+                    · exact absurd h2 hall.left.left.right
+                    · exact absurd h3 hall.left.right
                 | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci

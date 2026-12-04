@@ -21,16 +21,22 @@ pub extern "C" fn morph_print_bool(v: i8) {
     println!("{}", if v != 0 { "true" } else { "false" });
 }
 
-/// Prints the `len` bytes at `ptr` followed by a newline — the same
-/// rendering `morph run` uses for string values. The ABI for string
-/// literals: the emitter materializes the bytes on the stack (i64-packed
-/// stores) and passes (address, length); UTF-8 well-formedness is the
+/// Prints the NUL-terminated bytes at `ptr` followed by a newline — the
+/// same rendering `morph run` uses for string values. The ABI for
+/// strings: the emitter materializes the bytes NUL-terminated on the
+/// stack (i64-packed stores) and passes the address; UTF-8
+/// well-formedness and the absence of NUL in source literals are the
 /// frontend's contract, the bytes go out as-is.
 #[no_mangle]
-pub extern "C" fn morph_print_str(ptr: i64, len: i64) {
+pub extern "C" fn morph_print_str(ptr: i64) {
     use std::io::Write;
-    let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) };
     let mut out = std::io::stdout();
-    let _ = out.write_all(bytes);
+    let mut p = ptr as *const u8;
+    unsafe {
+        while *p != 0 {
+            let _ = out.write_all(std::slice::from_ref(&*p));
+            p = p.add(1);
+        }
+    }
     let _ = out.write_all(b"\n");
 }

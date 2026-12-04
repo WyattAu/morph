@@ -275,11 +275,35 @@ string literals, `morph build` materializes them on the stack and calls
   one exercises the multi-word `iadd` chain) — 18/18 native, 26/26
   corpus.
 
+## Landed: NUL-terminated strings + string variables (2026-12-04)
+
+The string ABI collapsed to single-arg NUL-terminated: `morph_print_str`
+takes the address; `strBytes` appends the NUL; the sentinel/print path
+is FULLY GENERIC (the int/bool/string dispatch happens entirely in
+`substPrintCalls` via `printBuiltinArgOf` on the actual's register type
+— `lowerCallStmts`'s print arm has no type knowledge at all). String
+VARIABLES work (`let s = "x"; print s` — the MIR const carries the
+value, the gate types it stringType, the encode materializes at the
+register) — 18/18 native, 26/26 corpus, 0 sorry. This shape unlocks
+read-line: `morph_read_line() -> i64` (the address of a runtime-owned
+NUL-terminated buffer) drops in with a one-row marshal entry.
+
+- Proofs/Call/Correct: the equation numbers re-shifted (−1 from the
+  special-case deletion): eq_2 = exprStmt-app (the if inside), eq_3 =
+  exprStmt-e+hneg, eq_4 = varDecl-app, eq_5 = varDecl-e+hneg, eq_6 =
+  assign-app, eq_7 = assign-e+hneg, eq_8 = returnStmt-app, eq_9 =
+  returnStmt-e+hneg, eq_10 = nop. The rule that finally pinned them:
+  PROBE `#check @lowerCallStmts.eq_N` unfiltered (the rg filter was
+  eating the hypothesis lines and lying about the shapes).
+- ClifRender: the fresh-register bands offset by the slot index
+  (v2000 + 2000*slot — the duplicate-entity collision), word k ≥ 1
+  stores at the iadd-advanced address (the store-all-at-base bug).
+
 ## Also open
 
-- String variables (`let s = "x"; print s`) — needs the string value to
-  live in a register slot (the marshal table's pointer row) or a
-  second materialization at the read point; scope with read-line.
+- read-line: `morph_read_line() -> i64` + the `read()` builtin — the
+  result's marshal row (the pointer-as-string register) is the design
+  step; the NUL-terminated ABI makes the print side trivial.
 - Non-ASCII literals (UTF-8 encoding in `strBytes`).
 - The emission lemma: `lowerCallStmts` emits `free:print` calls only at
   print positions — discharges `lowerCallProg_correct`'s `hnosent` from

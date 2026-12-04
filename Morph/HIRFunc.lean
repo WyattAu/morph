@@ -198,7 +198,7 @@ string, length). -/
 def printBuiltinArgTys : String → Option (List Typ)
   | "morph_print_i64" => some [Typ.intType]
   | "morph_print_bool" => some [Typ.boolType]
-  | "morph_print_str" => some [Typ.stringType, Typ.intType]
+  | "morph_print_str" => some [Typ.stringType]
   | _ => none
 
 /-- The HIR head name an unbound `print` carries: HIRLower names free
@@ -385,35 +385,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
       -- other bare call statement stays refused — the value would be lost
       -- (the D-4 contract records the refusal, it does not drop results).
       if fid.name = printHead ∧ args.length = 1 then
-        match args with
-        | [.lit (.string s)] =>
-            -- The string-literal print: the address register carries the
-            -- materialization (`constBytes` at the CLIF), the length
-            -- register the byte count, and the sentinel call carries
-            -- both — `substPrintCalls` retypes them to morph_print_str.
-            match lowerCallStmts tab ρ (supply + 3) lastVal rest with
+        -- Any one-actual print — int, bool, or a string literal or
+        -- variable — lowers to the sentinel call under the HIR head:
+        -- no user function can carry `free:print` (HIR identifiers
+        -- cannot contain `:`) and no callee row resolves it, and
+        -- `substPrintCalls` retypes it to the typed builtin once
+        -- `lowerCallProg` holds the register types.
+        match lowerArgs ρ supply args with
+        | none => none
+        | some ([v], ias, s1) =>
+            match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
             | some (ρ', v', ia', s2) =>
                 some (ρ', v',
-                  [.const supply (.string s),
-                   .const (supply + 1) (.int s.length),
-                   .call (some (supply + 2)) printHead [supply, supply + 1]]
-                  ++ ia', s2)
+                  ias ++ [.call (some s1) printHead [v]] ++ ia', s2)
             | none => none
-        | _ =>
-            -- The int/bool path: the sentinel call under the HIR head —
-            -- no user function can carry `free:print` (HIR identifiers
-            -- cannot contain `:`) and no callee row resolves it, and
-            -- `substPrintCalls` rewrites it to the typed builtin once
-            -- `lowerCallProg` holds the register types.
-            match lowerArgs ρ supply args with
-            | none => none
-            | some ([v], ias, s1) =>
-                match lowerCallStmts tab ρ (s1 + 1) lastVal rest with
-                | some (ρ', v', ia', s2) =>
-                    some (ρ', v',
-                      ias ++ [.call (some s1) printHead [v]] ++ ia', s2)
-                | none => none
-            | _ => none
+        | _ => none
       else none
   | .exprStmt e :: rest =>
       match lowerExpr ρ supply e with

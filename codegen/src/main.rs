@@ -44,7 +44,7 @@ const ENTRY_SYMBOL: &str = "morph_main";
 const RUNTIME_BUILTINS: &[(&str, &[types::Type])] = &[
     ("morph_print_i64", &[types::I64]),
     ("morph_print_bool", &[types::I8]),
-    ("morph_print_str", &[types::I64, types::I64]),
+    ("morph_print_str", &[types::I64]),
 ];
 
 /// The runner for integer-valued programs: prints the function's i64 result

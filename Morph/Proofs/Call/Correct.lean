@@ -1739,19 +1739,11 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
           rcases hnp_s with h1 | h2
           · exact h1 hcon.1
           · exact h2 hcon.2
-        by_cases hlit : ∃ s, args = [HIR.Expr.lit (Value.string s)]
-        · obtain ⟨s, rfl⟩ := hlit
-          rw [lowerCallStmts.eq_2 _ _ _ _ fid rest s, if_neg hnot] at h
-          exact absurd h (by simp)
-        · have hnegs : ∀ (s : String),
-              args = [HIR.Expr.lit (Value.string s)] → False := by
-            intro s hcon
-            exact hlit ⟨s, hcon⟩
-          rw [lowerCallStmts.eq_3 _ _ _ _ fid args rest hnegs, if_neg hnot] at h
-          exact absurd h (by simp)
+        rw [lowerCallStmts.eq_2 _ _ _ _ fid args rest, if_neg hnot] at h
+        exact absurd h (by simp)
       · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
             e = .app fid args → False := fun fid args hcon => happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_4 _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_3 _ _ _ _ e rest hneg] at h
         trace_state
         cases he : lowerExpr ρ supply e with
         | none => rw [he] at h; simp at h
@@ -1818,7 +1810,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, init = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_5] at h
+        rw [lowerCallStmts.eq_4] at h
         cases hf0 : findHIRFunc tab fid with
         | none => rw [hf0] at h; simp at h
         | some f =>
@@ -1919,7 +1911,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             init = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_6 _ _ _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_5 _ _ _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply init with
         | none => rw [he] at h; simp at h
         | some p =>
@@ -2014,7 +2006,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_7] at h
+        rw [lowerCallStmts.eq_6] at h
         cases hf0 : findHIRFunc tab fid with
         | none => rw [hf0] at h; simp at h
         | some f =>
@@ -2100,7 +2092,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             e = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_8 _ _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_7 _ _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply e with
         | none => rw [he] at h; simp at h
         | some p =>
@@ -2182,7 +2174,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       intro ρ' v is s' h hf hlast hnp acc henv fenv hlam hrel hacc fuel henv' out w hrun hval
       by_cases happ : ∃ fid args, e = .app fid args
       · obtain ⟨fid, args, rfl⟩ := happ
-        rw [lowerCallStmts.eq_9] at h
+        rw [lowerCallStmts.eq_8] at h
         cases hf0 : findHIRFunc tab fid with
         | none => rw [hf0] at h; simp at h
         | some f =>
@@ -2241,7 +2233,7 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             e = .app fid args → False := by
           intro fid args hcon
           exact happ ⟨fid, args, hcon⟩
-        rw [lowerCallStmts.eq_10 _ _ _ _ _ _ hneg] at h
+        rw [lowerCallStmts.eq_9 _ _ _ _ _ _ hneg] at h
         cases he : lowerExpr ρ supply e with
         | none => rw [he] at h; simp at h
         | some p =>

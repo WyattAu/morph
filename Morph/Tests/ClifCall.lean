@@ -266,7 +266,7 @@ example : instrEncode (.call (some 2) "notfn" [0]) ⟨[notMIR]⟩
 
 /-- ...and resolves, naming the slot. -/
 example : callResolved ⟨[notMIR]⟩ (.call (some 2) "notfn" [0]) :=
-  Or.inr (Or.inr ⟨notMIR, rfl, rfl, Morph.Clif.ClifTy.i8, rfl⟩)
+  Or.inr ⟨notMIR, rfl, rfl, Morph.Clif.ClifTy.i8, rfl⟩
 
 /-- A unit-returning callee refuses (no slot). -/
 def unitMIR : Morph.MIR.Func :=
@@ -281,7 +281,7 @@ example : instrEncodes [.const 0 (.int 5), .call (some 2) "add" [0, 1]] progAdd
 
 /-- The encoded call satisfies the resolved-call contract. -/
 example : callResolved progAdd (.call (some 2) "add" [0, 1]) :=
-  Or.inr (Or.inr ⟨addMIR, rfl, rfl, Morph.Clif.ClifTy.i64, rfl⟩)
+  Or.inr ⟨addMIR, rfl, rfl, Morph.Clif.ClifTy.i64, rfl⟩
 
 /-! ## Typed-runner and stepping pins (D-7 option B, slice B1) -/
 

@@ -222,3 +222,7 @@ __marimo__/
 # spec-tools generated config
 .spec-tools.yaml
 corpus/*.clif
+tests/codegen/corpus/*.clif
+tests/codegen/corpus/*.o
+tests/codegen/corpus/*.runner.c
+tests/codegen/corpus/*-native

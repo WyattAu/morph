@@ -105,14 +105,15 @@ def builtinCall (fn : String) (args : List Morph.MIR.ValId)
       | _ => none
   | "morph_print_str" =>
       match args with
-      | [va, vl] => some (.call d fn [va, vl] .unitType)
+      | [va] => some (.call d fn [va] .unitType)
       | _ => none
   | _ => none
 
-/-- The byte view of a literal: v1 scopes string materialization to ASCII
-(codepoint = byte); non-ASCII literals refuse at the frontend's gate
-rather than mis-encode here. -/
-def strBytes (s : String) : List Nat := s.data.map (·.toNat)
+/-- The byte view of a literal, NUL-terminated: v1 scopes string
+materialization to ASCII (codepoint = byte, and no NUL in source
+literals); non-ASCII literals refuse at the frontend's gate rather than
+mis-encode here. -/
+def strBytes (s : String) : List Nat := s.data.map (·.toNat) ++ [0]
 
 /-- Encode one MIR instruction. The program context is optional and
 defaults to empty: user callees are unknown there, so the `call` case
@@ -232,8 +233,8 @@ exactly one actual. -/
 theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     {d : Morph.MIR.ValId} {ci : Instr}
     (h : builtinCall fn args d = some ci) :
-    ((fn = "morph_print_i64" ∨ fn = "morph_print_bool") ∧ args.length = 1) ∨
-      (fn = "morph_print_str" ∧ args.length = 2) := by
+    (fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str") ∧
+    args.length = 1 := by
   by_cases h1 : fn = "morph_print_i64"
   · subst h1
     simp only [builtinCall] at h
@@ -241,7 +242,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     | nil => simp at h
     | cons v rest =>
       cases rest with
-      | nil => exact Or.inl ⟨Or.inl rfl, rfl⟩
+      | nil => exact ⟨Or.inl rfl, rfl⟩
       | cons _ _ => simp at h
   · by_cases h2 : fn = "morph_print_bool"
     · subst h2
@@ -250,7 +251,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
       | nil => simp at h
       | cons v rest =>
         cases rest with
-        | nil => exact Or.inl ⟨Or.inr rfl, rfl⟩
+        | nil => exact ⟨Or.inr (Or.inl rfl), rfl⟩
         | cons _ _ => simp at h
     · by_cases h3 : fn = "morph_print_str"
       · subst h3
@@ -259,11 +260,8 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
         | nil => simp at h
         | cons va rest =>
           cases rest with
-          | nil => simp at h
-          | cons vl rest' =>
-            cases rest' with
-            | nil => exact Or.inr ⟨rfl, rfl⟩
-            | cons _ _ => simp at h
+          | nil => exact ⟨Or.inr (Or.inr rfl), rfl⟩
+          | cons _ _ => simp at h
       · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3] at h
         simp at h
 
@@ -278,11 +276,11 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
       dsimp only
       cases hb : builtinCall fn args d with
       | some ci =>
-          rcases builtinCall_some hb with ⟨hfn, _⟩ | ⟨hfn, _⟩
-          · rcases hfn with h1 | h2
-            · exact absurd h1 (fun hco => h (Or.inl hco))
-            · exact absurd h2 (fun hco => h (Or.inr (Or.inl hco)))
-          · exact absurd hfn (fun hco => h (Or.inr (Or.inr hco)))
+          rcases builtinCall_some hb with ⟨hfn, _⟩
+          rcases hfn with h1 | h2 | h3
+          · exact absurd h1 (fun hco => h (Or.inl hco))
+          · exact absurd h2 (fun hco => h (Or.inr (Or.inl hco)))
+          · exact absurd h3 (fun hco => h (Or.inr (Or.inr hco)))
       | none => rfl
 
 /-- What an encoded call guarantees about its callee: known, arity
@@ -290,8 +288,8 @@ matching, and a result with a CLIF slot. Effect-only calls
 (`dst = none`) never satisfy this — they stay refused. -/
 def callResolved (prog : Morph.MIR.Program) : Morph.MIR.Instr → Prop
   | .call (some _) fn args =>
-      ((fn = "morph_print_i64" ∨ fn = "morph_print_bool") ∧ args.length = 1) ∨
-      (fn = "morph_print_str" ∧ args.length = 2) ∨
+      ((fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str") ∧
+        args.length = 1) ∨
       (∃ f, Morph.MIR.findFunc prog fn = some f ∧
         f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t)
   | .call none _ _ => False
@@ -355,9 +353,7 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
                         simp only [hf, hd, hb, Option.some.injEq] at hci
                         obtain rfl := hci
                         simp only [callResolved]
-                        rcases builtinCall_some hb with h | ⟨hfn, hlen⟩
-                        · exact Or.inl h
-                        · exact Or.inr (Or.inl ⟨hfn, hlen⟩)
+                        exact Or.inl (builtinCall_some hb)
                     | none => simp [hf, hd, hb] at hci
             | some callee =>
                 cases hd : dst with
@@ -370,7 +366,7 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
                         by_cases hlen : callee.params.length = args.length
                         · simp only [dif_pos hlen] at hci
                           obtain rfl := Option.some.inj hci
-                          exact Or.inr (Or.inr ⟨callee, hf, hlen, t, hs⟩)
+                          exact Or.inr ⟨callee, hf, hlen, t, hs⟩
                         · simp only [dif_neg hlen] at hci
                           simp at hci
         | phi dst pred src => exact True.intro
