@@ -1660,9 +1660,10 @@ claim formally scopes to print-free statements, and the differential
 corpus covers print end to end instead. -/
 def stmtNoPrint : HIR.Stmt → Prop
   | .exprStmt (.app fid args) => fid.name ≠ printHead ∨ args.length ≠ 1
-  -- The read builtin's varDecl joins the exclusion: its lowered call
-  -- targets the runtime builtin, outside the executor-agreement scope.
-  | .varDecl _ _ (.app fid _) => fid.name ≠ readHead
+  -- The read/str builtins' varDecls join the exclusion: their lowered
+  -- calls target runtime builtins, outside the executor-agreement
+  -- scope.
+  | .varDecl _ _ (.app fid _) => fid.name ≠ readHead ∧ fid.name ≠ strHead
   | _ => True
 
 /-! ## The emission lemma: print-free statements lower sentinel-free
@@ -1851,7 +1852,8 @@ theorem lowerArgs_noSentinel (ρ : List (HIR.Id × ValId)) :
 
 /-- The statement scan: a print-free statement list lowers sentinel-free.
 The print builtin's arm is vacuous (`hnp` refutes its guard), the read
-builtin's arm is vacuous (`hnp` refutes `readHead`), and every callee
+builtin's arm is vacuous (`hnp` refutes `readHead`), the str arm is
+vacuous too (`hnp` refutes `strHead`), and every callee
 call carries `f.name.name ≠ printHead` (`hnames`, the table's
 identifier grammar). -/
 theorem lowerCallStmts_noSentinel (tab : List Func)
@@ -1917,10 +1919,12 @@ theorem lowerCallStmts_noSentinel (tab : List Func)
             rw [lowerCallStmts.eq_4] at h
             cases hf0 : findHIRFunc tab fid with
             | none =>
-                have hnr : ¬(fid.name = readHead) := fun hcon =>
-                  hnp (.varDecl id τ (.app fid args))
-                    (List.mem_cons.mpr (Or.inl rfl)) hcon
-                rw [hf0, if_neg hnr] at h
+                have hnp_vd := hnp (.varDecl id τ (.app fid args))
+                  (List.mem_cons.mpr (Or.inl rfl))
+                have hnr : ¬(fid.name = readHead) := fun hcon => hnp_vd.1 hcon
+                have hns : ¬(fid.name = strHead ∧ args.length = 1) := fun hcon =>
+                  hnp_vd.2 hcon.1
+                rw [hf0, if_neg hnr, if_neg hns] at h
                 simp at h
             | some f =>
                 rw [hf0] at h
@@ -2245,12 +2249,14 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
         rw [lowerCallStmts.eq_4] at h
         cases hf0 : findHIRFunc tab fid with
         | none =>
-            -- the read builtin's varDecl: excluded by `hnp` (the
-            -- extended stmtNoPrint), so the lowered if refuses.
-            have hnr : ¬(fid.name = readHead) := fun hcon =>
-              hnp (.varDecl id τ (.app fid args))
-                (List.mem_cons.mpr (Or.inl rfl)) hcon
-            rw [hf0, if_neg hnr] at h; simp at h
+            -- the read/str builtins' varDecls: excluded by `hnp` (the
+            -- extended stmtNoPrint), so the lowered ifs refuse.
+            have hnp_vd := hnp (.varDecl id τ (.app fid args))
+              (List.mem_cons.mpr (Or.inl rfl))
+            have hnr : ¬(fid.name = readHead) := fun hcon => hnp_vd.1 hcon
+            have hns : ¬(fid.name = strHead ∧ args.length = 1) := fun hcon =>
+              hnp_vd.2 hcon.1
+            rw [hf0, if_neg hnr, if_neg hns] at h; simp at h
         | some f =>
           rw [hf0] at h
           simp only [] at h

@@ -1,0 +1,5 @@
+let s = str(42);
+print s;
+let t = str(9);
+print t;
+0

@@ -140,6 +140,20 @@ def printStep (env : List (String × Expr)) (e : Expr) : Option (List (String ×
       else none
   | _ => none
 
+/-- The str builtin's step: an unbound one-actual `str` renders its
+argument into a string value (the same renderings the printer uses —
+ints in decimal). `none` = not a str step, so the declaration evaluates
+normally. -/
+def strStep (env : List (String × Expr)) (e : Expr) : Option String :=
+  match e with
+  | .app (.fvar x) [arg] =>
+      if x = "str" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) arg with
+        | some (.lit w) => some (renderValue w)
+        | _ => none
+      else none
+  | _ => none
+
 mutual
 
 /-- Run statements to completion. `acc` carries the most recent expression
@@ -162,9 +176,13 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
       | some (line, env') =>
           runStmts fuel ((x.name, .lit (.string line)) :: env') rest acc
       | none =>
-          match eval (ctxOf env) init with
-          | none => (.stuck, env)
-          | some v => runStmts fuel ((x.name, v) :: env) rest acc
+          match strStep env init with
+          | some sv =>
+              runStmts fuel ((x.name, .lit (.string sv)) :: env) rest acc
+          | none =>
+              match eval (ctxOf env) init with
+              | none => (.stuck, env)
+              | some v => runStmts fuel ((x.name, v) :: env) rest acc
   | fuel + 1, env, .assign x e :: rest, acc =>
       match eval (ctxOf env) e with
       | none => (.stuck, env)

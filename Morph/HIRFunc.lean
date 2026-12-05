@@ -194,6 +194,11 @@ def printBuiltinStr : String := "morph_print_str"
 prefixing, like `printHead`). -/
 def readHead : String := "free:read"
 
+/-- The HIR head name an unbound one-actual `str` carries (the free-var
+prefixing, like `readHead`): the int→string conversion builtin, the
+same decimal rendering `morph run`'s printer uses. -/
+def strHead : String := "free:str"
+
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
 string, length). -/
@@ -202,11 +207,12 @@ def printBuiltinArgTys : String → Option (List Typ)
   | "morph_print_bool" => some [Typ.boolType]
   | "morph_print_str" => some [Typ.stringType]
   | _ => none
-/-- The zero-actual builtins' result types: the read builtin's result is
-the address of the runtime-owned NUL-terminated line (a string-typed
-register at the MIR). -/
+/-- The runtime builtins' result types: the read and str builtins'
+results are addresses of runtime-owned NUL-terminated bytes (a
+string-typed register at the MIR). -/
 def builtinResultTys : String → Option Typ
   | "morph_read_line" => some Typ.stringType
+  | "morph_int_to_string" => some Typ.stringType
   | _ => none
 
 
@@ -280,6 +286,12 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
               -- the zero-actual read builtin: the result register is
               -- the string's address
               inferBody rets ((d, τr) :: env) is r
+          | some τr, some d, [v] =>
+              -- the one-actual str builtin: the actual must be an int
+              -- register, the result register is the string's address
+              match (env.find? (fun p => p.1 == v)).map (·.2) with
+              | some Typ.intType => inferBody rets ((d, τr) :: env) is r
+              | _ => none
           | _, _, _ =>
               match calleeRet rets fn with
               | some τ =>
@@ -347,6 +359,14 @@ def substPrintCalls (rets : List (String × Typ)) :
             -- register typed by the marshal row
             (substPrintCalls rets ((d, τr) :: τenv) is).map
               fun is' => .call (some d) fn [] :: is'
+        | some τr, some d, [v] =>
+            -- the one-actual str builtin passes through, its actual
+            -- an int register, its result typed by the marshal row
+            match (τenv.find? (fun p => p.1 == v)).map (·.2) with
+            | some Typ.intType =>
+                (substPrintCalls rets ((d, τr) :: τenv) is).map
+                  fun is' => .call (some d) fn [v] :: is'
+            | _ => none
         | _, _, _ =>
             match calleeRet rets fn with
             | none => none
@@ -442,7 +462,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
                 some (ρ', v',
                   [.call (some supply) "morph_read_line" []] ++ ia', s2)
             | none => none
-          else none
+          else
+            -- the str builtin: a one-actual call to the unbound `str`
+            -- lowers to the int→string runtime call (the decimal
+            -- rendering, NUL-terminated, runtime-owned).
+            if fid.name = strHead ∧ args.length = 1 then
+              match lowerArgs ρ supply args with
+              | none => none
+              | some ([v], ias, s1) =>
+                  match lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                  | some (ρ', v', ia', s2) =>
+                      some (ρ', v',
+                        ias ++ [.call (some s1) "morph_int_to_string" [v]] ++ ia', s2)
+                  | none => none
+              | _ => none
+            else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

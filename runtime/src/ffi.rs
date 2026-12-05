@@ -38,6 +38,18 @@ pub extern "C" fn morph_read_line() -> i64 {
     Box::into_raw(slice) as *mut u8 as i64
 }
 
+/// Renders an i64 in decimal (the same rendering `morph run`'s printer
+/// uses), NUL-terminates it into a runtime-owned buffer, and returns
+/// the address — the str builtin's ABI. The buffer is intentionally
+/// leaked: the runtime owns every string it hands out, and decimal
+/// renderings are small.
+#[no_mangle]
+pub extern "C" fn morph_int_to_string(v: i64) -> i64 {
+    let mut buf = format!("{}", v).into_bytes();
+    buf.push(0);
+    Box::into_raw(buf.into_boxed_slice()) as *mut u8 as i64
+}
+
 /// Prints the NUL-terminated bytes at `ptr` followed by a newline — the
 /// same rendering `morph run` uses for string values. The ABI for
 /// strings: the emitter materializes the bytes NUL-terminated on the
