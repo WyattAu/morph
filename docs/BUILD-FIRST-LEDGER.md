@@ -325,6 +325,50 @@ containing `read()`; the harness pins `</dev/null` on both runners
 (EOF reads the empty string — deterministic). The corpus row waits
 for the codegen side.
 
+## The emission lemma's proof plan (the next proof session's slice)
+
+The discharge target: `lowerCallProg_correct`'s `hnosent` (the guarded
+subst's `if_neg` at the lowerCallProg's-def's `hasPrintSentinel`-if)
+derives from `hnp` via this chain:
+
+1. `hasPrintSentinel_append (a b) : hasPrintSentinel (a ++ b) =
+   hasPrintSentinel a || hasPrintSentinel b` — the trivial induction
+   (the `.call` arm needs Bool.or_assoc).
+2. `lowerExpr_noSentinel`: `lowerExpr ρ supply e = some (v, is, s') →
+   hasPrintSentinel is = false` — the induction on e: the lit/var arms
+   emit no calls at all (the .const-arm's catch-all recurses to []),
+   the unop/binop arms chain via the append lemma. lowerExpr emits no
+   `.call` constructors, period (the `.app` arm is `none`).
+3. `lowerArgs_noSentinel`: the lowerArgs recursion, each element via 2.
+4. `lowerCallStmts_noSentinel (tab ρ supply lastVal ss)
+   (hnp : ∀ s ∈ ss, stmtNoPrint s)
+   (hnames : ∀ f ∈ tab, f.name.name ≠ printHead) :
+   ∀ ρ' v is s', lowerCallStmts ... = some (ρ', v, is, s') →
+   hasPrintSentinel is = false` — the induction on ss; the arms:
+   - exprStmt-app print-cond-pos: VACUOUS via hnp (the fid.name ≠
+     printHead destruction, the hnp_inst.1 hcon pattern).
+   - exprStmt-app print-cond-neg: the else is `none` — h : none = some
+     contradiction.
+   - exprStmt-e: lowerExpr_noSentinel (ie) + ih (ie') + the append ×2.
+   - varDecl-app: findHIRFunc's some-arm: the callee call's name =
+     f.name.name — the sentinel check via hnames + f.name = fid (the
+     findHIRFunc if_pos injection). the findHIRFunc's none-arm: THE
+     READ-IF — morph_read_line ≠ printHead, no sentinel, the ia' via ih.
+   - varDecl-e/assign's/returnStmt's: the same shapes.
+   - nop: [] ✓.
+
+**The hnames side-condition is the key discovery**: the callee calls
+emit `f.name.name`, so the lemma needs the user-function table's names
+to exclude the sentinel. This holds because source identifiers cannot
+contain `:` (the lexer's grammar), but it is not yet a Lean-level fact —
+the hypothesis is stated (the SPARK-style precondition) rather than
+discharged. The `findHIRFunc`-resolution lemma (`findHIRFunc tab fid =
+some f → f.name = fid`) is the only supporting fact needed.
+
+5. The wiring: `lowerCallProg_correct` gains `hnames`, passes it to
+   `lowerCallStmts_noSentinel`, and discharges `hnosent` at its
+   lowerCallStmts_total call site.
+
 ## Also open
 
 - read-line's codegen side: the Lean read-arm landed but BLOCKS
