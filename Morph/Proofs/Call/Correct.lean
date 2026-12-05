@@ -1665,6 +1665,435 @@ def stmtNoPrint : HIR.Stmt → Prop
   | .varDecl _ _ (.app fid _) => fid.name ≠ readHead
   | _ => True
 
+/-! ## The emission lemma: print-free statements lower sentinel-free
+
+The scan `hasPrintSentinel` guards the `substPrintCalls` postpass in
+`lowerCallProg`. These four lemmas close the loop: the expression and
+argument lowerings emit no calls at all (proved through
+`lowerExpr.mutual_induct` — the plain `induction` tactic refuses the
+nested inductive), and a print-free statement list lowers sentinel-free
+provided the function table carries no `free:print` name. Source
+identifiers cannot contain `:` (the lexer's grammar), so no user table
+can carry it; that fact is stated as the `hnames` precondition rather
+than discharged — the same SPARK-style scoping as `stmtNoPrint`.
+-/
+
+/-- The append distributes over the sentinel scan. -/
+theorem hasPrintSentinel_append (a b : List Instr) :
+    hasPrintSentinel (a ++ b) = (hasPrintSentinel a || hasPrintSentinel b) := by
+  induction a with
+  | nil => simp [hasPrintSentinel]
+  | cons i is ih =>
+      cases i
+      case call d fn args =>
+        simp only [hasPrintSentinel, List.cons_append, ih, Bool.or_assoc]
+      all_goals
+        simp only [hasPrintSentinel, List.cons_append, ih]
+
+/-- The aux: `lowerExpr`/`lowerBlock` emit no print sentinels — their
+instructions are consts, unops, and binops, never a call. Proved by the
+mutual functional induction (`lowerExpr.mutual_induct`, the same
+principle `lower_mono` uses — the plain `induction` tactic refuses the
+nested inductive). -/
+theorem lowerExprNoSentinel_aux :
+    (∀ (ρ : List (HIR.Id × ValId)) (supply : Nat) (e : HIR.Expr)
+      (v : ValId) (is : List Instr) (s' : Nat),
+      lowerExpr ρ supply e = some (v, is, s') → hasPrintSentinel is = false) ∧
+    (∀ (ρ : List (HIR.Id × ValId)) (supply : Nat) (es : List HIR.Expr)
+      (v : ValId) (is : List Instr) (s' : Nat),
+      lowerBlock ρ supply es = some (v, is, s') → hasPrintSentinel is = false) := by
+  refine lowerExpr.mutual_induct
+    (motive_1 := fun ρ supply e => ∀ (v : ValId) (is : List Instr) (s' : Nat),
+      lowerExpr ρ supply e = some (v, is, s') → hasPrintSentinel is = false)
+    (motive_2 := fun ρ supply es => ∀ (v : ValId) (is : List Instr) (s' : Nat),
+      lowerBlock ρ supply es = some (v, is, s') → hasPrintSentinel is = false)
+
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro ρ supply w v' is' s' h
+    simp only [lowerExpr] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    simp [hasPrintSentinel]
+  · intro ρ supply id v' is' s' h
+    simp only [lowerExpr] at h
+    cases hr : rhoLookup ρ id with
+    | none => simp [hr] at h
+    | some w =>
+        simp only [hr] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        simp [hasPrintSentinel]
+  · intro ρ supply op e u v0 is0 s1 h1 h2 ih v' is' s' h
+    simp only [lowerExpr, h1, h2] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    rw [hasPrintSentinel_append]
+    have hI := ih v0 is0 s1 h1
+    simp [hasPrintSentinel, hI]
+  · intro ρ supply op e hfail ih v' is' s' h
+    simp only [lowerExpr] at h
+    cases hto : toUnOp op with
+    | none => simp at h
+    | some u =>
+        cases he : lowerExpr ρ supply e with
+        | none => simp at h
+        | some p => exact False.elim (hfail u p.1 p.2.1 p.2.2 hto he)
+  · intro ρ supply op a b bo va ia s1 h1 h2 vb ib s2 h3 ihA ihB v' is' s' h
+    simp only [lowerExpr, h1, h2, h3] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    rw [hasPrintSentinel_append, hasPrintSentinel_append]
+    have hA := ihA va ia s1 h1
+    have hB := ihB vb ib s2 h3
+    simp [hasPrintSentinel, hA, hB]
+  · intro ρ supply op a b bo va ia s1 h1 h2 h3 ihA ihB v' is' s' h
+    simp only [lowerExpr, h1, h2, h3] at h
+    simp at h
+  · intro ρ supply op a b hfail ihA v' is' s' h
+    simp only [lowerExpr] at h
+    cases hto : toBinOp op with
+    | none => simp at h
+    | some bo =>
+        cases ha : lowerExpr ρ supply a with
+        | none => simp at h
+        | some p => exact False.elim (hfail bo p.1 p.2.1 p.2.2 hto ha)
+  · intro ρ supply id init body vb ib s2 h1 vb' ib' s2' h2 ihI ihB v' is' s' h
+    simp only [lowerExpr, h1, h2] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    rw [hasPrintSentinel_append]
+    have hI := ihI vb ib s2 h1
+    have hB := ihB vb' ib' s2' h2
+    simp [hI, hB]
+  · intro ρ supply id init body vb ib s2 h1 h2 ihI ihB v' is' s' h
+    simp only [lowerExpr, h1, h2] at h
+    simp at h
+  · intro ρ supply id init body hfail ihI v' is' s' h
+    simp only [lowerExpr, hfail] at h
+    simp at h
+  · intro ρ supply es ih v' is' s' h
+    simp only [lowerExpr] at h
+    exact ih v' is' s' h
+  · intro t ρ supply d1 d2 d3 d4 d5 d6 v' is' s' h
+    cases t with
+    | lit v => exact False.elim (d1 v rfl)
+    | var id => exact False.elim (d2 id rfl)
+    | unop op e => exact False.elim (d3 op e rfl)
+    | binop op a b => exact False.elim (d4 op a b rfl)
+    | «let» id a b => exact False.elim (d5 id a b rfl)
+    | block es => exact False.elim (d6 es rfl)
+    | app f args => simp [lowerExpr] at h
+    | lam p b => simp [lowerExpr] at h
+    | ifThenElse c t f => simp [lowerExpr] at h
+    | whileLoop c b => simp [lowerExpr] at h
+    | «match» s a => simp [lowerExpr] at h
+    | infer => simp [lowerExpr] at h
+  · intro ρ supply v' is' s' h
+    simp only [lowerBlock] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    simp [hasPrintSentinel]
+  · intro ρ supply e ih v' is' s' h
+    simp only [lowerBlock] at h
+    exact ih v' is' s' h
+  · intro ρ supply e es hne vb ib s2 h1 vb' ib' s2' h2 ihE ihEs v' is' s' h
+    simp only [lowerBlock, h1, h2] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    rw [hasPrintSentinel_append]
+    have hE := ihE vb ib s2 h1
+    have hEs := ihEs vb' ib' s2' h2
+    simp [hE, hEs]
+  · intro ρ supply e es hne vb ib s2 h1 h2 ihE ihEs v' is' s' h
+    simp only [lowerBlock, h1, h2] at h
+    simp at h
+  · intro ρ supply e es hne hfail ihE v' is' s' h
+    simp only [lowerBlock, hfail] at h
+    simp at h
+
+theorem lowerExpr_noSentinel {ρ : List (HIR.Id × ValId)} {supply : Nat}
+    {e : HIR.Expr} {v : ValId} {is : List Instr} {s' : Nat}
+    (h : lowerExpr ρ supply e = some (v, is, s')) :
+    hasPrintSentinel is = false :=
+  lowerExprNoSentinel_aux.1 ρ supply e v is s' h
+
+theorem lowerBlock_noSentinel {ρ : List (HIR.Id × ValId)} {supply : Nat}
+    {es : List HIR.Expr} {v : ValId} {is : List Instr} {s' : Nat}
+    (h : lowerBlock ρ supply es = some (v, is, s')) :
+    hasPrintSentinel is = false :=
+  lowerExprNoSentinel_aux.2 ρ supply es v is s' h
+
+/-- `lowerArgs` emits no print sentinels. -/
+theorem lowerArgs_noSentinel (ρ : List (HIR.Id × ValId)) :
+    ∀ (supply : Nat) (args : List HIR.Expr) (vs : List ValId)
+      (ias : List Instr) (s' : Nat),
+      lowerArgs ρ supply args = some (vs, ias, s') → hasPrintSentinel ias = false := by
+  intro supply args
+  induction args generalizing supply with
+  | nil =>
+      intro vs ias s' h
+      simp only [lowerArgs] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      simp [hasPrintSentinel]
+  | cons a as ih =>
+      intro vs ias s' h
+      simp only [lowerArgs] at h
+      cases hE : lowerExpr ρ supply a with
+      | none => rw [hE] at h; simp at h
+      | some p =>
+          obtain ⟨va, ia, s1⟩ := p
+          rw [hE] at h
+          simp only [] at h
+          cases hr : lowerArgs ρ s1 as with
+          | none => rw [hr] at h; simp at h
+          | some q =>
+              obtain ⟨vs2, ias2, s2⟩ := q
+              rw [hr] at h
+              simp only [] at h
+              have hinj := Option.some.inj h
+              have hias : ias = ia ++ ias2 :=
+                (congrArg (fun q : List ValId × List Instr × Nat => q.2.1) hinj).symm
+              rw [hias, hasPrintSentinel_append]
+              simp [lowerExpr_noSentinel hE, ih s1 vs2 ias2 s2 hr]
+
+/-- The statement scan: a print-free statement list lowers sentinel-free.
+The print builtin's arm is vacuous (`hnp` refutes its guard), the read
+builtin's arm is vacuous (`hnp` refutes `readHead`), and every callee
+call carries `f.name.name ≠ printHead` (`hnames`, the table's
+identifier grammar). -/
+theorem lowerCallStmts_noSentinel (tab : List Func)
+    (hnames : ∀ f ∈ tab, f.name.name ≠ printHead) :
+    ∀ (ρ : List (HIR.Id × ValId)) (supply : Nat) (lastVal : ValId)
+      (ss : List HIR.Stmt) (ρ' : List (HIR.Id × ValId)) (v : ValId)
+      (is : List Instr) (s' : Nat),
+      (∀ s ∈ ss, stmtNoPrint s) →
+      lowerCallStmts tab ρ supply lastVal ss = some (ρ', v, is, s') →
+      hasPrintSentinel is = false := by
+  intro ρ supply lastVal ss
+  induction ss generalizing ρ supply lastVal with
+  | nil =>
+      intro ρ' v is s' _hnp h
+      simp only [lowerCallStmts] at h
+      have hp : (ρ, lastVal, ([] : List Instr), supply) = (ρ', v, is, s') :=
+        Option.some.inj h
+      have his : is = [] :=
+        (congrArg (fun p : List (HIR.Id × ValId) × ValId × List Instr × Nat => p.2.2.1) hp).symm
+      rw [his]
+      simp [hasPrintSentinel]
+  | cons st rest ih =>
+      cases st with
+      | exprStmt e =>
+          intro ρ' v is s' hnp h
+          by_cases happ : ∃ fid args, e = .app fid args
+          · obtain ⟨fid, args, rfl⟩ := happ
+            have hnp_s : stmtNoPrint (.exprStmt (.app fid args)) :=
+              hnp _ (List.mem_cons.mpr (Or.inl rfl))
+            have hnot : ¬ (fid.name = printHead ∧ args.length = 1) := by
+              intro hcon
+              simp only [stmtNoPrint] at hnp_s
+              rcases hnp_s with h1 | h2
+              · exact h1 hcon.1
+              · exact h2 hcon.2
+            rw [lowerCallStmts.eq_2 _ _ _ _ fid args rest, if_neg hnot] at h
+            exact absurd h (by simp)
+          · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
+                e = .app fid args → False := fun fid args hcon => happ ⟨fid, args, hcon⟩
+            rw [lowerCallStmts.eq_3 _ _ _ _ e rest hneg] at h
+            cases he : lowerExpr ρ supply e with
+            | none => rw [he] at h; simp at h
+            | some p =>
+                obtain ⟨v0, ie, s1⟩ := p
+                rw [he] at h
+                simp only [] at h
+                cases hr : lowerCallStmts tab ρ s1 v0 rest with
+                | none => rw [hr] at h; simp at h
+                | some q =>
+                    obtain ⟨ρ'', v', ie', s2⟩ := q
+                    rw [hr] at h
+                    simp only [] at h
+                    have hinj := Option.some.inj h
+                    have his : is = ie ++ ie' := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                    rw [his, hasPrintSentinel_append]
+                    simp [lowerExpr_noSentinel he,
+                      ih ρ s1 v0 ρ'' v' ie' s2
+                        (fun t ht => hnp t (List.mem_cons_of_mem _ ht)) hr]
+      | varDecl id τ init =>
+          intro ρ' v is s' hnp h
+          by_cases happ : ∃ fid args, init = .app fid args
+          · obtain ⟨fid, args, rfl⟩ := happ
+            rw [lowerCallStmts.eq_4] at h
+            cases hf0 : findHIRFunc tab fid with
+            | none =>
+                have hnr : ¬(fid.name = readHead) := fun hcon =>
+                  hnp (.varDecl id τ (.app fid args))
+                    (List.mem_cons.mpr (Or.inl rfl)) hcon
+                rw [hf0, if_neg hnr] at h
+                simp at h
+            | some f =>
+                rw [hf0] at h
+                simp only [] at h
+                by_cases hguard : f.params.length = args.length ∧ exprNoApp f.body = true
+                · rw [if_pos hguard] at h
+                  cases ha : lowerArgs ρ supply args with
+                  | none => rw [ha] at h; simp at h
+                  | some q =>
+                      obtain ⟨vs, ias, s1⟩ := q
+                      rw [ha] at h
+                      simp only [] at h
+                      cases hr : lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                      | none => rw [hr] at h; simp at h
+                      | some q2 =>
+                          obtain ⟨ρ'', v', ia', s2⟩ := q2
+                          rw [hr] at h
+                          simp only [] at h
+                          have hinj := Option.some.inj h
+                          have his : is = ias ++ [Instr.call (some s1) f.name.name vs.reverse] ++ ia' := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                          rw [his, hasPrintSentinel_append, hasPrintSentinel_append]
+                          have hne : (f.name.name == printHead) = false := by
+                            simp [hnames f (findHIRFunc_mem hf0)]
+                          simp [hasPrintSentinel,
+                            lowerArgs_noSentinel ρ supply args vs ias s1 ha, hne,
+                            ih ((id, s1) :: ρ) (s1 + 1) lastVal ρ'' v' ia' s2
+                              (fun t ht => hnp t (List.mem_cons_of_mem _ ht)) hr]
+                · rw [if_neg hguard] at h
+                  simp at h
+          · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
+                init = .app fid args → False := fun fid args hcon => happ ⟨fid, args, hcon⟩
+            rw [lowerCallStmts.eq_5 _ _ _ _ _ _ _ _ hneg] at h
+            cases hi : lowerExpr ρ supply init with
+            | none => rw [hi] at h; simp at h
+            | some q =>
+                obtain ⟨va, ia, s1⟩ := q
+                rw [hi] at h
+                simp only [] at h
+                cases hr : lowerCallStmts tab ((id, va) :: ρ) s1 lastVal rest with
+                | none => rw [hr] at h; simp at h
+                | some q2 =>
+                    obtain ⟨ρ'', v', ia', s2⟩ := q2
+                    rw [hr] at h
+                    simp only [] at h
+                    have hinj := Option.some.inj h
+                    have his : is = ia ++ ia' := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                    rw [his, hasPrintSentinel_append]
+                    simp [lowerExpr_noSentinel hi,
+                      ih ((id, va) :: ρ) s1 lastVal ρ'' v' ia' s2
+                        (fun t ht => hnp t (List.mem_cons_of_mem _ ht)) hr]
+      | assign id e =>
+          intro ρ' v is s' hnp h
+          by_cases happ : ∃ fid args, e = .app fid args
+          · obtain ⟨fid, args, rfl⟩ := happ
+            rw [lowerCallStmts.eq_6] at h
+            cases hf0 : findHIRFunc tab fid with
+            | none => rw [hf0] at h; simp at h
+            | some f =>
+                rw [hf0] at h
+                simp only [] at h
+                by_cases hguard : f.params.length = args.length ∧ exprNoApp f.body = true
+                · rw [if_pos hguard] at h
+                  cases ha : lowerArgs ρ supply args with
+                  | none => rw [ha] at h; simp at h
+                  | some q =>
+                      obtain ⟨vs, ias, s1⟩ := q
+                      rw [ha] at h
+                      simp only [] at h
+                      cases hr : lowerCallStmts tab (updAssoc ρ id s1) (s1 + 1) lastVal rest with
+                      | none => rw [hr] at h; simp at h
+                      | some q2 =>
+                          obtain ⟨ρ'', v', ia', s2⟩ := q2
+                          rw [hr] at h
+                          simp only [] at h
+                          have hinj := Option.some.inj h
+                          have his : is = ias ++ [Instr.call (some s1) f.name.name vs.reverse] ++ ia' := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                          rw [his, hasPrintSentinel_append, hasPrintSentinel_append]
+                          have hne : (f.name.name == printHead) = false := by
+                            simp [hnames f (findHIRFunc_mem hf0)]
+                          simp [hasPrintSentinel,
+                            lowerArgs_noSentinel ρ supply args vs ias s1 ha, hne,
+                            ih (updAssoc ρ id s1) (s1 + 1) lastVal ρ'' v' ia' s2
+                              (fun t ht => hnp t (List.mem_cons_of_mem _ ht)) hr]
+                · rw [if_neg hguard] at h
+                  simp at h
+          · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
+                e = .app fid args → False := fun fid args hcon => happ ⟨fid, args, hcon⟩
+            rw [lowerCallStmts.eq_7 _ _ _ _ _ _ _ hneg] at h
+            cases he : lowerExpr ρ supply e with
+            | none => rw [he] at h; simp at h
+            | some p =>
+                obtain ⟨v0, ie, s1⟩ := p
+                rw [he] at h
+                simp only [] at h
+                cases hr : lowerCallStmts tab (updAssoc ρ id v0) s1 lastVal rest with
+                | none => rw [hr] at h; simp at h
+                | some q =>
+                    obtain ⟨ρ'', v', ie', s2⟩ := q
+                    rw [hr] at h
+                    simp only [] at h
+                    have hinj := Option.some.inj h
+                    have his : is = ie ++ ie' := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                    rw [his, hasPrintSentinel_append]
+                    simp [lowerExpr_noSentinel he,
+                      ih (updAssoc ρ id v0) s1 lastVal ρ'' v' ie' s2
+                        (fun t ht => hnp t (List.mem_cons_of_mem _ ht)) hr]
+      | returnStmt e =>
+          intro ρ' v is s' hnp h
+          by_cases happ : ∃ fid args, e = .app fid args
+          · obtain ⟨fid, args, rfl⟩ := happ
+            rw [lowerCallStmts.eq_8] at h
+            cases hf0 : findHIRFunc tab fid with
+            | none => rw [hf0] at h; simp at h
+            | some f =>
+                rw [hf0] at h
+                simp only [] at h
+                by_cases hguard : f.params.length = args.length ∧ exprNoApp f.body = true
+                · rw [if_pos hguard] at h
+                  cases ha : lowerArgs ρ supply args with
+                  | none => rw [ha] at h; simp at h
+                  | some q =>
+                      obtain ⟨vs, ias, s1⟩ := q
+                      rw [ha] at h
+                      simp only [] at h
+                      have hinj := Option.some.inj h
+                      have his : is = ias ++ [Instr.call (some s1) f.name.name vs.reverse] := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                      rw [his, hasPrintSentinel_append]
+                      have hne : (f.name.name == printHead) = false := by
+                        simp [hnames f (findHIRFunc_mem hf0)]
+                      simp [hasPrintSentinel,
+                        lowerArgs_noSentinel ρ supply args vs ias s1 ha, hne]
+                · rw [if_neg hguard] at h
+                  simp at h
+          · have hneg : ∀ (fid : HIR.Id) (args : List HIR.Expr),
+                e = .app fid args → False := fun fid args hcon => happ ⟨fid, args, hcon⟩
+            rw [lowerCallStmts.eq_9 _ _ _ _ _ _ hneg] at h
+            cases he : lowerExpr ρ supply e with
+            | none => rw [he] at h; simp at h
+            | some p =>
+                obtain ⟨v0, ie, s1⟩ := p
+                rw [he] at h
+                simp only [] at h
+                have hinj := Option.some.inj h
+                have his : is = ie := (congrArg (fun q : List (HIR.Id × ValId) × ValId × List Instr × Nat => q.2.2.1) hinj).symm
+                rw [his]
+                exact lowerExpr_noSentinel he
+      | nop =>
+          intro ρ' v is s' hnp h
+          simp only [lowerCallStmts] at h
+          exact ih ρ supply lastVal ρ' v is s'
+            (fun t ht => hnp t (List.mem_cons_of_mem HIR.Stmt.nop ht)) h
+      | «break» =>
+          intro ρ' v is s' _hnp h
+          simp only [lowerCallStmts] at h
+          simp at h
+      | «continue» =>
+          intro ρ' v is s' _hnp h
+          simp only [lowerCallStmts] at h
+          simp at h
+      | whileLoop cond body =>
+          intro ρ' v is s' _hnp h
+          simp only [lowerCallStmts] at h
+          simp at h
+      | ifStmt cond th el =>
+          intro ρ' v is s' _hnp h
+          simp only [lowerCallStmts] at h
+          simp at h
+      | matchStmt scrut arms =>
+          intro ρ' v is s' _hnp h
+          simp only [lowerCallStmts] at h
+          simp at h
+
+
 /-! ## Statement induction: the call prefix composes -/
 
 /-- Statement-level totality for the call fragment: when `lowerCallStmts`
@@ -2351,12 +2780,13 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
     -- reasons over the lowered body verbatim, so it scopes to
     -- sentinel-free bodies — print-free programs lower sentinel-free,
     -- and print-bearing programs are the differential corpus's scope
-    -- exactly as `stmtNoPrint` documents. (The emission lemma
-    -- discharging this from `hnp` lands with the statement-induction
-    -- slice.)
-    (hnosent : ∀ ρ' (v : ValId) (is : List Instr) s',
-      lowerCallStmts p.funcs [] 1 0 p.main = some (ρ', v, is, s') →
-        hasPrintSentinel is = false)
+    -- exactly as `stmtNoPrint` documents. Discharged: the emission
+    -- lemma `lowerCallStmts_noSentinel` derives the sentinel-freedom
+    -- from `hnp` plus this table-names fact. (No user function can
+    -- carry `free:print` — source identifiers cannot contain `:` —
+    -- stated as a precondition, the lexer grammar is not yet a
+    -- Lean-level fact.)
+    (hnames : ∀ f ∈ p.funcs, f.name.name ≠ printHead)
     (hndp : ∀ f ∈ p.funcs, f.params.Nodup)
     (hnodupId : (p.funcs.map fun f => f.name).Nodup)
     (hnodup : (p.funcs.map fun f => f.name.name).Nodup)
@@ -2387,9 +2817,10 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
         rw [hst] at h
         simp only [] at h
         have hns : hasPrintSentinel is = false :=
-          hnosent ρ' v is s' hst
+          lowerCallStmts_noSentinel p.funcs hnames [] 1 0 p.main ρ' v is s'
+            hnp hst
         have hns' : ¬(hasPrintSentinel is = true) := by
-          rw [hnosent ρ' v is s' hst]; simp
+          rw [hns]; simp
         rw [if_neg hns'] at h
         simp only [Option.bind_some] at h
         cases hinf : inferBody
