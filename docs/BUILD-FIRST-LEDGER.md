@@ -3,6 +3,50 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Landed: the str builtin — int→string conversion (e7082b3, 2026-12-05)
+
+The stdlib core's first slice: an unbound one-actual `str(x)` lowers to
+the `morph_int_to_string` runtime call (decimal render, NUL-terminated,
+runtime-owned buffer — the same ownership as `morph_read_line`'s line),
+typed `stringType` through `builtinResultTys`, gated to int actuals in
+`inferBody`/`substPrintCalls` (mixed print+str programs pass through
+substPrintCalls's new one-actual arm), encoded via `builtinCall`'s
+fifth row, and evaluated in the Core interpreter by `strStep` (the
+varDecl arm tries `readStep` → `strStep` → plain eval;
+`strStep_none_of_firstOrder` mirrors the read analog in HIRInterp).
+
+**The builtin-row checklist** (every future runtime builtin must touch
+ALL of these — the ClifLower row alone surfaced five downstream
+Or-lists and the allI64 gate):
+
+1. `HIRFunc`: the `*Head` def, the `builtinResultTys` row, the
+   varDecl-app arm's if, the `inferBody`/`substPrintCalls` pass-through
+   arms (arity + actual-type gate).
+2. `ClifLower`: the `builtinCall` row; `builtinCall_some`'s disjunct +
+   its `by_cases` chain; the four other Or-lists
+   (`instrEncode_call`'s hypothesis, `callResolved`,
+   `instrEncodes_some_noCall`, `instrEncodes_of_hasCall`);
+   `ClifCfgEncode`'s two hypothesis lists; `ClifEmit`'s `allI64` `!=`
+   chain + its consumers' accessor paths.
+3. `Interp`: the `*Step` def + the varDecl arm + the HIRInterp
+   `*_none_of_firstOrder` analog.
+4. Proofs: the `stmtNoPrint` arm + the varDecl-app none-arm discharges
+   (one extra `if_neg` per new arm).
+5. runtime ffi + codegen `RUNTIME_BUILTINS` + the corpus row.
+
+**Fragment notes:** `str(-7)` refuses — the unary-minus gate
+(`toUnOp neg = none`, the `unary_minus.hum` reject) — v1 corpus uses
+positive literals only; nested `str(str(9))` refuses (calls in
+argument position are refused — `lowerExpr`'s app arm), and the
+interpreter's `strStep` evaluates the arg once, flat.
+
+**check.sh's run pin**: `morph run` inside check.sh's manifest loop
+needed `</dev/null` — read.hum consumed the manifest rows after it
+(read.hum was last pre-str, so the gap stayed invisible until str
+landed after it). Also: the manifest's want column encodes newlines as
+literal `\n` (check.sh `%b`-decodes) and must include the final
+value's line.
+
 ## Landed
 
 | Item | Status | Evidence |
