@@ -24,17 +24,22 @@ private def finish (out : Outcome) : IO UInt32 := do
   | .typeError s => IO.eprintln s; return 1
   | .unsupported s => IO.eprintln s; return 1
 
+private def readStdinToEnd : IO String := do
+  let stdin ← IO.getStdin
+  stdin.readToEnd
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["eval", src] => finish (runSource src)
   | ["parse", src] => finish (parseSource src)
   | ["check", src] => finish (checkSource src)
   | ["run", "--hir", path] => finish (runProgramHIR (← IO.FS.readFile path))
-  | ["run", path] =>
+  | ["run", path] => do
       let src ← IO.FS.readFile path
       -- read-programs consume stdin (the runner seeds the input log);
       -- everything else leaves stdin untouched.
-      let input := if src.contains "read()" then (← (← IO.getStdin).readToEnd) else ""
+      let input ←
+        if src.contains "read()" then readStdinToEnd else pure ""
       finish (runProgram src input)
   | ["build", "--codegen=cranelift", path] =>
       match buildClif (← IO.FS.readFile path) with
