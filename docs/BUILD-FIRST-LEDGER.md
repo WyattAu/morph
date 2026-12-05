@@ -3,7 +3,31 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
-## Landed: the concat builtin — string concatenation (334fe38, 2026-12-05)
+## Landed: the len builtin — string byte length (3cdc41d, 2026-12-05)
+
+The stdlib core's third slice: an unbound one-actual `len s` lowers to
+`morph_str_len` (the NUL-terminated byte count), result `intType`.
+`builtinArgTyp` now dispatches the one-actual gates (str takes an
+int, len takes a string) instead of the hardcoded intType check.
+Semantics frozen as BYTES (`s.utf8ByteSize` in the interpreter, the
+byte walk in the runtime) — matching the string ABI; the corpus's
+ASCII rows agree with char counts.
+
+The builtin-row checklist held again — the only NEW friction: the
+Or-list witnesses shift POSITION per row (builtinCall_some's
+`Or.inr`-nesting) and `ClifEmit`'s accessor paths gain one `.left`
+per row; `allI64` is now a 7-conjunct chain. Also: the runtime
+staticlib needs a `touch src/ffi.rs` forced rebuild after ffi edits —
+cargo's mtime check missed the change once (the flap), and the
+missing symbol surfaced as `undefined reference` at cc time.
+
+**Status of the stdlib core:** print (int/bool/str), read, str,
+concat, len — the string surface is complete for 1.0. Remaining
+stdlib candidates (post-1.0): int arithmetic helpers, `substr`,
+comparison-to-bool bridges.
+
+## Landed
+: the concat builtin — string concatenation (334fe38, 2026-12-05)
 
 The stdlib core's second slice: an unbound two-actual `concat a b`
 lowers to `morph_str_concat` (two NUL-terminated inputs, fresh
