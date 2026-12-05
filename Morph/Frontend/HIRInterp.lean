@@ -675,6 +675,14 @@ theorem concatStep_none_of_firstOrder {env : List (String × Syntax.Expr)}
   | app hd args => exact absurd h (fun hco => nomatch hco)
   | _ => rfl
 
+/-- The len analog: first-order expressions are app-free. -/
+theorem lenStep_none_of_firstOrder {env : List (String × Syntax.Expr)}
+    {e : Syntax.Expr} (h : FirstOrder e) :
+    Morph.Interp.lenStep env e = none := by
+  cases e with
+  | app hd args => exact absurd h (fun hco => nomatch hco)
+  | _ => rfl
+
 /-- Statement agreement at fuel `fuel`: all lowered statement runs
 agree and all lowered `while` runs agree. The `while` case of
 statements needs agreement at the same fuel, and loop bodies recurse
@@ -768,7 +776,7 @@ theorem agreeBoth : ∀ (fuel : Nat),
           obtain ⟨e', he, rfl⟩ := toHIRStmt_map_arm hs
           simp only [runStmts, runHIRStmts]
           rw [readStep_none_of_firstOrder hfo_i, strStep_none_of_firstOrder hfo_i,
-            concatStep_none_of_firstOrder hfo_i]
+            concatStep_none_of_firstOrder hfo_i, lenStep_none_of_firstOrder hfo_i]
           cases hev : eval (ctxOf env) init with
           | none => exact Or.inl rfl
           | some v =>

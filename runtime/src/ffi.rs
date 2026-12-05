@@ -75,6 +75,22 @@ pub extern "C" fn morph_str_concat(a: i64, b: i64) -> i64 {
     }
 }
 
+/// Counts the NUL-terminated bytes at `ptr` (excluding the
+/// terminator) — the len builtin's ABI: the UTF-8 byte count, the same
+/// count the interpreter computes for string values.
+#[no_mangle]
+pub extern "C" fn morph_str_len(ptr: i64) -> i64 {
+    unsafe {
+        let mut p = ptr as *const u8;
+        let mut n: i64 = 0;
+        while *p != 0 {
+            n += 1;
+            p = p.add(1);
+        }
+        n
+    }
+}
+
 /// Prints the NUL-terminated bytes at `ptr` followed by a newline — the
 /// same rendering `morph run` uses for string values. The ABI for
 /// strings: the emitter materializes the bytes NUL-terminated on the

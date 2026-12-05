@@ -1660,11 +1660,12 @@ claim formally scopes to print-free statements, and the differential
 corpus covers print end to end instead. -/
 def stmtNoPrint : HIR.Stmt → Prop
   | .exprStmt (.app fid args) => fid.name ≠ printHead ∨ args.length ≠ 1
-  -- The read/str/concat builtins' varDecls join the exclusion: their
-  -- lowered calls target runtime builtins, outside the
+  -- The read/str/concat/len builtins' varDecls join the exclusion:
+  -- their lowered calls target runtime builtins, outside the
   -- executor-agreement scope.
   | .varDecl _ _ (.app fid _) =>
-      fid.name ≠ readHead ∧ fid.name ≠ strHead ∧ fid.name ≠ concatHead
+      fid.name ≠ readHead ∧ fid.name ≠ strHead ∧ fid.name ≠ concatHead ∧
+        fid.name ≠ lenHead
   | _ => True
 
 /-! ## The emission lemma: print-free statements lower sentinel-free
@@ -1926,8 +1927,10 @@ theorem lowerCallStmts_noSentinel (tab : List Func)
                 have hns : ¬(fid.name = strHead ∧ args.length = 1) := fun hcon =>
                   hnp_vd.2.1 hcon.1
                 have hnc : ¬(fid.name = concatHead ∧ args.length = 2) := fun hcon =>
-                  hnp_vd.2.2 hcon.1
-                rw [hf0, if_neg hnr, if_neg hns, if_neg hnc] at h
+                  hnp_vd.2.2.1 hcon.1
+                have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
+                  hnp_vd.2.2.2 hcon.1
+                rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl] at h
                 simp at h
             | some f =>
                 rw [hf0] at h
@@ -2252,8 +2255,8 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
         rw [lowerCallStmts.eq_4] at h
         cases hf0 : findHIRFunc tab fid with
         | none =>
-            -- the read/str/concat builtins' varDecls: excluded by
-            -- `hnp` (the extended stmtNoPrint), so the lowered ifs
+            -- the read/str/concat/len builtins' varDecls: excluded
+            -- by `hnp` (the extended stmtNoPrint), so the lowered ifs
             -- refuse.
             have hnp_vd := hnp (.varDecl id τ (.app fid args))
               (List.mem_cons.mpr (Or.inl rfl))
@@ -2261,8 +2264,11 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             have hns : ¬(fid.name = strHead ∧ args.length = 1) := fun hcon =>
               hnp_vd.2.1 hcon.1
             have hnc : ¬(fid.name = concatHead ∧ args.length = 2) := fun hcon =>
-              hnp_vd.2.2 hcon.1
-            rw [hf0, if_neg hnr, if_neg hns, if_neg hnc] at h; simp at h
+              hnp_vd.2.2.1 hcon.1
+            have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
+              hnp_vd.2.2.2 hcon.1
+            rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl] at h
+            simp at h
         | some f =>
           rw [hf0] at h
           simp only [] at h

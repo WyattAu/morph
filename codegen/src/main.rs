@@ -51,6 +51,7 @@ const RUNTIME_BUILTINS: &[(&str, &[types::Type], Option<types::Type>)] = &[
     ("morph_read_line", &[], Some(types::I64)),
     ("morph_int_to_string", &[types::I64], Some(types::I64)),
     ("morph_str_concat", &[types::I64, types::I64], Some(types::I64)),
+    ("morph_str_len", &[types::I64], Some(types::I64)),
 ];
 
 /// The runner for integer-valued programs: prints the function's i64 result

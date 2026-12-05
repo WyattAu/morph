@@ -22,3 +22,4 @@ print_str.hum	hello\nthe quick brown fox jumps over the lazy dog\n5
 read.hum	\n42
 str.hum	42\n9\n0
 concat.hum	429\n9\n0
+len.hum	2\n0

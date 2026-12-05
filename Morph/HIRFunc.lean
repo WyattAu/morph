@@ -203,6 +203,19 @@ def strHead : String := "free:str"
 free-var prefixing, like `strHead`): the string concat builtin. -/
 def concatHead : String := "free:concat"
 
+/-- The one-actual builtins' expected argument type (the dispatch key
+for the inferBody/substPrintCalls gates): `str` takes an int, `len`
+takes a string. -/
+def builtinArgTyp : String → Option Typ
+  | "morph_int_to_string" => some Typ.intType
+  | "morph_str_len" => some Typ.stringType
+  | _ => none
+
+/-- The HIR head name an unbound one-actual `len` carries (the free-var
+prefixing, like `strHead`): the string-length builtin, the UTF-8 byte
+count — the same count the runtime's ABI works in. -/
+def lenHead : String := "free:len"
+
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
 string, length). -/
@@ -218,6 +231,7 @@ def builtinResultTys : String → Option Typ
   | "morph_read_line" => some Typ.stringType
   | "morph_int_to_string" => some Typ.stringType
   | "morph_str_concat" => some Typ.stringType
+  | "morph_str_len" => some Typ.intType
   | _ => none
 
 
@@ -292,11 +306,12 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
               -- the string's address
               inferBody rets ((d, τr) :: env) is r
           | some τr, some d, [v] =>
-              -- the one-actual str builtin: the actual must be an int
-              -- register, the result register is the string's address
-              match (env.find? (fun p => p.1 == v)).map (·.2) with
-              | some Typ.intType => inferBody rets ((d, τr) :: env) is r
-              | _ => none
+              -- the one-actual builtins (str, len): the actual's
+              -- computed type must match the builtin's expected row
+              match (env.find? (fun p => p.1 == v)).map (·.2),
+                    builtinArgTyp fn with
+              | some τa, some τe => if τa = τe then inferBody rets ((d, τr) :: env) is r else none
+              | _, _ => none
           | some τr, some d, [va, vb] =>
               -- the two-actual concat builtin: both actuals must be
               -- string registers, the result is the concatenated
@@ -374,13 +389,16 @@ def substPrintCalls (rets : List (String × Typ)) :
             (substPrintCalls rets ((d, τr) :: τenv) is).map
               fun is' => .call (some d) fn [] :: is'
         | some τr, some d, [v] =>
-            -- the one-actual str builtin passes through, its actual
-            -- an int register, its result typed by the marshal row
-            match (τenv.find? (fun p => p.1 == v)).map (·.2) with
-            | some Typ.intType =>
-                (substPrintCalls rets ((d, τr) :: τenv) is).map
-                  fun is' => .call (some d) fn [v] :: is'
-            | _ => none
+            -- the one-actual builtins (str, len) pass through, the
+            -- actual's type gated by the builtin's expected row
+            match (τenv.find? (fun p => p.1 == v)).map (·.2),
+                  builtinArgTyp fn with
+            | some τa, some τe =>
+                if τa = τe then
+                  (substPrintCalls rets ((d, τr) :: τenv) is).map
+                    fun is' => .call (some d) fn [v] :: is'
+                else none
+            | _, _ => none
         | some τr, some d, [va, vb] =>
             -- the two-actual concat builtin passes through, both
             -- actuals string registers, its result typed by the row
@@ -513,7 +531,20 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
                           ias ++ [.call (some s1) "morph_str_concat" [va, vb]] ++ ia', s2)
                     | none => none
                 | _ => none
-              else none
+              else
+                -- the len builtin: a one-actual call to the unbound
+                -- `len` lowers to the runtime byte-count call.
+                if fid.name = lenHead ∧ args.length = 1 then
+                  match lowerArgs ρ supply args with
+                  | none => none
+                  | some ([v], ias, s1) =>
+                      match lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                      | some (ρ', v', ia', s2) =>
+                          some (ρ', v',
+                            ias ++ [.call (some s1) "morph_str_len" [v]] ++ ia', s2)
+                      | none => none
+                  | _ => none
+                else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

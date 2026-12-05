@@ -58,7 +58,8 @@ def allI64 : List Instr → Bool
         | .call _ fn _ =>
             (fn != "morph_print_i64") && (fn != "morph_print_bool") &&
               (fn != "morph_print_str") && (fn != "morph_read_line") &&
-              (fn != "morph_int_to_string") && (fn != "morph_str_concat")
+              (fn != "morph_int_to_string") && (fn != "morph_str_concat") &&
+              (fn != "morph_str_len")
         | _ => true) && allI64 rest
 
 /-- The corollaries that make the gate non-vacuous: any comparison, boolean
@@ -202,13 +203,14 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                     simp only [Option.some.injEq] at hci
                     obtain rfl := hci
                     rcases Morph.Clif.builtinCall_some hb with ⟨hfn, _⟩
-                    rcases hfn with h1 | h2 | h3 | h4 | h5 | h6
-                    · exact absurd h1 hall.left.left.left.left.left.left
-                    · exact absurd h2 hall.left.left.left.left.left.right
-                    · exact absurd h3 hall.left.left.left.left.right
-                    · exact absurd h4 hall.left.left.left.right
-                    · exact absurd h5 hall.left.left.right
-                    · exact absurd h6 hall.left.right
+                    rcases hfn with h1 | h2 | h3 | h4 | h5 | h6 | h7
+                    · exact absurd h1 hall.left.left.left.left.left.left.left
+                    · exact absurd h2 hall.left.left.left.left.left.left.right
+                    · exact absurd h3 hall.left.left.left.left.left.right
+                    · exact absurd h4 hall.left.left.left.left.right
+                    · exact absurd h5 hall.left.left.left.right
+                    · exact absurd h6 hall.left.left.right
+                    · exact absurd h7 hall.left.right
                 | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci

@@ -167,6 +167,19 @@ def concatStep (env : List (String × Expr)) (e : Expr) : Option String :=
       else none
   | _ => none
 
+/-- The len builtin's step: an unbound one-actual `len` whose actual
+evaluates to a string value yields its UTF-8 byte count (the same
+count the runtime's ABI works in). `none` = not a len step. -/
+def lenStep (env : List (String × Expr)) (e : Expr) : Option Expr :=
+  match e with
+  | .app (.fvar x) [arg] =>
+      if x = "len" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) arg with
+        | some (.lit (.string s)) => some (.lit (.int (s.utf8ByteSize)))
+        | _ => none
+      else none
+  | _ => none
+
 mutual
 
 /-- Run statements to completion. `acc` carries the most recent expression
@@ -196,6 +209,10 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
           match concatStep env init with
           | some sv =>
               runStmts fuel ((x.name, .lit (.string sv)) :: env) rest acc
+          | none =>
+          match lenStep env init with
+          | some nv =>
+              runStmts fuel ((x.name, nv) :: env) rest acc
           | none =>
               match eval (ctxOf env) init with
               | none => (.stuck, env)

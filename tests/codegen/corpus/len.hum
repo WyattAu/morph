@@ -1,0 +1,4 @@
+let s = str(42);
+let n = len(s);
+print n;
+0
