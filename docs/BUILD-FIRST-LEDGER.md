@@ -325,7 +325,43 @@ containing `read()`; the harness pins `</dev/null` on both runners
 (EOF reads the empty string — deterministic). The corpus row waits
 for the codegen side.
 
-## The emission lemma's proof plan (the next proof session's slice)
+## The emission lemma — LANDED (a590e68, 2026-12-05)
+
+`lowerCallProg_correct`'s `hnosent` hypothesis is GONE. The chain, all
+machine-checked:
+
+1. `hasPrintSentinel_append` — the scan distributes over `++`.
+2. `lowerExprNoSentinel_aux` — the expression/block lowerings emit no
+   call instructions at all. **The route that worked:**
+   `lowerExpr.mutual_induct` with explicit `motive_1`/`motive_2` and 17
+   positional minor premises (the same principle `lower_mono` uses).
+   The plan's WellFoundedRecursion idea was unnecessary — the mutual
+   functional-induction principle handles the nested inductive. Case
+   shapes were copied verbatim from `lower_mono`.
+3. `lowerExpr_noSentinel` / `lowerBlock_noSentinel` /
+   `lowerArgs_noSentinel` — wrapper forms (implicit args).
+4. `lowerCallStmts_noSentinel` — plain list induction (the
+   `lowerCallStmts_total` skeleton): eq_2..eq_9 rewrites, the print arm
+   and the read arm both vacuous under `hnp`, every callee call
+   discharged via `hnames` + `findHIRFunc_mem`.
+5. Wiring: the `hnames` binder replaces `hnosent`; the use site calls
+   the lemma chain directly.
+
+**Session lessons (for the next nested-inductive proof):**
+- `obtain ⟨rfl, …, rfl⟩ := Option.some.inj h` substitutes in an
+  unpredictable direction and ELIMINATES the case's fresh names — use
+  `have hinj := Option.some.inj h` + `congrArg` projections instead
+  (the `lowerCallStmts_total` nil-case pattern).
+- `simp [hasPrintSentinel, …]` must include the def whenever a
+  `.call` singleton needs unfolding before a `==`-hypothesis applies.
+- The `returnStmt`-app arm emits ONE append (`ias ++ [call]`), the
+  varDecl/assign call arms TWO (recursion tail follows).
+- Scratch-iterate with `lake env lean /tmp/opencode/scratch.lean` —
+  the full-module build costs the same but reports errors across all
+  four lemmas at once.
+
+The original plan (kept for reference; deviations noted above):
+
 
 The discharge target: `lowerCallProg_correct`'s `hnosent` (the guarded
 subst's `if_neg` at the lowerCallProg's-def's `hasPrintSentinel`-if)
@@ -371,38 +407,7 @@ some f → f.name = fid`) is the only supporting fact needed.
 
 ## Also open
 
-- read-line's codegen side: the Lean read-arm landed but BLOCKS
-  `lowerCallStmts_total` — the varDecl-app case's read-if in eq_4's
-  RHS is INVISIBLE to the case's `simp at h` discharge (the read-if's
-  condition `fid.name = readHead` is under `findHIRFunc tab fid =
-  none`, which the case's tactics never reach: the eq_4's rw rewrites
-  h's RHS to the findHIRFunc-match, but the case's `cases hf0` handles
-  it — the REAL blocker: the nop/returnStmt-e cases' `cases fuel`
-  dependent elimination fails on `some henv = hlam.1 lastVal` even
-  with the read-arm fully reverted — the equation's provenance is the
-  LamEnv's lookup, UNRELATED to the read-arm: the SAME failure
-  reproduces on the clean reverted state. THE NEXT SESSION: build
-  Morph.Proofs.Call.Correct alone, bisect the nop-case's `cases fuel`
-  blocker first (the eq_10 = nop equation is confirmed correct), THEN
-  re-land the read-arm (the runtime/driver/ABI-probe stand).
-  The eq-references in the proof are currently HEAD's-original +
-  the -1 shift (eq_4 = varDecl-app, eq_5 = varDecl-e+hneg, eq_6 =
-  assign-app, eq_7 = assign-e+hneg, eq_8 = returnStmt-app, eq_9 =
-  returnStmt-e+hneg, eq_10 = nop, eq_11 = the catch-all with 8
-  nomatch witnesses — all VERIFIED correct).
-- Non-ASCII literals (UTF-8 landed in strBytes).
-- The emission lemma: `lowerCallStmts` emits `free:print` calls only at
-  print positions — discharges `lowerCallProg_correct`'s `hnosent` from
-  `hnp`. Next proof slice; nothing else gates on it.
-- String/pointer ABI rows: data-materialization design (string literals
-  via cranelift-object data sections or runtime interning); then
-  `morph_print_str(ptr, len)`.
-- Read-line surface (returns a string — depends on the string rows).
-- Stdlib core; actors; the 1.0 freeze list.
-- D3 invariant decision: `docs/STAGE-D3-INVARIANT-MEMO.md` (A/B/C, deadline
-  2026-12-18; default A on silence — ADR-033 mechanism). **Decided A
-  2026-11-27, recorded as ADR-034; the `ActorStmts` fragment + progress
-  restatement is the next proof work.**
-- Audit invites: deferred by directive; draft send-ready for first launch.
-- Stale worktree `/tmp/opencode/bl2` was pruned 2026-11-26; re-check if it
-  reappears (tmpfs).
+- The `lowerCallStmts_total` nop-case dependent-elimination forensics
+  (the `cases fuel` / `some henv = hlam.1 lastVal` equation puzzle):
+  STALE — the full suite (including `lowerCallStmts_total` with the
+  read-arm) builds green since 031a344; revisit only if it resurfaces.
