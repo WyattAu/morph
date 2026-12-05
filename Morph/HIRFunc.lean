@@ -199,6 +199,10 @@ prefixing, like `readHead`): the int→string conversion builtin, the
 same decimal rendering `morph run`'s printer uses. -/
 def strHead : String := "free:str"
 
+/-- The HIR head name an unbound two-actual `concat` carries (the
+free-var prefixing, like `strHead`): the string concat builtin. -/
+def concatHead : String := "free:concat"
+
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
 string, length). -/
@@ -213,6 +217,7 @@ string-typed register at the MIR). -/
 def builtinResultTys : String → Option Typ
   | "morph_read_line" => some Typ.stringType
   | "morph_int_to_string" => some Typ.stringType
+  | "morph_str_concat" => some Typ.stringType
   | _ => none
 
 
@@ -292,6 +297,15 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
               match (env.find? (fun p => p.1 == v)).map (·.2) with
               | some Typ.intType => inferBody rets ((d, τr) :: env) is r
               | _ => none
+          | some τr, some d, [va, vb] =>
+              -- the two-actual concat builtin: both actuals must be
+              -- string registers, the result is the concatenated
+              -- buffer's address
+              match (env.find? (fun p => p.1 == va)).map (·.2),
+                    (env.find? (fun p => p.1 == vb)).map (·.2) with
+              | some Typ.stringType, some Typ.stringType =>
+                  inferBody rets ((d, τr) :: env) is r
+              | _, _ => none
           | _, _, _ =>
               match calleeRet rets fn with
               | some τ =>
@@ -367,6 +381,15 @@ def substPrintCalls (rets : List (String × Typ)) :
                 (substPrintCalls rets ((d, τr) :: τenv) is).map
                   fun is' => .call (some d) fn [v] :: is'
             | _ => none
+        | some τr, some d, [va, vb] =>
+            -- the two-actual concat builtin passes through, both
+            -- actuals string registers, its result typed by the row
+            match (τenv.find? (fun p => p.1 == va)).map (·.2),
+                  (τenv.find? (fun p => p.1 == vb)).map (·.2) with
+            | some Typ.stringType, some Typ.stringType =>
+                (substPrintCalls rets ((d, τr) :: τenv) is).map
+                  fun is' => .call (some d) fn [va, vb] :: is'
+            | _, _ => none
         | _, _, _ =>
             match calleeRet rets fn with
             | none => none
@@ -476,7 +499,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
                         ias ++ [.call (some s1) "morph_int_to_string" [v]] ++ ia', s2)
                   | none => none
               | _ => none
-            else none
+            else
+              -- the concat builtin: a two-actual call to the unbound
+              -- `concat` lowers to the runtime concat (the buffers are
+              -- runtime-owned; the result is a fresh buffer).
+              if fid.name = concatHead ∧ args.length = 2 then
+                match lowerArgs ρ supply args with
+                | none => none
+                | some ([va, vb], ias, s1) =>
+                    match lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                    | some (ρ', v', ia', s2) =>
+                        some (ρ', v',
+                          ias ++ [.call (some s1) "morph_str_concat" [va, vb]] ++ ia', s2)
+                    | none => none
+                | _ => none
+              else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

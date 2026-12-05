@@ -154,6 +154,19 @@ def strStep (env : List (String × Expr)) (e : Expr) : Option String :=
       else none
   | _ => none
 
+/-- The concat builtin's step: an unbound two-actual `concat` whose
+actuals evaluate to string values concatenates them. `none` = not a
+concat step. -/
+def concatStep (env : List (String × Expr)) (e : Expr) : Option String :=
+  match e with
+  | .app (.fvar x) [argA, argB] =>
+      if x = "concat" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) argA, eval (ctxOf env) argB with
+        | some (.lit (.string sa)), some (.lit (.string sb)) => some (sa ++ sb)
+        | _, _ => none
+      else none
+  | _ => none
+
 mutual
 
 /-- Run statements to completion. `acc` carries the most recent expression
@@ -177,6 +190,10 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
           runStmts fuel ((x.name, .lit (.string line)) :: env') rest acc
       | none =>
           match strStep env init with
+          | some sv =>
+              runStmts fuel ((x.name, .lit (.string sv)) :: env) rest acc
+          | none =>
+          match concatStep env init with
           | some sv =>
               runStmts fuel ((x.name, .lit (.string sv)) :: env) rest acc
           | none =>

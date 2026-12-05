@@ -1,0 +1,8 @@
+let a = str(42);
+let b = str(9);
+let c = concat a b;
+print c;
+let d = read();
+let e = concat d b;
+print e;
+0

@@ -50,6 +50,31 @@ pub extern "C" fn morph_int_to_string(v: i64) -> i64 {
     Box::into_raw(buf.into_boxed_slice()) as *mut u8 as i64
 }
 
+/// Concatenates the NUL-terminated bytes at `a` and `b` into a fresh
+/// runtime-owned buffer and returns its address — the concat builtin's
+/// ABI. The inputs are unchanged; the result is intentionally leaked
+/// (the runtime owns every string it hands out).
+#[no_mangle]
+pub extern "C" fn morph_str_concat(a: i64, b: i64) -> i64 {
+    unsafe {
+        let read_cstr = |p: i64| -> Vec<u8> {
+            let mut ptr = p as *const u8;
+            let mut out = Vec::new();
+            loop {
+                let byte = *ptr;
+                if byte == 0 { break; }
+                out.push(byte);
+                ptr = ptr.add(1);
+            }
+            out
+        };
+        let mut buf = read_cstr(a);
+        buf.extend_from_slice(&read_cstr(b));
+        buf.push(0);
+        Box::into_raw(buf.into_boxed_slice()) as *mut u8 as i64
+    }
+}
+
 /// Prints the NUL-terminated bytes at `ptr` followed by a newline — the
 /// same rendering `morph run` uses for string values. The ABI for
 /// strings: the emitter materializes the bytes NUL-terminated on the
