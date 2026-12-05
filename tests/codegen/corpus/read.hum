@@ -1,0 +1,3 @@
+let line = read();
+print line;
+42

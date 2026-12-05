@@ -143,14 +143,12 @@ def CallProgOk (p : CallProg) : Prop :=
 `varDecl name _ (.lam params body)` statements become the function table
 (in source order) and every other statement stays in `main`. Refuses: a
 duplicate function name, an assignment to a function name, and a program
-with no functions (that is the straight-line fragment's job). -/
+with no functions or with only builtin statements. -/
 def toCallProg (p : HIR.Program) : Option CallProg :=
   go [] [] p.stmts
 where
   go : List Func → List HIR.Stmt → List HIR.Stmt → Option CallProg
-    | funcs, main, [] =>
-        if funcs.isEmpty then none
-        else some ⟨funcs.reverse, main.reverse⟩
+    | funcs, main, [] => some ⟨funcs.reverse, main.reverse⟩
     | funcs, main, .varDecl name _ (.lam params body) :: rest =>
         if funcs.any (fun f => f.name.name == name.name) then none
         else go (⟨name, params, body⟩ :: funcs) main rest
@@ -192,6 +190,10 @@ def printBuiltinArg : String → Option Typ
 materialized address and the byte count. -/
 def printBuiltinStr : String := "morph_print_str"
 
+/-- The HIR head name an unbound zero-actual `read` carries (the free-var
+prefixing, like `printHead`). -/
+def readHead : String := "free:read"
+
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
 string, length). -/
@@ -200,6 +202,13 @@ def printBuiltinArgTys : String → Option (List Typ)
   | "morph_print_bool" => some [Typ.boolType]
   | "morph_print_str" => some [Typ.stringType]
   | _ => none
+/-- The zero-actual builtins' result types: the read builtin's result is
+the address of the runtime-owned NUL-terminated line (a string-typed
+register at the MIR). -/
+def builtinResultTys : String → Option Typ
+  | "morph_read_line" => some Typ.stringType
+  | _ => none
+
 
 /-- The HIR head name an unbound `print` carries: HIRLower names free
 variables `free:`-prefixed, so a user-declared `print` (a bound
@@ -266,12 +275,18 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
                 inferBody rets ((d, Typ.unitType) :: env) is r
               else none
       | none =>
-          match calleeRet rets fn with
-          | some τ =>
-              match dst with
-              | some d => inferBody rets ((d, τ) :: env) is r
-              | none => inferBody rets env is r
-          | none => none
+          match builtinResultTys fn, dst, args with
+          | some τr, some d, [] =>
+              -- the zero-actual read builtin: the result register is
+              -- the string's address
+              inferBody rets ((d, τr) :: env) is r
+          | _, _, _ =>
+              match calleeRet rets fn with
+              | some τ =>
+                  match dst with
+                  | some d => inferBody rets ((d, τ) :: env) is r
+                  | none => inferBody rets env is r
+              | none => none
   | _ :: is, r => inferBody rets env is r
 
 /-- Rewrite each print sentinel — a call under the HIR head name, which
@@ -326,14 +341,21 @@ def substPrintCalls (rets : List (String × Typ)) :
             | _, _ => none
         | _, _ => none
       else
-        match calleeRet rets fn with
-        | none => none
-        | some τ =>
-            (substPrintCalls rets
-              (match dst with
-               | some d => (d, τ) :: τenv
-               | none => τenv) is).map
-              fun is' => .call dst fn args :: is'
+        match builtinResultTys fn, dst, args with
+        | some τr, some d, [] =>
+            -- the zero-actual read builtin passes through, its result
+            -- register typed by the marshal row
+            (substPrintCalls rets ((d, τr) :: τenv) is).map
+              fun is' => .call (some d) fn [] :: is'
+        | _, _, _ =>
+            match calleeRet rets fn with
+            | none => none
+            | some τ =>
+                (substPrintCalls rets
+                  (match dst with
+                   | some d => (d, τ) :: τenv
+                   | none => τenv) is).map
+                  fun is' => .call dst fn args :: is'
   | _, _ => none
 
 /-- Lower one function to a single-block MIR function. Parameters bind to
@@ -410,7 +432,17 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
       | none => none
   | .varDecl id _ (.app fid args) :: rest =>
       match findHIRFunc tab fid with
-      | none => none
+      | none =>
+          -- the read builtin: a zero-actual call to the unbound `read`
+          -- lowers to the runtime call; the result register is the
+          -- address of the runtime-owned NUL-terminated line.
+          if fid.name = readHead then
+            match lowerCallStmts tab ((id, supply) :: ρ) (supply + 1) lastVal rest with
+            | some (ρ', v', ia', s2) =>
+                some (ρ', v',
+                  [.call (some supply) "morph_read_line" []] ++ ia', s2)
+            | none => none
+          else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

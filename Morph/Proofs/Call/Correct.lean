@@ -1660,6 +1660,9 @@ claim formally scopes to print-free statements, and the differential
 corpus covers print end to end instead. -/
 def stmtNoPrint : HIR.Stmt → Prop
   | .exprStmt (.app fid args) => fid.name ≠ printHead ∨ args.length ≠ 1
+  -- The read builtin's varDecl joins the exclusion: its lowered call
+  -- targets the runtime builtin, outside the executor-agreement scope.
+  | .varDecl _ _ (.app fid _) => fid.name ≠ readHead
   | _ => True
 
 /-! ## Statement induction: the call prefix composes -/
@@ -1812,7 +1815,13 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
       · obtain ⟨fid, args, rfl⟩ := happ
         rw [lowerCallStmts.eq_4] at h
         cases hf0 : findHIRFunc tab fid with
-        | none => rw [hf0] at h; simp at h
+        | none =>
+            -- the read builtin's varDecl: excluded by `hnp` (the
+            -- extended stmtNoPrint), so the lowered if refuses.
+            have hnr : ¬(fid.name = readHead) := fun hcon =>
+              hnp (.varDecl id τ (.app fid args))
+                (List.mem_cons.mpr (Or.inl rfl)) hcon
+            rw [hf0, if_neg hnr] at h; simp at h
         | some f =>
           rw [hf0] at h
           simp only [] at h
