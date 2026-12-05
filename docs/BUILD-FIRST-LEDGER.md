@@ -3,7 +3,42 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
-## Landed: the str builtin — int→string conversion (e7082b3, 2026-12-05)
+## Landed: the concat builtin — string concatenation (334fe38, 2026-12-05)
+
+The stdlib core's second slice: an unbound two-actual `concat a b`
+lowers to `morph_str_concat` (two NUL-terminated inputs, fresh
+runtime-owned result). The builtin-row checklist applied verbatim —
+the sixth disjunct in `builtinCall_some` raised its arity bound to
+`args.length ≤ 2` (the one-actual arms reprove `1 ≤ 2` via
+`Nat.le_succ_of_le`; `callResolved`'s bound followed), `allI64`'s
+chain grew a sixth conjunct (the consumers' accessor paths shift one
+`.left` per row). `stmtNoPrint`'s varDecl arm is now a three-way
+conjunction; `hnp_vd.2.2` is the concat exclusion (the And is
+left-associative).
+
+**Discoveries:**
+- The call syntax is SPACE-SEPARATED for multi-actuals (`concat a b`,
+  like `add 2 3`); the paren-comma form `concat(a, b)` parses as ONE
+  actual (parseAppArgs stops at the comma) — a parser gap, recorded
+  in `docs/FREEZE-1.0.md` and out of 1.0. Zero/one-actual paren forms
+  (`read()`, `str(42)`) are legal.
+- The harness pins deterministic EOF, so concat.hum's read-row want
+  is the EOF shape (`concat "" b`); the stdin-fed behavior was
+  verified manually (both paths print `42 99` on `42 9\n` input).
+- morph-clif compiles+links; the PROGRAM output comes from the
+  linked `-native` binary — an empty-stdout compile-only run is not a
+  failure.
+
+## Landed: the 1.0 freeze list (2811713, 2026-12-05)
+
+`docs/FREEZE-1.0.md`: the verified core, the differential
+discipline, the accepted surface (both fragments, six frozen runtime
+symbols, the space-separated call grammar), and the explicit outs
+(actors → 1.x pending ADR-033's decision; match, nested calls,
+unary minus, the paren-comma gap).
+
+## Landed
+: the str builtin — int→string conversion (e7082b3, 2026-12-05)
 
 The stdlib core's first slice: an unbound one-actual `str(x)` lowers to
 the `morph_int_to_string` runtime call (decimal render, NUL-terminated,
