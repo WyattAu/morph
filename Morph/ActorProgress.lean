@@ -139,6 +139,64 @@ theorem stepActor_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)
       exact h
     · exact h
 
+/-! ## Mailbox preservation (the D4-adjacent foundation) -/
+
+/-- Membership in a `set`-updated list: the element is the new occupant
+or a survivor of the original list. -/
+theorem mem_set_eq_or_mem {a b : Actor} {l : List Actor} {i : Nat}
+    (h : a ∈ l.set i b) :
+    a = b ∨ a ∈ l := by
+  induction l generalizing i with
+  | nil => exact absurd h (by simp)
+  | cons x xs ih =>
+      cases i with
+      | zero =>
+          simp only [List.set_cons_zero, List.mem_cons] at h
+          rcases h with hEq | h'
+          · subst hEq
+            exact Or.inl rfl
+          · exact Or.inr (List.mem_cons_of_mem _ h')
+      | succ n =>
+          simp only [List.set_cons_succ, List.mem_cons] at h
+          rcases h with hEq | h'
+          · subst hEq
+            exact Or.inr (List.mem_cons.mpr (Or.inl rfl))
+          · rcases ih h' with hEq' | hmem'
+            · exact Or.inl hEq'
+            · exact Or.inr (List.mem_cons.mpr (Or.inr hmem'))
+
+/-- **Mailbox preservation** (the D4-adjacent foundation, ADR-035's
+layer 0): every actor in a stepped system carries the id and the
+mailbox of some actor in the input system — a step evaluates state
+expressions and nothing else; mailboxes move verbatim. Over the
+current model this IS mailbox boundedness: steps never grow, shrink,
+or reorder any mailbox. The send/recv discipline (ADR-035) extends
+this slice, it does not replace it. -/
+theorem stepActor_preserves_mailboxes (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack) :
+    ∀ a ∈ (stepActor fuel system turn heap stack).2.1.actors,
+      ∃ a₀ ∈ system.actors, a.id = a₀.id ∧ a.mailbox = a₀.mailbox := by
+  unfold stepActor
+  split
+  · intro a ha
+    exact ⟨a, ha, rfl, rfl⟩
+  · rename_i actor heq
+    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
+    have hmem : actor ∈ system.actors := by
+      obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp heq
+      exact hget ▸ List.getElem_mem hi
+    split
+    · rename_i v heq
+      have hid : ({ actor with state := v } : Actor).id =
+          (system.actors[turn % system.actors.length]'hi).id := by
+        rw [hget]
+      intro a ha
+      rcases mem_set_eq_or_mem ha with rfl | ha'
+      · exact ⟨actor, hmem, rfl, rfl⟩
+      · exact ⟨a, ha', rfl, rfl⟩
+    · intro a ha
+      exact ⟨a, ha, rfl, rfl⟩
+
 /-! ## The actor-statement fragment (S16 remainder) -/
 
 /-- **`ActorStmts`** — the actor-state fragment: expressions whose
