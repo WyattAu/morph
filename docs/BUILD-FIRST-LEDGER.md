@@ -3,6 +3,32 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Landed: mailbox-lookup preservation, the strong form (5e36e92, 2026-12-06)
+
+- **`find?_set_mailbox`**: replacing the occupant at position i with
+  an actor carrying the same id and the same mailbox leaves every
+  per-id mailbox lookup unchanged — the find-scan's decisions are
+  driven by the ids, and the id at position i is unchanged, so the
+  found position is unchanged and its mailbox is the replacement's,
+  which equals the original occupant's. Proof: list induction; the
+  succ-head case closes via the cons-head's membership (the element
+  equals the cons head, trivially in the list); the succ-tail case
+  re-derives the tail's length via `List.length_set`.
+- **`stepActor_preserves_mailbox_lookup`**: stepping the system leaves
+  every per-id mailbox lookup identical — the strong form of
+  `stepActor_preserves_mailboxes`: D4's arguments can look mailboxes
+  up by id directly.
+
+**Flap incident**: the dev-tree's ActorProgress.lean was
+btrfs-flap-reverted to the a87fa5b state mid-session (the
+lookup-preservation's-theorems vanished from the working tree); the
+tmpfs copy survived and was re-synced. Rule reaffirmed: the dev-tree's
+files flapped-REVERT — re-verify the content after every sync, not
+just the checksum at sync time.
+
+**Gates**: full Lean suite exit 0 (560 jobs), 0 sorries, 22/22
+native, 30/30 corpus.
+
 ## Landed: ADR-035 + the capacity model + slice 1's mailbox preservation (e6b156a/7ba2fb8/6aa6b31, 2026-12-06)
 
 The D4-adjacent boundedness: **ADR-035 accepted** — the capacity gate
