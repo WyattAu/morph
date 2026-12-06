@@ -97,6 +97,48 @@ theorem stepActor_stuck_system_unchanged (system : ActorSystem) (fuel turn : Nat
       | none => simp [stepActor, hval] at h ⊢
       | some v => simp [stepActor, hidx, hval] at h
 
+/-! ## Preservation -/
+
+/-- The actor-id map is invariant under `List.set` at a position whose
+old occupant carries the same id (the step replaces one actor's state
+expression; ids never change). -/
+theorem ids_map_set_eq (l : List Actor) (a : Actor) (i : Nat)
+    (hi : i < l.length) (hid : a.id = (l[i]'hi).id) :
+    (l.set i a).map Actor.id = l.map Actor.id := by
+  induction l generalizing i a with
+  | nil => cases hi
+  | cons x xs ih =>
+      cases i with
+      | zero =>
+          rw [List.set_cons_zero, List.map_cons, List.map_cons, hid]
+          simp
+      | succ n =>
+          rw [List.set_cons_succ, List.map_cons, List.map_cons,
+            ih a n (Nat.lt_of_succ_lt_succ hi) hid]
+
+/-- **WFActors preservation** — the ADR-034 candidate pin, now landed:
+a step (stuck or stepped) leaves the id map unduplicated. The step
+replaces one actor's state expression; ids never change, so
+`WFActors` carries over the scheduler's round-robin unchanged — the
+hypothesis D4's round-robin argument chains on. -/
+theorem stepActor_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack) (h : WFActors system) :
+    WFActors (stepActor fuel system turn heap stack).2.1 := by
+  unfold stepActor WFActors
+  split
+  · exact h
+  · rename_i actor heq
+    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
+    split
+    · rename_i v heq
+      have hid : ({ actor with state := v } : Actor).id =
+          (system.actors[turn % system.actors.length]'hi).id := by
+        rw [hget]
+      rw [ids_map_set_eq system.actors { actor with state := v }
+        (turn % system.actors.length) hi hid]
+      exact h
+    · exact h
+
 /-! ## The actor-statement fragment (S16 remainder) -/
 
 /-- **`ActorStmts`** — the actor-state fragment: expressions whose
