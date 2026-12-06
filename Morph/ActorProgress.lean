@@ -24,10 +24,16 @@ What is here:
   hypothesis is needed — a stuck step is witnessed whether or not the
   system is well-formed.
 
-What is deliberately not here (the §7 maintainer calls): the global
-invariant D3 preserves (mailbox boundedness vs crash containment), and the
-`stepActor` preservation obligations that invariant will bring. `WFActors`
-preservation is the first candidate pin once that choice lands.
+The §7 call landed as **ADR-034** (2026-11-27): D3's invariant is crash
+containment + witnessed progress — both proved below, no further decision
+needed. What this module now adds is the **S16 remainder**: the
+`ActorStmts` fragment predicate naming exactly which actor states the
+never-stuck guarantee covers, its totality theorem, and the system-level
+corollary (fragment systems never step to `.stuck` — the strengthened
+restatement of `actors_progress` over the fragment). The predicate grows
+by new constructors beside the old ones (the D-4 contract,
+`BranchStmts` precedent); operator trees join when the fragment grows
+value-typed constructors.
 -/
 
 namespace Morph.ActorProgress
@@ -90,6 +96,168 @@ theorem stepActor_stuck_system_unchanged (system : ActorSystem) (fuel turn : Nat
       cases hval : evalWithFuel fuel Context.empty actor.state with
       | none => simp [stepActor, hval] at h ⊢
       | some v => simp [stepActor, hidx, hval] at h
+
+/-! ## The actor-statement fragment (S16 remainder) -/
+
+/-- **`ActorStmts`** — the actor-state fragment: expressions whose
+evaluation cannot fail. v1 admits exactly
+
+* literals (`.lit v` — values are total),
+* lambdas (`.lam n body` — closures are values),
+* the `none` value,
+* blocks of fragment members (sequencing totals),
+
+each a constructor whose `evalWithFuel` arm cannot refuse. The
+predicate grows by new constructors beside the old ones (the D-4
+contract); operator trees and the mailbox primitives (`send`/`recv`)
+join when the fragment grows value-typed constructors and the
+send/recv discipline is designed (the ADR-034 B-queue's design ask). -/
+inductive ActorStmts : Expr → Prop where
+  | litV (v : Morph.Core.Value) : ActorStmts (.lit v)
+  | lamV (n : Nat) (body : Expr) : ActorStmts (.lam n body)
+  | noneV : ActorStmts .none_
+  | blockV (es : List Expr) (hall : ∀ e ∈ es, ActorStmts e) :
+      ActorStmts (.block es)
+
+/-- The fuel a fragment member needs: literals, closures, and `none`
+evaluate in one step; a block costs one step past its members' costs
+(the runner computes the bound directly). -/
+def ActorStmtsFuel : Expr → Nat
+  | .lit _ => 1
+  | .lam _ _ => 1
+  | .none_ => 1
+  | .block es => es.foldr (fun e acc => max (ActorStmtsFuel e + 1) acc) 1
+  | _ => 1
+
+/-- A member's cost is bounded by its block's cost. -/
+theorem ActorStmtsFuel_le_block {e : Expr} {es : List Expr} (he : e ∈ es) :
+    ActorStmtsFuel e + 1 ≤ es.foldr (fun a acc => max (ActorStmtsFuel a + 1) acc) 1 := by
+  induction es with
+  | nil => exact absurd he (by simp)
+  | cons a as ih =>
+      simp only [List.mem_cons] at he
+      rcases he with rfl | he'
+      · exact Nat.le_max_left _ _
+      · have := ih he'
+        exact Nat.le_trans this (Nat.le_max_right _ _)
+
+/-- The foldr bound is positive (any block costs at least one step). -/
+theorem ActorStmtsFuel_block_pos (es : List Expr) :
+    1 ≤ es.foldr (fun a acc => max (ActorStmtsFuel a + 1) acc) 1 := by
+  induction es with
+  | nil => exact Nat.le_refl _
+  | cons a as ih => exact Nat.le_trans ih (Nat.le_max_right _ _)
+
+/-- `mapM` over all-some evaluations cannot fail. -/
+theorem evalWithFuel_mapM_some {fuel : Nat} {ctx : Context} {es : List Expr}
+    (hall : ∀ e ∈ es, ∃ v, evalWithFuel fuel ctx e = some v) :
+    ∃ vs : List Expr, es.mapM (evalWithFuel fuel ctx) = some vs := by
+  induction es with
+  | nil => exact ⟨[], rfl⟩
+  | cons e es ih =>
+      obtain ⟨v, hv⟩ := hall e (List.mem_cons.mpr (Or.inl rfl))
+      obtain ⟨vs, hvs⟩ := ih (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      exact ⟨v :: vs, by simp [hv, hvs]⟩
+
+/-- **Fragment totality** (the S16 exit shape): a member evaluates to
+some value under any fuel at least its computed cost, in any context.
+This is the property the D4-adjacent mailbox-boundedness argument
+consumes — a fragment actor's scheduled step always makes progress. -/
+theorem actorStmts_eval_some (e : Expr) (h : ActorStmts e) (ctx : Context) :
+    ∀ fuel, ActorStmtsFuel e ≤ fuel → ∃ v, evalWithFuel fuel ctx e = some v := by
+  induction h with
+  | litV v =>
+      intro fuel hf
+      cases fuel with
+      | zero => simp [ActorStmtsFuel] at hf
+      | succ fuel' => exact ⟨.lit v, by simp [evalWithFuel]⟩
+  | lamV n body =>
+      intro fuel hf
+      cases fuel with
+      | zero => simp [ActorStmtsFuel] at hf
+      | succ fuel' => exact ⟨.lam n body, by simp [evalWithFuel]⟩
+  | noneV =>
+      intro fuel hf
+      cases fuel with
+      | zero => simp [ActorStmtsFuel] at hf
+      | succ fuel' => exact ⟨.lit .none, by simp [evalWithFuel]⟩
+  | blockV es hall ih =>
+      intro fuel hf
+      simp only [ActorStmtsFuel] at hf
+      have hpos := ActorStmtsFuel_block_pos es
+      cases fuel with
+      | zero => omega
+      | succ fuel' =>
+          obtain ⟨vs, hmap⟩ := evalWithFuel_mapM_some (fun e he =>
+            ih e he fuel' (by
+              have h1 : ActorStmtsFuel e + 1 ≤
+                es.foldr (fun a acc => max (ActorStmtsFuel a + 1) acc) 1 :=
+                ActorStmtsFuel_le_block he
+              have := hf
+              omega))
+          cases hvs' : vs with
+          | nil => exact ⟨.lit .unit, by simp [evalWithFuel, hmap, hvs']⟩
+          | cons v0 rest =>
+              exact ⟨vs.getLast!, by simp [evalWithFuel, hmap, hvs']⟩
+
+/-- **The strengthened `actors_progress`** (ADR-034's restatement over
+the fragment): a system whose every actor's state is in the fragment —
+with the scheduler's fuel at least each scheduled state's cost — never
+steps to `.stuck`; the progress witness is never needed. -/
+theorem stepActor_stepped_of_fragment (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack)
+    (hall : ∀ a ∈ system.actors, ActorStmts a.state)
+    (hcost : ∀ a ∈ system.actors, ActorStmtsFuel a.state ≤ fuel) :
+    (stepActor fuel system turn heap stack).1 = .stepped := by
+  unfold stepActor
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => rfl
+  | some actor =>
+      have hmem : actor ∈ system.actors := by
+        obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+        exact hget ▸ List.getElem_mem hi
+      obtain ⟨v, hv⟩ := actorStmts_eval_some actor.state (hall actor hmem)
+        Context.empty fuel (hcost actor hmem)
+      simp [hv]
+
+/-! ## Fragment pins -/
+
+/-- A literal is in the fragment and evaluates at its cost. -/
+example : ActorStmts (.lit (.int 3)) := .litV _
+
+example : ∃ v, Morph.Executable.evalWithFuel 256 Morph.Executable.Context.empty
+    (.lit (.int 3)) = some v :=
+  actorStmts_eval_some _ (.litV _) _ 256 (by simp [ActorStmtsFuel])
+
+/-- A lambda is in the fragment and evaluates (closures are values). -/
+example : ActorStmts (.lam 0 (.bvar 0)) := .lamV _ _
+
+/-- The two-literal block's membership discharge (the concrete-list
+special case; general fragment lists grow with the constructors). -/
+theorem twoLitBlock : ∀ e ∈ ([.lit (.int 1), .lit (.int 2)] : List Expr),
+    ActorStmts e := by
+  intro e he
+  simp only [List.mem_cons] at he
+  rcases he with rfl | rfl | h
+  · exact .litV _
+  · exact .litV _
+  · exact absurd h List.not_mem_nil
+
+/-- A block of literals is in the fragment; its cost covers both
+members plus the block step. -/
+example : ActorStmts (.block [.lit (.int 1), .lit (.int 2)]) :=
+  .blockV _ twoLitBlock
+
+example : ActorStmtsFuel (.block [.lit (.int 1), .lit (.int 2)]) = 2 := by
+  simp [ActorStmtsFuel]
+
+example : ∃ v, Morph.Executable.evalWithFuel 2 Morph.Executable.Context.empty
+    (.block [.lit (.int 1), .lit (.int 2)]) = some v :=
+  actorStmts_eval_some _ (.blockV _ twoLitBlock) _ 2 (by simp [ActorStmtsFuel])
+
+/-- A free variable is NOT in the fragment — the executable
+counterexample: it sticks, with the witness `actors_progress` names. -/
+example (x : String) : ¬ ActorStmts (.fvar x) := by intro h; cases h
 
 /-! ## Pins -/
 
