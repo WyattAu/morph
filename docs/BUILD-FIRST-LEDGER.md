@@ -3,6 +3,41 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Landed: WFActors preservation — the ADR-034 candidate pin (7b6a03f, 2026-12-06)
+
+Stage D's D3 is now COMPLETE: the invariant decided (ADR-034),
+containment + witnessed progress proved (S16 pulled forward), the
+`ActorStmts` fragment landed (55e7d63), and **`WFActors` preservation
+proved** — `stepActor_preserves_WFActors`: a step (stuck or stepped)
+leaves the id map unduplicated; `WFActors` carries over the
+scheduler's round-robin unchanged — the hypothesis D4's round-robin
+argument chains on.
+
+Supporting lemma: `ids_map_set_eq` — the actor-id map is invariant
+under `List.set` at a position whose old occupant carries the same id
+(list induction; the cons-cases fire `set_cons_zero`/`set_cons_succ`
++ `map_cons` directly — NO getElem-notation rewrites, which break on
+the dependent proof-terms inside `[i]'h`-notation).
+
+**Tactic lessons (this slice):** the `cases h : e with` equation-
+generalization proved UNRELIABLE on unfold-shaped goals (the goal's
+match-scrutinee stayed unsubstituted — silently); the deterministic
+replacement is the `split` tactic (in-place match destruction) with
+`rename_i` for the pattern vars and the scrutinee equations. Also:
+`rcases Nat.decEq i j`-style Decidable-destructuring fights the ite's
+instance — `by_cases` + `subst` + `simp [hne]` is the clean path.
+Also: `reduceCtorEq` is no longer in the default simp set — concrete-
+ctor equalities need injection+decide or the ctor-inj lemmas.
+
+**The Stage D remainder:**
+- D4: mailbox boundedness is STATEABLE over `ActorStmts` — its
+  rigorous form needs the **send/recv discipline design** (the next
+  decision ask, not yet drafted — what the actor fragment's
+  send/recv constructors look like and their per-step budget).
+- D5: taint noninterference + OCap (hardest, explicitly last).
+- D6: the 1.0 freeze process (docs/FREEZE-1.0.md drafted; D-5 list
+  + pilot criteria + conformance-harness growth remain).
+
 ## Landed: the ActorStmts fragment — the S16 remainder (55e7d63, 2026-12-06)
 
 Stage D's S16 slot is closed: `Morph/ActorProgress.lean` now carries
