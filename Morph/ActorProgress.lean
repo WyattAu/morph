@@ -232,6 +232,72 @@ theorem stepActor_preserves_bounded (system : ActorSystem) (fuel turn : Nat)
       · exact h a ha'
     · exact h
 
+/-- **Mailbox-lookup preservation, the strong form**: replacing the
+occupant at position `i` with an actor carrying the same id and the
+same mailbox leaves every per-id mailbox lookup unchanged. The
+find-scan's decisions are driven by the ids, and the id at position
+`i` is unchanged — so the found position is unchanged, and its
+mailbox is the replacement's, which equals the original occupant's
+(`hmb`). -/
+theorem find?_set_mailbox {l : List Actor} {i : Nat} {a : Actor}
+    (hi : i < l.length) (hid : a.id = (l[i]'hi).id)
+    (hmb : a.mailbox = (l[i]'hi).mailbox) (aid : Nat) :
+    Option.map Actor.mailbox ((l.set i a).find? (fun x => x.id == aid)) =
+    Option.map Actor.mailbox (l.find? (fun x => x.id == aid)) := by
+  induction l generalizing i with
+  | nil => exact absurd hi (by simp)
+  | cons x xs ih =>
+      cases i with
+      | zero =>
+          have hid0 : a.id = x.id := hid
+          have hmb0 : a.mailbox = x.mailbox := hmb
+          simp only [List.set_cons_zero, List.find?_cons]
+          rw [congrArg (fun id => id == aid) hid0]
+          cases hp : (x.id == aid) with
+          | true => simp [hmb0]
+          | false => rfl
+      | succ n =>
+          have hi' : n < (xs.set n a).length := by
+            rw [List.length_set]
+            exact Nat.lt_of_succ_lt_succ hi
+          simp only [List.set_cons_succ, List.find?_cons]
+          cases hp : (x.id == aid) with
+          | true => simp only [hp, decide_eq_true_eq, Option.map_some]
+          | false =>
+              simp only [hp, decide_eq_false_iff_not, Option.map_none]
+              have hi'' : n < xs.length := by
+                rw [← List.length_set (as := xs) (i := n) (a := a)]
+                exact hi'
+              exact ih hi'' hid hmb
+
+/-- **Mailbox-lookup preservation** (the strong form of
+`stepActor_preserves_mailboxes`): stepping the system leaves every
+per-id mailbox lookup identical — a step evaluates state expressions
+and nothing else; the mailbox any id resolves to moves verbatim. -/
+theorem stepActor_preserves_mailbox_lookup (system : ActorSystem)
+    (fuel turn : Nat) (heap : Heap) (stack : Stack) (aid : Nat) :
+    Option.map Actor.mailbox
+      ((stepActor fuel system turn heap stack).2.1.actors.find?
+        (fun a => a.id == aid)) =
+    Option.map Actor.mailbox
+      (system.actors.find? (fun a => a.id == aid)) := by
+  unfold stepActor
+  split
+  · simp
+  · rename_i actor heq
+    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
+    split
+    · rename_i v heq2
+      exact find?_set_mailbox hi
+        (show ({ actor with state := v } : Actor).id =
+          (system.actors[turn % system.actors.length]'hi).id from
+          by rw [hget])
+        (show ({ actor with state := v } : Actor).mailbox =
+          (system.actors[turn % system.actors.length]'hi).mailbox from
+          by rw [hget])
+        aid
+    · simp
+
 /-! ## The actor-statement fragment (S16 remainder) -/
 
 /-- **`ActorStmts`** — the actor-state fragment: expressions whose
