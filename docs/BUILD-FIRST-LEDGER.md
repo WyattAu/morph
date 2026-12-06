@@ -3,6 +3,49 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Landed: the ActorStmts fragment — the S16 remainder (55e7d63, 2026-12-06)
+
+Stage D's S16 slot is closed: `Morph/ActorProgress.lean` now carries
+
+- **`ActorStmts`** — the actor-state fragment predicate (v1:
+  literals, lambdas — closures are values — the `none` value, and
+  blocks of fragment members; grows by new constructors beside the
+  old ones per the D-4 contract).
+- **`ActorStmtsFuel`** — the computable per-expression fuel bound
+  (literals/closures/none cost one step; a block costs one step past
+  its members' costs, the foldr bound). The runner reads it directly.
+- **`actorStmts_eval_some`** — fragment totality: a member evaluates
+  under any fuel at least its cost. The property D4-adjacent
+  mailbox-boundedness consumes.
+- **`stepActor_stepped_of_fragment`** — the strengthened
+  `actors_progress`: a fragment system never steps to `.stuck`
+  (ADR-034's restatement over the fragment).
+- Pins: literal/lambda/block membership and evaluation at the
+  computed bound; the free-variable counterexample (not in the
+  fragment — sticks, witnessed).
+
+**Session lessons (Lean):**
+- `rcases` on `List.Mem` with an `rfl` alternative substitutes the
+  parameter when free; `simp only [List.mem_cons]` flattens a
+  two-cons membership into a THREE-leaf Or — the rcases pattern
+  needs three leaves (`rfl | rfl | h`).
+- `cases` on `List.Mem` does NOT substitute a free parameter in the
+  head case (the parameter is fixed, the index unifies) — convert
+  membership to equality first (`simp only [List.mem_cons] at he`).
+- An `induction` on a predicate whose motive quantifies fuel needs
+  the fuel ∃/∀ INSIDE the motive — otherwise the IH's fuel is one
+  level off (the block arm consumes fuel at the elements' bound).
+- Duplicated anonymous `example`s are legal but a forward reference
+  to a later `private def` is not — pin order matters.
+- WFF-compiled defs (`ActorStmtsFuel`'s foldr recursion) do not
+  iota-reduce for `rfl` — use the equation lemmas via
+  `simp [ActorStmtsFuel]`.
+
+**The Stage D remainder:** D4's bridge (mailbox boundedness is now
+STATEABLE over `ActorStmts` — its send/recv discipline design is the
+next decision ask), D5 taint/OCap, D6 freeze process. The `WFActors`
+preservation pin remains a candidate once a state-changing step lands.
+
 ## Landed: the len builtin — string byte length (3cdc41d, 2026-12-05)
 
 The stdlib core's third slice: an unbound one-actual `len s` lowers to
