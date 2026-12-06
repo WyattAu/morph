@@ -3,6 +3,54 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Landed: ADR-035 + the capacity model + slice 1's mailbox preservation (e6b156a/7ba2fb8/6aa6b31, 2026-12-06)
+
+The D4-adjacent boundedness: **ADR-035 accepted** — the capacity gate
+with the refusal-as-stuck discipline. The decision, the options'
+dispositions (B pairing rejected as session-types-fragile; C growth-rate
+counting the fallback; linear usage types the 1.x+ frontier — static
+bounds without refusal), and the model contract (a refused send loses
+the message, documented) recorded in
+`.specs/02_adrs/ADR-035-mailbox-capacity-gate.md`.
+
+Landed slices:
+- **Layer 0** (6aa6b31): `stepActor_preserves_mailboxes` — over the
+  current model, steps never grow/shrink/reorder any mailbox; every
+  actor in a stepped system carries the id and the mailbox of some
+  input actor. Plus `mem_set_eq_or_mem` (the set-membership
+  decomposition).
+- **Slice 2** (7ba2fb8): the capacity model — `Actor.cap` (the
+  per-actor declared capacity), `spawn`'s capacity parameter,
+  `trySend` (the ONLY mailbox growth-point: the target missing or at
+  capacity → none, the system unchanged; a refused send loses the
+  message — documented), `MailboxBounded` (the invariant),
+  `stepActor_preserves_bounded` (the step preserves the invariant —
+  the twin of `WFActors` preservation).
+
+**Slice 3 (the next session's focused work):** the
+`ActorStmts.send`/`ActorStmts.recv` constructors + the step-level
+integration (the state expression's send-form performs `trySend`; a
+refused send = the stuck outcome — D3 covers it verbatim). **The
+design point to resolve first:** the recv's totality — a recv on an
+empty mailbox fails, so the fragment-t totality claim
+(`actorStmts_eval_some`) must weaken for the recv constructor (either
+a mailbox-availability side-condition on the fragment, or the
+totality claim scoped to non-recv members with recv handled at the
+step level). The `MailboxBounded`-preservation restatement over the
+extended fragment follows.
+
+**Tactic lessons (the mailbox-preservation slice):** `rcases`' `rfl`
+pattern on `List.Mem` fails when both the parameter and the head are
+non-vars — convert membership to equality first
+(`simp only [List.mem_cons] at h` then `rcases h with hEq | h'; subst
+hEq`). The `by`-block's tactics must share ONE column (the first
+tactic's column sets the block; a mismatched column = "expected '{' or
+indented tactic sequence"). `rw [hget]` on a getElem-term with a
+DIFFERENT proof-arg unifies fine (proof-irrelevance applies at
+isDefEq). And the mem_set_eq_or_mem's succ-head case: `a = x` (the
+cons head) closes via the SECOND disjunct — the element is trivially
+in the list — not the first (which needs a = b, the new occupant).
+
 ## Landed: WFActors preservation — the ADR-034 candidate pin (7b6a03f, 2026-12-06)
 
 Stage D's D3 is now COMPLETE: the invariant decided (ADR-034),
