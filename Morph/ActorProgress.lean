@@ -197,6 +197,41 @@ theorem stepActor_preserves_mailboxes (system : ActorSystem) (fuel turn : Nat)
     · intro a ha
       exact ⟨a, ha, rfl, rfl⟩
 
+/-- **`MailboxBounded` preservation** (ADR-035): a step preserves the
+mailbox-boundedness invariant. The step replaces one actor's state
+expression; that actor's mailbox and capacity move verbatim, and so
+does every other actor's — the invariant carries over the round-robin
+unchanged, the twin of `WFActors` preservation. -/
+theorem stepActor_preserves_bounded (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack) (h : MailboxBounded system) :
+    MailboxBounded (stepActor fuel system turn heap stack).2.1 := by
+  unfold stepActor
+  split
+  · intro a ha
+    exact h a ha
+  · rename_i actor heq
+    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
+    have hmem : actor ∈ system.actors := by
+      obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp heq
+      exact hget ▸ List.getElem_mem hi
+    split
+    · rename_i v heq2
+      have hmem : actor ∈ system.actors := by
+        obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp heq
+        exact hget ▸ List.getElem_mem hi
+      intro a ha
+      rcases mem_set_eq_or_mem ha with rfl | ha'
+      · -- the replaced actor: mailbox and cap verbatim from the old
+        -- occupant, whose mailbox respected its own capacity
+        have hold : (system.actors[turn % system.actors.length]'hi).mailbox.length ≤
+            (system.actors[turn % system.actors.length]'hi).cap := by
+          rw [hget]
+          exact h actor (hget ▸ List.getElem_mem hi)
+        rw [hget] at hold
+        exact hold
+      · exact h a ha'
+    · exact h
+
 /-! ## The actor-statement fragment (S16 remainder) -/
 
 /-- **`ActorStmts`** — the actor-state fragment: expressions whose
@@ -367,17 +402,17 @@ example : stepActor 256 emptyActorSystem 0 [] [] =
 
 /-- A literal-state actor steps and keeps its value: completion is
 idempotent. -/
-private def aLit : Actor := { id := 0, state := .lit (.int 3), mailbox := [] }
+private def aLit : Actor := { id := 0, state := .lit (.int 3), mailbox := [], cap := 4 }
 
 private def sysLit : ActorSystem := { actors := [aLit], nextId := 1 }
 
 example : (stepActor 256 sysLit 0 [] []).1 = .stepped := rfl
 
 example : (stepActor 256 sysLit 0 [] []).2.1.actors[0]? =
-    some { id := 0, state := .lit (.int 3), mailbox := [] } := rfl
+    some { id := 0, state := .lit (.int 3), mailbox := [], cap := 4 } := rfl
 
 /-- An unbound variable sticks — with a witness naming the actor. -/
-private def aFvar : Actor := { id := 0, state := .fvar "x", mailbox := [] }
+private def aFvar : Actor := { id := 0, state := .fvar "x", mailbox := [], cap := 4 }
 
 private def sysFvar : ActorSystem := { actors := [aFvar], nextId := 1 }
 

@@ -88,6 +88,7 @@ structure Actor where
   id : Nat
   state : Expr
   mailbox : List Expr
+  cap : Nat
 deriving Repr
 
 /-- An `ActorSystem` manages a pool of actors and handles message routing. -/
@@ -100,14 +101,25 @@ deriving Repr
 def emptyActorSystem : ActorSystem :=
   { actors := [], nextId := 0 }
 
-/-- Spawn a new actor with an initial expression. Returns the new system
-    and the actor ID. -/
-def spawn (system : ActorSystem) (initial : Expr) : ActorSystem × Nat :=
+/-- Spawn a new actor with an initial expression and a declared mailbox
+capacity (ADR-035: the capacity the actor's mailbox may grow to; the
+runtime refuses sends past it). Returns the new system and the actor
+ID. -/
+def spawn (system : ActorSystem) (initial : Expr) (cap : Nat) :
+    ActorSystem × Nat :=
   let newActor : Actor :=
-    { id := system.nextId, state := initial, mailbox := [] }
+    { id := system.nextId, state := initial, mailbox := [], cap := cap }
   let newSystem : ActorSystem :=
     { actors := system.actors ++ [newActor], nextId := system.nextId + 1 }
   (newSystem, system.nextId)
+
+/-- The mailbox-boundedness invariant (ADR-035): every actor's mailbox
+is at most its declared capacity. Enforced at the single mailbox
+growth-point (`trySend` refuses past the capacity) and preserved by
+every other operation (`recv` shrinks, `spawn` starts empty, `stepActor`
+keeps mailboxes verbatim). -/
+def MailboxBounded (system : ActorSystem) : Prop :=
+  ∀ a ∈ system.actors, a.mailbox.length ≤ a.cap
 
 /-- Send a message to an actor. The message is appended to the actor's mailbox. -/
 def send (system : ActorSystem) (targetId : Nat) (msg : Expr) : ActorSystem :=
@@ -116,6 +128,21 @@ def send (system : ActorSystem) (targetId : Nat) (msg : Expr) : ActorSystem :=
       { actor with mailbox := actor.mailbox ++ [msg] }
     else actor)
   { system with actors := actors' }
+
+/-- The capacity-gated send (ADR-035): the ONLY mailbox growth-point.
+Appends `msg` to the target's mailbox unless the target is missing or
+its mailbox is at capacity — either way the result is `none` and the
+system is unchanged. A refused send loses the message: the model's
+contract, documented (the alternative — unbounded mailboxes — is what
+the capacity gate exists to prevent). -/
+def trySend (system : ActorSystem) (targetId : Nat) (msg : Expr) :
+    Option ActorSystem :=
+  match system.actors.find? (fun a => a.id == targetId) with
+  | none => none
+  | some target =>
+      if target.mailbox.length < target.cap then
+        some (send system targetId msg)
+      else none
 
 /-- Receive a message from an actor's mailbox. Returns the message and the
     updated system, or `none` if the mailbox is empty. -/
