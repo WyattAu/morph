@@ -124,3 +124,33 @@ pins (delivered-and-consumed, delivered-binding visible, re-pend
 verbatim, witnessed re-pend) join the suite. All gates green at
 `cc76c5e` (full Lean suite exit 0, 0 sorries, 22/22 native, 30/30
 corpus).
+
+## The send-form slice + the D4 bridge (2026-12-07, later commits)
+
+The send-form landed on top of the pump: `stepActor` dispatches
+`sendOperands?` (the `.app (.fvar "send") [targetE, msgE]`
+head-pattern) before plain evaluation; the dispatch consumes the
+delivery first (the re-pend discipline preserved wholesale; a
+self-send appends to the consumed mailbox), then `trySend` performs
+the gated append; a refusal — the operands failing to evaluate or
+type (a negative target refuses, matching no id), or the target
+missing or at capacity — is the stuck outcome, the system verbatim.
+`DeadlockWitness` grew the `refusedSend` constructor (carrying
+`SendRefusal`); every D3 theorem gained the send-case layer; mailbox
+preservation is the 4-way form (verbatim / tail / append /
+tail-append — the self-send corner); the boundedness gate's discharge
+rides on id-uniqueness (`eq_of_mem_of_id_eq` — the gate checks the
+FIRST id-match, so duplicate ids would break boundedness: `WFActors`
+is a load-bearing premise of `stepActor_preserves_bounded`). Fragment
+members never dispatch (`actorStmts_sendOperands?_none`), so the
+strengthened progress theorem is send-free-scoped.
+
+The D4 bridge landed beside it: `trySend_none_iff` (the gate as the
+runtime's channel-refusal characterization), `SystemDeadlocked` (every
+position's step is stuck), `systemDeadlocked_witnessed` (the D3/D4
+composition via the full-tuple stuck shape `stepActor_stuck_eq`: a
+deadlocked system is witnessed at every position — the runtime never
+gets stuck without a witness), and the mutual-capacity deadlock
+executable counterexample (two senders at each other's capacity:
+`SystemDeadlocked` holds, both refusals witnessed). All gates green
+(full Lean suite exit 0, 0 sorries, 22/22 native, 30/30 corpus).
