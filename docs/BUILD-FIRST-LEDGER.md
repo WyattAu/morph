@@ -3,6 +3,56 @@
 > State of the build-first program. Re-read first after restart/compaction.
 > Verify claims against the tree before acting — the dev tree flaps.
 
+## Slice 3 design (resolved, the next session's blueprint) — the delivery-semantics + the refusal-as-stuck integration
+
+The recv's totality design point (scoped in the slice-2 entry) is now
+RESOLVED. The design: **the delivery-context + the send-form at the
+step level**, both OUTSIDE `evalWithFuel` (the shared evaluator stays
+pure; the D-4 refusal style stays runtime-side).
+
+**The step's new shape** (Reading-A compatible):
+
+1. **The delivery phase (recv)**: if the scheduled actor's mailbox is
+   nonempty, the head is delivered into the evaluation context (the
+   free-var binding — the state expression references the message via
+   the delivered binding), and the mailbox becomes the tail.
+2. **The evaluation phase**: the state expression evaluates in the
+   (possibly delivered) context — the fragment members stay total
+   (`actorStmts_eval_some` holds verbatim for the v1 constructors; the
+   delivered-binding does not affect the totality).
+3. **The send-form (the next growth slice)**: the state expression's
+   send-form (`.app (.fvar "send") [targetE, msgE]`, the print/read
+   head-pattern) is handled at the step level BEFORE the plain
+   evaluation: `targetE`/`msgE` evaluate (fragment members), then
+   `trySend` performs the gated append. **A refused send (the target
+   at capacity) = the stuck outcome** — contained
+   (`stepActor_stuck_system_unchanged` restated: the stuck step's
+   system is the POST-delivery system — the scheduled actor's mailbox
+   is the delivery-consumed tail, every other actor's verbatim),
+   witnessed (`actors_progress` verbatim), and boundedness-preserving
+   (the refusal is the gate working).
+
+**The containment restatement plan** (the D3 theorems' only breakage):
+the delivery phase consumes the scheduled actor's mailbox head BEFORE
+the evaluation, so the stuck-step's system is no longer the input
+verbatim — the restated containment: the stuck step's system agrees
+with the input except the scheduled actor's mailbox, which is the
+delivery-consumed tail. `stepActor_stuck_system_unchanged` weakens to
+`stepActor_stuck_system_delivery_only`; the witnessed progress and
+the fragment totality restatements are mechanical.
+
+**The fragment growth**: `ActorStmts.recvF` (the delivered-binding
+reference — totality-preserving) and `ActorStmts.sendF target msg`
+(the send-form — the capacity-gated, the refusal-as-stuck) join the
+v1 constructors beside them; `MailboxBounded` preservation restates
+over the extended fragment (the delivery shrinks ✓, the gated send
+respects ✓).
+
+**Cost estimate**: 1–2 focused sessions (the step's structure change
+ripples through containment/witness/progress/preservations — all
+restatements mechanical, the delivery's mailbox-tail the only new
+substantive reasoning).
+
 ## Landed: mailbox-lookup preservation, the strong form (5e36e92, 2026-12-06)
 
 - **`find?_set_mailbox`**: replacing the occupant at position i with
