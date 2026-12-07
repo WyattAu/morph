@@ -2,12 +2,19 @@
 
 ## Status
 
-**Accepted provisionally** (2026-12-06, rule-2 dated call: the maintainer
-deadline 2026-12-20; on silence the recommended default proceeds as the
-working reading — the D-8/D-9 precedent). Revisable by a later
-maintainer call; a switch back to Reading A costs the delivery-phase
-slices, not the D3 invariant proofs (the containment and the boundedness
-preservations restated, not re-founded).
+**Accepted provisionally — LANDING DEFERRED** (2026-12-06, rule-2 dated
+call: the maintainer deadline 2026-12-20; on silence the recommended
+default proceeds as the working reading — the D-8/D-9 precedent).
+Revisable by a later maintainer call; a switch back to Reading A costs
+the delivery-phase slices, not the D3 invariant proofs (the containment
+and the boundedness preservations restated, not re-founded).
+
+**Landing deferred**: the delivery-pump's implementation restructures
+`DeadlockWitness` (the ctx field) and adds a mailbox-case layer to every
+D3 theorem — the restructure is the next focused session's slice; the
+tree remains on Reading A (green, 0 sorries) until then. The
+`stepActor_preserves_mailbox_lookup` theorem (5e36e92) is retired when
+this reading lands (see the Consequences).
 
 ## Context
 
