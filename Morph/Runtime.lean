@@ -168,25 +168,77 @@ inductive ActorStepOutcome where
   | stuck
 deriving Repr, BEq, DecidableEq
 
-/-- Step one actor's evaluation — the delivery pump (Reading B,
-ADR-036, amending ADR-033's Reading A). Actors take turns in a
-round-robin schedule; the scheduled actor's step has two phases:
+/-- The send-request's decoded operands (ADR-036's head-pattern):
+`some (targetE, msgE)` exactly when the expression is the send-request
+form `.app (.fvar "send") [targetE, msgE]`. -/
+def sendOperands? (e : Expr) : Option (Expr × Expr) :=
+  match e with
+  | .app (.fvar name) [te, me] => if name == "send" then some (te, me) else none
+  | _ => none
+
+/-- The send-dispatch (ADR-036's send-form design): the operands
+evaluate in `ctx` — the target as a natural integer literal (a
+negative "target" refuses, matching no id) — then `trySend` performs
+the gated append. Consumption happens first (the delivery is withdrawn
+wholesale on refusal — the re-pend discipline preserved), which also
+makes a self-send append to the consumed mailbox. `none` = refusal:
+the target or message failed to evaluate or type, or the gate refused
+(the target missing or at capacity). -/
+def sendDispatch (fuel : Nat) (ctx : Morph.Executable.Context)
+    (system : ActorSystem) (i : Nat) (actor : Actor) (mailbox : List Expr)
+    (te me : Expr) : Option ActorSystem :=
+  match Morph.Executable.evalWithFuel fuel ctx te with
+  | some (.lit (.int (.ofNat t))) =>
+      match Morph.Executable.evalWithFuel fuel ctx me with
+      | some m =>
+          trySend { system with
+              actors := system.actors.set i
+                { actor with mailbox := mailbox } } t m
+      | none => none
+  | _ => none
+
+/-- One scheduled actor's state step, in context `ctx`, keeping
+`mailbox` on success (the autonomy arm keeps the actor's mailbox; the
+delivery arm keeps the consumed tail — ADR-036's pump). The send-request
+form is dispatched first; a refusal is the stuck outcome, the system
+verbatim. Any other expression evaluates plainly, recording the value
+as the actor's new state. -/
+def stepState (fuel : Nat) (system : ActorSystem) (i : Nat) (actor : Actor)
+    (ctx : Morph.Executable.Context) (mailbox : List Expr) (heap : Heap)
+    (stack : Stack) : ActorStepOutcome × ActorSystem × Heap × Stack :=
+  match sendOperands? actor.state with
+  | none =>
+      match Morph.Executable.evalWithFuel fuel ctx actor.state with
+      | some v =>
+          (.stepped, { system with
+              actors := system.actors.set i
+                { actor with state := v, mailbox := mailbox } }, heap, stack)
+      | none => (.stuck, system, heap, stack)
+  | some (te, me) =>
+      match sendDispatch fuel ctx system i actor mailbox te me with
+      | some system' => (.stepped, system', heap, stack)
+      | none => (.stuck, system, heap, stack)
+
+/-- Step one actor's evaluation — the delivery pump with the send-form
+dispatch (Reading B + the send-request design, ADR-036). Actors take
+turns in a round-robin schedule; the scheduled actor's step has two
+phases:
 
 * **Delivery** (nonempty mailbox): the mailbox head is bound as the
-  `"msg"` free variable and the state expression evaluates in the
-  delivered context. Success consumes the head (the mailbox becomes the
-  tail — the message processed); failure withdraws the delivery (the
-  system returns verbatim — the message re-pends, the robust retry) and
-  the step is `stuck`.
-* **Autonomy** (empty mailbox): the state expression evaluates in the
-  empty context, exactly as Reading A. Success records the produced
-  expression as the actor's new state (a completed actor re-evaluates
-  to itself, so completion is idempotent); failure is `stuck`.
+  `"msg"` free variable and the state steps in the delivered context,
+  keeping the tail. Success consumes the head — the message processed;
+  failure withdraws the delivery wholesale (the system returns
+  verbatim — the message re-pends, the robust retry) and the step is
+  `stuck`.
+* **Autonomy** (empty mailbox): the state steps in the empty context,
+  keeping the mailbox — exactly as Reading A.
 
-An empty pool steps trivially. The heap and stack are threaded
-unchanged (actor steps do not touch them in this fragment; D-9
-supersedes the memory authority to `Memory.lean`, where the
-store-aware work lives). -/
+The state's step itself (`stepState`) dispatches the send-request form
+before plain evaluation; a refused send is the stuck outcome —
+contained, witnessed, and boundedness-preserving per ADR-035/D3. An
+empty pool steps trivially. The heap and stack are threaded unchanged
+(actor steps do not touch them in this fragment; D-9 supersedes the
+memory authority to `Memory.lean`, where the store-aware work lives). -/
 def stepActor (fuel : Nat) (system : ActorSystem) (turn : Nat) (heap : Heap)
     (stack : Stack) : ActorStepOutcome × ActorSystem × Heap × Stack :=
   match system.actors[turn % system.actors.length]? with
@@ -194,22 +246,12 @@ def stepActor (fuel : Nat) (system : ActorSystem) (turn : Nat) (heap : Heap)
   | some actor =>
       match actor.mailbox with
       | [] =>
-          match Morph.Executable.evalWithFuel fuel Morph.Executable.Context.empty
-              actor.state with
-          | some v =>
-              (.stepped, { system with
-                  actors := system.actors.set (turn % system.actors.length)
-                    { actor with state := v } }, heap, stack)
-          | none => (.stuck, system, heap, stack)
+          stepState fuel system (turn % system.actors.length) actor
+            Morph.Executable.Context.empty actor.mailbox heap stack
       | msg :: tail =>
-          match Morph.Executable.evalWithFuel fuel
-              { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
-              actor.state with
-          | some v =>
-              (.stepped, { system with
-                  actors := system.actors.set (turn % system.actors.length)
-                    { actor with state := v, mailbox := tail } }, heap, stack)
-          | none => (.stuck, system, heap, stack)
+          stepState fuel system (turn % system.actors.length) actor
+            { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+            tail heap stack
 
 /-! ## FFI Bridge -/
 

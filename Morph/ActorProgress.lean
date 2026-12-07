@@ -55,126 +55,36 @@ def WFActors (system : ActorSystem) : Prop :=
 
 /-! ## The witness -/
 
-/-- A stuck step is witnessed by the scheduled actor: it exists in the pool
-at the round-robin position, and its state expression failed to evaluate
-within the fuel budget in the step's evaluation context — the delivered
-message bound as `"msg"` when the mailbox is nonempty, the empty context
-otherwise (ADR-036's delivery pump). -/
-structure DeadlockWitness (system : ActorSystem) (fuel turn : Nat) where
-  actor : Actor
-  atIdx : Nat
-  scheduled : system.actors[atIdx]? = some actor
-  scheduledIdx : atIdx = turn % system.actors.length
-  ctx : Morph.Executable.Context
-  unevaluable : evalWithFuel fuel ctx actor.state = none
+/-- The send-dispatch refusal (ADR-036): the state is the send
+head-pattern and the dispatch refused — `sendDispatch` returned `none`
+(the operands failed to evaluate or type, or the capacity gate refused
+the append). The witness content for the send-dispatch's stuck leaf. -/
+def SendRefusal (fuel : Nat) (ctx : Morph.Executable.Context)
+    (system : ActorSystem) (i : Nat) (actor : Actor) (mailbox : List Expr) :
+    Prop :=
+  ∃ te me, actor.state = .app (.fvar "send") [te, me] ∧
+    sendDispatch fuel ctx system i actor mailbox te me = none
 
-/-! ## Progress -/
+/-- A stuck step is witnessed by the scheduled actor: it exists in the
+pool at the round-robin position, and its step refused — either the
+state expression failed to evaluate within the fuel budget in the
+step's evaluation context (the delivered message bound as `"msg"` when
+the mailbox is nonempty, the empty context otherwise — ADR-036's
+delivery pump), or the send-request's dispatch was refused (ADR-036's
+send-form; the capacity gate). -/
+inductive DeadlockWitness (system : ActorSystem) (fuel turn : Nat) where
+  | unevaluable (actor : Actor) (atIdx : Nat)
+      (scheduled : system.actors[atIdx]? = some actor)
+      (scheduledIdx : atIdx = turn % system.actors.length)
+      (ctx : Morph.Executable.Context)
+      (hfail : evalWithFuel fuel ctx actor.state = none)
+  | refusedSend (actor : Actor) (atIdx : Nat) (mailbox : List Expr)
+      (scheduled : system.actors[atIdx]? = some actor)
+      (scheduledIdx : atIdx = turn % system.actors.length)
+      (ctx : Morph.Executable.Context)
+      (hrefuse : SendRefusal fuel ctx system atIdx actor mailbox)
 
-/-- **A stuck step is witnessed** (D3 statement, S16 exit shape). Stronger
-than the §4 sketch: no `WFActors` hypothesis is needed — a stuck step names
-the scheduled actor, its evaluation context, and its failing evaluation,
-whether or not the system is well-formed. -/
-theorem actors_progress (system : ActorSystem) (fuel turn : Nat)
-    (heap : Heap) (stack : Stack) :
-    stepActor fuel system turn heap stack = (.stuck, system, heap, stack) →
-    Nonempty (DeadlockWitness system fuel turn) := by
-  unfold stepActor
-  cases hidx : system.actors[turn % system.actors.length]? with
-  | none => intro heq; simp at heq
-  | some actor =>
-      cases hmb : actor.mailbox with
-      | nil =>
-          -- autonomy: the empty context (Reading A's phase, unchanged)
-          cases hval : evalWithFuel fuel Context.empty actor.state with
-          | none =>
-              intro heq
-              exact ⟨⟨actor, turn % system.actors.length, hidx, rfl,
-                Context.empty, hval⟩⟩
-          | some v => intro heq; simp [stepActor, hmb, hval] at heq
-      | cons msg tail =>
-          -- delivery: the head bound as "msg" (ADR-036)
-          cases hval : evalWithFuel fuel
-              { Context.empty with fvs := [("msg", msg)] } actor.state with
-          | none =>
-              intro heq
-              exact ⟨⟨actor, turn % system.actors.length, hidx, rfl,
-                { Context.empty with fvs := [("msg", msg)] }, hval⟩⟩
-          | some v => intro heq; simp [stepActor, hmb, hval] at heq
-
-/-- **Stuck steps contain themselves**: when a step is stuck, the returned
-system is the input system — the failed evaluation left every other actor's
-state, every mailbox, and `nextId` untouched. This is the D3 containment
-fact under the delivery pump (ADR-036): the delivery is withdrawn on
-failure — the message re-pends (the robust retry), so the stuck branch
-returns the input system verbatim. -/
-theorem stepActor_stuck_system_unchanged (system : ActorSystem) (fuel turn : Nat)
-    (heap : Heap) (stack : Stack)
-    (h : (stepActor fuel system turn heap stack).1 = .stuck) :
-    (stepActor fuel system turn heap stack).2.1 = system := by
-  unfold stepActor
-  cases hidx : system.actors[turn % system.actors.length]? with
-  | none => rfl
-  | some actor =>
-      cases hmb : actor.mailbox with
-      | nil =>
-          cases hval : evalWithFuel fuel Context.empty actor.state with
-          | none => simp [stepActor, hmb, hval] at h ⊢
-          | some v => simp [stepActor, hidx, hmb, hval] at h
-      | cons msg tail =>
-          cases hval : evalWithFuel fuel
-              { Context.empty with fvs := [("msg", msg)] } actor.state with
-          | none => simp [stepActor, hmb, hval] at h ⊢
-          | some v => simp [stepActor, hidx, hmb, hval] at h
-
-/-! ## Preservation -/
-
-/-- The actor-id map is invariant under `List.set` at a position whose
-old occupant carries the same id (the step replaces one actor's state
-expression; ids never change). -/
-theorem ids_map_set_eq (l : List Actor) (a : Actor) (i : Nat)
-    (hi : i < l.length) (hid : a.id = (l[i]'hi).id) :
-    (l.set i a).map Actor.id = l.map Actor.id := by
-  induction l generalizing i a with
-  | nil => cases hi
-  | cons x xs ih =>
-      cases i with
-      | zero =>
-          rw [List.set_cons_zero, List.map_cons, List.map_cons, hid]
-          simp
-      | succ n =>
-          rw [List.set_cons_succ, List.map_cons, List.map_cons,
-            ih a n (Nat.lt_of_succ_lt_succ hi) hid]
-
-/-- **WFActors preservation** — the ADR-034 candidate pin, now landed:
-a step (stuck or stepped) leaves the id map unduplicated. The step
-replaces one actor's state expression; ids never change, so
-`WFActors` carries over the scheduler's round-robin unchanged — the
-hypothesis D4's round-robin argument chains on. -/
-theorem stepActor_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)
-    (heap : Heap) (stack : Stack) (h : WFActors system) :
-    WFActors (stepActor fuel system turn heap stack).2.1 := by
-  unfold stepActor WFActors
-  split
-  · exact h
-  · rename_i actor heq
-    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
-    split
-    · split
-      · rename_i v heq2
-        rw [ids_map_set_eq system.actors { actor with state := v }
-          (turn % system.actors.length) hi (by rw [hget])]
-        exact h
-      · exact h
-    · rename_i msg tail _
-      split
-      · rename_i v heq2
-        rw [ids_map_set_eq system.actors
-          { actor with state := v, mailbox := tail }
-          (turn % system.actors.length) hi (by rw [hget])]
-        exact h
-      · exact h
-
-/-! ## Mailbox preservation (the D4-adjacent foundation) -/
+/-! ## Send-dispatch support (ADR-036's send-form) -/
 
 /-- Membership in a `set`-updated list: the element is the new occupant
 or a survivor of the original list. -/
@@ -200,97 +110,579 @@ theorem mem_set_eq_or_mem {a b : Actor} {l : List Actor} {i : Nat}
             · exact Or.inl hEq'
             · exact Or.inr (List.mem_cons.mpr (Or.inr hmem'))
 
+/-- A decoded send-request's form: the expression IS the send
+head-pattern with those operands. -/
+theorem sendOperands?_some_form {e te me : Expr}
+    (h : sendOperands? e = some (te, me)) :
+    e = .app (.fvar "send") [te, me] := by
+  unfold sendOperands? at h
+  cases e with
+  | app fn args =>
+      cases fn with
+      | fvar name =>
+          cases args with
+          | nil =>
+              simp only [sendOperands?] at h
+              cases h
+          | cons t rest =>
+              cases rest with
+              | nil =>
+                  simp only [sendOperands?] at h
+                  cases h
+              | cons u rest' =>
+                  cases rest' with
+                  | nil =>
+                      -- args = [t, u]: the send head-pattern
+                      simp only [sendOperands?] at h
+                      split at h
+                      · rename_i hcond
+                        simp only [Option.some.injEq, Prod.mk.injEq] at h
+                        obtain ⟨rfl, rfl⟩ := h
+                        have hn : name = "send" := by simpa using hcond
+                        rw [hn]
+                      · cases h
+                  | cons _ _ =>
+                      simp only [sendOperands?] at h
+                      cases h
+      | _ =>
+          simp only [sendOperands?] at h
+          cases h
+  | _ =>
+      simp only [sendOperands?] at h
+      cases h
+
+/-- A send-dispatch success is a gated `trySend` on the consuming set:
+the operands evaluated (the target as a natural integer literal), and
+the append landed. -/
+theorem sendDispatch_success (fuel : Nat) (ctx : Morph.Executable.Context)
+    (system : ActorSystem) (i : Nat) (actor : Actor) (mailbox : List Expr)
+    (te me : Expr) (system' : ActorSystem)
+    (h : sendDispatch fuel ctx system i actor mailbox te me = some system') :
+    ∃ t : Nat, ∃ m : Expr,
+      Morph.Executable.evalWithFuel fuel ctx te =
+        some (.lit (.int (.ofNat t))) ∧
+      Morph.Executable.evalWithFuel fuel ctx me = some m ∧
+      trySend { system with
+          actors := system.actors.set i
+            { actor with mailbox := mailbox } } t m = some system' := by
+  unfold sendDispatch at h
+  split at h
+  · rename_i t hv1
+    split at h
+    · rename_i m hv2
+      exact ⟨t, m, hv1, hv2, h⟩
+    · contradiction
+  · contradiction
+
+/-- `send`'s append never touches an id: the id map is verbatim. -/
+theorem send_ids (s : ActorSystem) (t : Nat) (m : Expr) :
+    (send s t m).actors.map Actor.id = s.actors.map Actor.id := by
+  unfold send
+  induction s.actors with
+  | nil => simp
+  | cons a as ih =>
+      simp only [List.map_cons]
+      simp only [ih]
+      split
+      · simp
+      · simp
+
+/-- Two pool members with the same id are the same actor (the id map's
+Nodup). -/
+theorem eq_of_mem_of_id_eq {l : List Actor} (hnd : (l.map Actor.id).Nodup)
+    {x y : Actor} (hx : x ∈ l) (hy : y ∈ l) (hid : x.id = y.id) : x = y := by
+  induction l generalizing x y with
+  | nil => cases hx
+  | cons z zs ih =>
+      simp only [List.mem_cons] at hx hy
+      rcases hx with rfl | hx'
+      · rcases hy with rfl | hy'
+        · rfl
+        · exfalso
+          have hy' : Actor.id y ∈ zs.map Actor.id :=
+            List.mem_map_of_mem hy'
+          rw [← hid] at hy'
+          exact (List.nodup_cons.mp hnd).1 hy'
+      · rcases hy with rfl | hy'
+        · exfalso
+          have hx' : Actor.id x ∈ zs.map Actor.id :=
+            List.mem_map_of_mem hx'
+          rw [hid] at hx'
+          exact (List.nodup_cons.mp hnd).1 hx'
+        · exact ih (List.nodup_cons.mp hnd).2 hx' hy' hid
+
+/-- A successful `trySend` never touches an id either. -/
+theorem trySend_success_ids (S : ActorSystem) (t : Nat) (m : Expr)
+    (s' : ActorSystem) (h : trySend S t m = some s') :
+    S.actors.map Actor.id = s'.actors.map Actor.id := by
+  unfold trySend at h
+  split at h
+  · contradiction
+  · rename_i _ _
+    split at h
+    · rename_i _
+      simp at h
+      subst h
+      exact (send_ids S t m).symm
+    · contradiction
+
+/-- **The capacity gate is boundedness-preserving** (ADR-035's
+constructive side): a successful `trySend` lands a mailbox at most the
+declared capacity — the gate's `length < cap` plus the one appended
+message. -/
+theorem trySend_success_bounded (S : ActorSystem) (t : Nat) (m : Expr)
+    (hnd : (S.actors.map Actor.id).Nodup)
+    (hb : MailboxBounded S) (s' : ActorSystem)
+    (h : trySend S t m = some s') : MailboxBounded s' := by
+  unfold trySend at h
+  split at h
+  · contradiction
+  · rename_i target hfind
+    -- the gate's beneficiary: the target is in the pool, id-matched
+    have htmem : target ∈ S.actors := List.mem_of_find?_eq_some hfind
+    have htid : target.id = t := by
+      simpa using List.find?_some hfind
+    split at h
+    · rename_i hcap
+      simp at h
+      subst h
+      intro a ha
+      simp only [send, List.mem_map] at ha
+      obtain ⟨x, hx, hax⟩ := ha
+      split at hax
+      · rename_i hcond
+        subst hax
+        -- the appended element is the target (the unique id-match):
+        -- the gate bounds it
+        have hxid : x.id = t := by simpa using hcond
+        have hxt : x = target :=
+          eq_of_mem_of_id_eq hnd hx htmem (hxid.trans htid.symm)
+        subst hxt
+        show (x.mailbox ++ [m]).length ≤ x.cap
+        have hgate : x.mailbox.length < x.cap := by simpa using hcap
+        have hlen : (x.mailbox ++ [m]).length = x.mailbox.length + 1 := by simp
+        omega
+      · subst hax
+        -- untouched: verbatim from the input
+        show x.mailbox.length ≤ x.cap
+        exact hb x hx
+    · contradiction
+
+/-- Replacing one actor's mailbox record preserves the mailbox
+boundedness when the new mailbox respects that actor's own capacity. -/
+theorem setMailbox_bounded (system : ActorSystem) (i : Nat) (actor : Actor)
+    (mailbox : List Expr)
+    (hmb : mailbox.length ≤ actor.cap)
+    (hb : MailboxBounded system) :
+    MailboxBounded { system with
+        actors := system.actors.set i { actor with mailbox := mailbox } } := by
+  intro a ha
+  rcases mem_set_eq_or_mem ha with rfl | ha'
+  · exact hmb
+  · exact hb a ha'
+
+/-- A successful `trySend` changes mailboxes verbatim-or-append-only:
+every actor of the sent system carries some input actor's id, and its
+mailbox is that actor's mailbox or that mailbox with exactly the sent
+message appended. -/
+theorem trySend_success_mailboxes (S : ActorSystem) (t : Nat) (m : Expr)
+    (s' : ActorSystem) (h : trySend S t m = some s') :
+    ∀ a ∈ s'.actors,
+      ∃ a₀ ∈ S.actors, a.id = a₀.id ∧
+        (a.mailbox = a₀.mailbox ∨ a.mailbox = a₀.mailbox ++ [m]) := by
+  unfold trySend at h
+  split at h
+  · contradiction
+  · rename_i target _
+    split at h
+    · rename_i _
+      simp at h
+      subst h
+      intro a ha
+      simp only [send, List.mem_map] at ha
+      obtain ⟨x, hx, hax⟩ := ha
+      split at hax
+      · subst hax
+        exact ⟨x, hx, rfl, Or.inr rfl⟩
+      · subst hax
+        exact ⟨x, hx, rfl, Or.inl rfl⟩
+    · contradiction
+
+/-! ## Preservation -/
+
+/-- The actor-id map is invariant under `List.set` at a position whose
+old occupant carries the same id (the step replaces one actor's state
+expression; ids never change). -/
+theorem ids_map_set_eq (l : List Actor) (a : Actor) (i : Nat)
+    (hi : i < l.length) (hid : a.id = (l[i]'hi).id) :
+    (l.set i a).map Actor.id = l.map Actor.id := by
+  induction l generalizing i a with
+  | nil => cases hi
+  | cons x xs ih =>
+      cases i with
+      | zero =>
+          rw [List.set_cons_zero, List.map_cons, List.map_cons, hid]
+          simp
+      | succ n =>
+          rw [List.set_cons_succ, List.map_cons, List.map_cons,
+            ih a n (Nat.lt_of_succ_lt_succ hi) hid]
+
+/-- Replacing one pool occupant with an id-equal actor preserves the
+id map's Nodup (the set-form of `ids_map_set_eq`). -/
+theorem setIds_nodup (system : ActorSystem) (i : Nat) (a : Actor)
+    (hi : i < system.actors.length)
+    (hid : a.id = (system.actors[i]'hi).id)
+    (hnd : (system.actors.map Actor.id).Nodup) :
+    (({ system with actors := system.actors.set i a }).actors.map Actor.id).Nodup := by
+  rw [ids_map_set_eq system.actors a i hi hid]
+  exact hnd
+
+/-- **WFActors preservation** — the ADR-034 candidate pin, now landed:
+a step (stuck or stepped) leaves the id map unduplicated. The step
+replaces one actor's state expression; ids never change, so
+`WFActors` carries over the scheduler's round-robin unchanged — the
+hypothesis D4's round-robin argument chains on. -/
+theorem stepActor_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack) (h : WFActors system) :
+    WFActors (stepActor fuel system turn heap stack).2.1 := by
+  unfold stepActor stepState WFActors
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => exact h
+  | some actor =>
+      dsimp only
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb]
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | some v =>
+                  dsimp only
+                  rw [ids_map_set_eq system.actors
+                    { actor with state := v, mailbox := ([] : List Expr) }
+                    (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | some system' =>
+                  simp only [hsd]
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel Morph.Executable.Context.empty
+                      system (turn % system.actors.length) actor
+                      ([] : List Expr) te me system' hsd
+                  rw [← trySend_success_ids _ _ _ _ hts,
+                    ids_map_set_eq system.actors
+                      { actor with mailbox := ([] : List Expr) }
+                      (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | some v =>
+                  dsimp only
+                  rw [ids_map_set_eq system.actors
+                    { actor with state := v, mailbox := tail }
+                    (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | some system' =>
+                  simp only [hsd]
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel
+                      { Morph.Executable.Context.empty with
+                        fvs := [("msg", msg)] }
+                      system (turn % system.actors.length) actor tail te me
+                      system' hsd
+                  rw [← trySend_success_ids _ _ _ _ hts,
+                    ids_map_set_eq system.actors
+                      { actor with mailbox := tail }
+                      (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+
+/-! ## Mailbox preservation (the D4-adjacent foundation) -/
+
 /-- **Mailbox preservation** (the D4-adjacent foundation, ADR-035's
-layer 0, restated for the delivery pump): every actor in a stepped
-system carries the id of some actor in the input system, and its
-mailbox is either that actor's mailbox verbatim or its tail (the head
-consumed — the message processed). The second disjunct is the delivery
-pump at work: a step never grows, reorders, or resurrects a mailbox.
-With `WFActors` (distinct ids) this is the per-id scoping that replaces
-the retired lookup strong form (ADR-036): the scheduled id's mailbox is
-the tail, every other id's is verbatim. The send/recv discipline
+layer 0, restated for the delivery pump with the send-form): every
+actor in a stepped system carries the id of some actor in the input
+system, and its mailbox is one of: that actor's mailbox verbatim
+(untouched); its tail (the delivery consumed the head); that mailbox
+with exactly the sent message appended (the capacity-gated append); or
+the consumed tail with exactly the sent message appended (the
+self-send: consume, then the gate admitted). A step never reorders a
+mailbox and appends at most one message, only through the gate. With
+`WFActors` (distinct ids) this is the per-id scoping that replaces the
+retired lookup strong form (ADR-036). The send/recv discipline
 (ADR-035) extends this slice, it does not replace it. -/
 theorem stepActor_preserves_mailboxes (system : ActorSystem) (fuel turn : Nat)
     (heap : Heap) (stack : Stack) :
     ∀ a ∈ (stepActor fuel system turn heap stack).2.1.actors,
       ∃ a₀ ∈ system.actors, a.id = a₀.id ∧
-        (a.mailbox = a₀.mailbox ∨ a.mailbox = a₀.mailbox.drop 1) := by
-  unfold stepActor
-  split
-  · intro a ha
-    exact ⟨a, ha, rfl, Or.inl rfl⟩
-  · rename_i actor heq
-    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
-    have hmem : actor ∈ system.actors := by
-      obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp heq
-      exact hget ▸ List.getElem_mem hi
-    split
-    · split
-      · rename_i v heq2
-        intro a ha
-        rcases mem_set_eq_or_mem ha with rfl | ha'
-        · exact ⟨actor, hmem, rfl, Or.inl rfl⟩
-        · exact ⟨a, ha', rfl, Or.inl rfl⟩
-      · intro a ha
-        exact ⟨a, ha, rfl, Or.inl rfl⟩
-    · rename_i msg tail hmb'
-      split
-      · rename_i v heq2
-        intro a ha
-        rcases mem_set_eq_or_mem ha with rfl | ha'
-        · -- the delivered actor: the mailbox is the input's tail (the
-          -- head consumed — the message processed)
-          refine ⟨actor, hmem, rfl, Or.inr ?_⟩
-          simp [hmb']
-        · exact ⟨a, ha', rfl, Or.inl rfl⟩
-      · intro a ha
-        exact ⟨a, ha, rfl, Or.inl rfl⟩
+        (a.mailbox = a₀.mailbox ∨ a.mailbox = a₀.mailbox.drop 1 ∨
+         ∃ m' : Expr, a.mailbox = a₀.mailbox ++ [m'] ∨
+           a.mailbox = a₀.mailbox.drop 1 ++ [m']) := by
+  unfold stepActor stepState
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none =>
+      intro a ha
+      exact ⟨a, ha, rfl, Or.inl rfl⟩
+  | some actor =>
+      dsimp only
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+      have hmem : actor ∈ system.actors := by
+        obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+        exact hget ▸ List.getElem_mem hi
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb]
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | some v =>
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · exact ⟨actor, hmem, rfl, Or.inl (by simp [hmb])⟩
+                  · exact ⟨a, ha', rfl, Or.inl rfl⟩
+              | none =>
+                  intro a ha
+                  exact ⟨a, ha, rfl, Or.inl rfl⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | some system' =>
+                  simp only [hsd]
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel Morph.Executable.Context.empty
+                      system (turn % system.actors.length) actor
+                      ([] : List Expr) te me system' hsd
+                  intro a ha
+                  obtain ⟨a₁, ha₁, haid, hmbx⟩ :=
+                    trySend_success_mailboxes _ _ _ _ hts a ha
+                  rcases mem_set_eq_or_mem ha₁ with rfl | ha''
+                  · rcases hmbx with hmbx | hmbx
+                    · exact ⟨actor, hmem, by rw [haid],
+                      Or.inl (by simp [hmbx, hmb])⟩
+                    · exact ⟨actor, hmem, by rw [haid],
+                      Or.inr (Or.inr ⟨m, Or.inl (by simp [hmbx, hmb])⟩)⟩
+                  · rcases hmbx with hmbx | hmbx
+                    · exact ⟨a₁, ha'', haid, Or.inl hmbx⟩
+                    · exact ⟨a₁, ha'', haid,
+                      Or.inr (Or.inr ⟨m, Or.inl hmbx⟩)⟩
+              | none =>
+                  intro a ha
+                  exact ⟨a, ha, rfl, Or.inl rfl⟩
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | some v =>
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · -- the delivered actor: the mailbox is the tail
+                    refine ⟨actor, hmem, rfl, Or.inr (Or.inl ?_)⟩
+                    simp [hmb]
+                  · exact ⟨a, ha', rfl, Or.inl rfl⟩
+              | none =>
+                  intro a ha
+                  exact ⟨a, ha, rfl, Or.inl rfl⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | some system' =>
+                  simp only [hsd]
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel
+                      { Morph.Executable.Context.empty with
+                        fvs := [("msg", msg)] }
+                      system (turn % system.actors.length) actor tail te me
+                      system' hsd
+                  intro a ha
+                  obtain ⟨a₁, ha₁, haid, hmbx⟩ :=
+                    trySend_success_mailboxes _ _ _ _ hts a ha
+                  rcases mem_set_eq_or_mem ha₁ with rfl | ha''
+                  · rcases hmbx with hmbx | hmbx
+                    · exact ⟨actor, hmem, by rw [haid],
+                      Or.inr (Or.inl (by simp [hmb, hmbx]))⟩
+                    · exact ⟨actor, hmem, by rw [haid],
+                      Or.inr (Or.inr ⟨m, by simp [hmbx, hmb]⟩)⟩
+                  · rcases hmbx with hmbx | hmbx
+                    · exact ⟨a₁, ha'', haid, Or.inl hmbx⟩
+                    · exact ⟨a₁, ha'', haid,
+                      Or.inr (Or.inr ⟨m, Or.inl hmbx⟩)⟩
+              | none =>
+                  -- the delivery withdrawn wholesale: verbatim
+                  intro a ha
+                  exact ⟨a, ha, rfl, Or.inl rfl⟩
 
 /-- **`MailboxBounded` preservation** (ADR-035): a step preserves the
-mailbox-boundedness invariant. The step replaces one actor's state
-expression; that actor's mailbox and capacity move verbatim — or, on a
-delivery, the mailbox shrinks to its tail (a shrink of a mailbox that
-respected the old capacity) — and every other actor's moves verbatim:
-the invariant carries over the round-robin unchanged, the twin of
-`WFActors` preservation. -/
+mailbox-boundedness invariant. The kept mailbox is the actor's own or
+its tail (a shrink), so the consuming set is bounded; the send's append
+goes through the capacity gate (`trySend_success_bounded` — the gate
+exercised); the refusals return the input verbatim. The twin of
+`WFActors` preservation. The send's premise is `WFActors`: the gate
+checks the FIRST id-match, so id-uniqueness is what makes the gate bind
+every updated actor. -/
 theorem stepActor_preserves_bounded (system : ActorSystem) (fuel turn : Nat)
-    (heap : Heap) (stack : Stack) (h : MailboxBounded system) :
+    (heap : Heap) (stack : Stack) (h : MailboxBounded system)
+    (hnd : WFActors system) :
     MailboxBounded (stepActor fuel system turn heap stack).2.1 := by
-  unfold stepActor MailboxBounded
-  split
-  · intro a ha
-    exact h a ha
-  · rename_i actor heq
-    obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
-    have hmem : actor ∈ system.actors := by
-      obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp heq
-      exact hget ▸ List.getElem_mem hi
-    split
-    · split
-      · rename_i v heq2
-        intro a ha
-        rcases mem_set_eq_or_mem ha with rfl | ha'
-        · -- the updated actor: mailbox and cap verbatim
-          exact h actor hmem
-        · exact h a ha'
-      · intro a ha
-        exact h a ha
-    · rename_i msg tail hmb'
-      split
-      · rename_i v heq2
-        intro a ha
-        rcases mem_set_eq_or_mem ha with rfl | ha'
-        · -- the delivered actor: the mailbox is the tail (the head
-          -- consumed); the cap verbatim; the tail is a shrink of the
-          -- old mailbox, which respected the old capacity
-          have h1 : actor.mailbox.length ≤ actor.cap := h actor hmem
-          rw [hmb'] at h1
-          simp at h1
-          show tail.length ≤ actor.cap
-          omega
-        · exact h a ha'
-      · intro a ha
-        exact h a ha
+  unfold stepActor stepState MailboxBounded
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none =>
+      intro a ha
+      exact h a ha
+  | some actor =>
+      dsimp only
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+      have hmem : actor ∈ system.actors := by
+        obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+        exact hget ▸ List.getElem_mem hi
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb]
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | some v =>
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · have h' := h actor hmem
+                    rw [hmb] at h'
+                    exact h'
+                  · exact h a ha'
+              | none =>
+                  intro a ha
+                  exact h a ha
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | some system' =>
+                  simp only [hsd]
+                  -- the kept mailbox is []: the set is bounded trivially,
+                  -- and its id map is the input's (uniqueness carries over)
+                  have hset := setMailbox_bounded system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    (by simp) h
+                  have hsetnd := setIds_nodup system
+                    (turn % system.actors.length)
+                    { actor with mailbox := ([] : List Expr) } hi
+                    (by rw [hget]) hnd
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel Morph.Executable.Context.empty
+                      system (turn % system.actors.length) actor
+                      ([] : List Expr) te me system' hsd
+                  exact trySend_success_bounded _ _ _ hsetnd hset _ hts
+              | none =>
+                  intro a ha
+                  exact h a ha
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | some v =>
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · -- the updated actor: mailbox = tail, a shrink
+                    have h1 : actor.mailbox.length ≤ actor.cap := h actor hmem
+                    rw [hmb] at h1
+                    simp at h1
+                    show tail.length ≤ actor.cap
+                    omega
+                  · exact h a ha'
+              | none =>
+                  intro a ha
+                  exact h a ha
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | some system' =>
+                  simp only [hsd]
+                  -- the kept mailbox is the tail: a shrink of the old; the
+                  -- set's id map is the input's (uniqueness carries over)
+                  have h1 : actor.mailbox.length ≤ actor.cap := h actor hmem
+                  rw [hmb] at h1
+                  simp at h1
+                  have hmb' : tail.length ≤ actor.cap := by omega
+                  have hset := setMailbox_bounded system
+                    (turn % system.actors.length) actor tail hmb' h
+                  have hsetnd := setIds_nodup system
+                    (turn % system.actors.length)
+                    { actor with mailbox := tail } hi
+                    (by rw [hget]) hnd
+                  obtain ⟨t, m, hv1, hv2, hts⟩ :=
+                    sendDispatch_success fuel
+                      { Morph.Executable.Context.empty with
+                        fvs := [("msg", msg)] }
+                      system (turn % system.actors.length) actor tail te me
+                      system' hsd
+                  exact trySend_success_bounded _ _ _ hsetnd hset _ hts
+              | none =>
+                  -- refused: the delivery withdrawn wholesale — verbatim
+                  intro a ha
+                  exact h a ha
 
 /-! ## The actor-statement fragment (S16 remainder) -/
 
@@ -381,6 +773,152 @@ theorem evalWithFuel_mapM_some {fuel : Nat} {ctx : Context} {es : List Expr}
       obtain ⟨vs, hvs⟩ := ih (fun x hx => hall x (List.mem_cons_of_mem _ hx))
       exact ⟨v :: vs, by simp [hv, hvs]⟩
 
+/-- A fragment member is never a send-request: the send-free fragment's
+steps never dispatch (the strengthened progress's scoping rests on
+this). -/
+theorem actorStmts_sendOperands?_none (e : Expr) (h : ActorStmts e) :
+    sendOperands? e = none := by
+  induction h with
+  | litV _ => rfl
+  | lamV _ _ => rfl
+  | noneV => rfl
+  | blockV _ _ _ => rfl
+  | fvarMsg => rfl
+
+/-! ## Progress -/
+
+/-- **A stuck step is witnessed** (D3 statement, S16 exit shape). Stronger
+than the §4 sketch: no `WFActors` hypothesis is needed — a stuck step names
+the scheduled actor, its evaluation context, and its refusal — a failing
+evaluation or a refused send — whether or not the system is well-formed. -/
+theorem actors_progress (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack) :
+    stepActor fuel system turn heap stack = (.stuck, system, heap, stack) →
+    Nonempty (DeadlockWitness system fuel turn) := by
+  unfold stepActor stepState
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => intro heq; simp at heq
+  | some actor =>
+      dsimp only
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb]
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | some v => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.unevaluable actor (turn % system.actors.length)
+                    hidx rfl Morph.Executable.Context.empty hval⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | some system' => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.refusedSend actor (turn % system.actors.length)
+                    ([] : List Expr) hidx rfl Morph.Executable.Context.empty
+                    ⟨te, me, sendOperands?_some_form hso, hsd⟩⟩
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | some v => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.unevaluable actor (turn % system.actors.length)
+                    hidx rfl
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } hval⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | some system' => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.refusedSend actor (turn % system.actors.length)
+                    tail hidx rfl
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    ⟨te, me, sendOperands?_some_form hso, hsd⟩⟩
+
+/-- **Stuck steps contain themselves**: when a step is stuck, the returned
+system is the input system — a refused evaluation or a refused send left
+every other actor's state, every mailbox, and `nextId` untouched. This is
+the D3 containment fact under the delivery pump with the send-form
+dispatch (ADR-036): the delivery is withdrawn wholesale on failure (the
+message re-pends — the robust retry) and the send-dispatch's refusal
+returns the input verbatim, so every stuck branch returns the input
+system verbatim. -/
+theorem stepActor_stuck_system_unchanged (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack)
+    (h : (stepActor fuel system turn heap stack).1 = .stuck) :
+    (stepActor fuel system turn heap stack).2.1 = system := by
+  unfold stepActor stepState at h ⊢
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => simp only [hidx] at h; simp at h
+  | some actor =>
+      simp only [hidx] at h; dsimp only
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb] at h; dsimp only
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h; dsimp only
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | none => rfl
+              | some v => simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h; dsimp only
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | none => rfl
+              | some system' => simp only [hsd] at h; simp at h
+      | cons msg tail =>
+          simp only [hmb] at h; dsimp only
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h; dsimp only
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | none => rfl
+              | some v => simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h; dsimp only
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | none => rfl
+              | some system' => simp only [hsd] at h; simp at h
+
 /-- **Fragment totality** (the S16 exit shape, scoped per ADR-036): a
 member evaluates to some value under any fuel at least its computed
 cost, in any context that scopes it (`FragmentIn`) — the
@@ -453,29 +991,34 @@ theorem stepActor_stepped_of_fragment (system : ActorSystem) (fuel turn : Nat)
     (hcost : ∀ a ∈ system.actors, ActorStmtsFuel a.state ≤ fuel)
     (hmsg : ∀ a ∈ system.actors, FragmentIn Context.empty a.state) :
     (stepActor fuel system turn heap stack).1 = .stepped := by
-  unfold stepActor
-  cases hidx : system.actors[turn % system.actors.length]? with
-  | none => rfl
-  | some actor =>
-      have hmem : actor ∈ system.actors := by
-        obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
-        exact hget ▸ List.getElem_mem hi
-      cases hmb : actor.mailbox with
-      | nil =>
-          -- autonomy: the empty context; the state's scoping is the
-          -- hypothesis's (it must not lean on a delivery — none happens)
-          obtain ⟨v, hv⟩ := actorStmts_eval_some actor.state (hall actor hmem)
-            Context.empty (hmsg actor hmem) fuel (hcost actor hmem)
-          simp [hv, hmb]
-      | cons msg tail =>
-          -- delivery: the pump has bound the head as "msg" — the
-          -- delivered context scopes every state verbatim
-          have hdel : DeliveredCtx { Context.empty with fvs := [("msg", msg)] } :=
-            ⟨msg, by simp [Context.getFv?]⟩
-          obtain ⟨v, hv⟩ := actorStmts_eval_some actor.state (hall actor hmem)
-            { Context.empty with fvs := [("msg", msg)] }
-            (FragmentIn.delivered _ hdel) fuel (hcost actor hmem)
-          simp [hv, hmb]
+  unfold stepActor stepState
+  split
+  · rfl
+  · rename_i actor heq
+    have hmem : actor ∈ system.actors := by
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp heq
+      exact hget ▸ List.getElem_mem hi
+    -- a fragment member is never a send-request: the dispatch never fires
+    have hno : sendOperands? actor.state = none :=
+      actorStmts_sendOperands?_none _ (hall actor hmem)
+    split
+    · -- autonomy: the empty context; the state's scoping is the
+      -- hypothesis's (it must not lean on a delivery — none happens)
+      simp only [hno]
+      obtain ⟨v, hv⟩ := actorStmts_eval_some actor.state (hall actor hmem)
+        Context.empty (hmsg actor hmem) fuel (hcost actor hmem)
+      simp [hv]
+    · rename_i msg tail _
+      -- delivery: the pump has bound the head as "msg" — the delivered
+      -- context scopes every state verbatim
+      simp only [hno]
+      have hdel : DeliveredCtx
+          { Morph.Executable.Context.empty with fvs := [("msg", msg)] } :=
+        ⟨msg, by simp [Context.getFv?]⟩
+      obtain ⟨v, hv⟩ := actorStmts_eval_some actor.state (hall actor hmem)
+        { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+        (FragmentIn.delivered _ hdel) fuel (hcost actor hmem)
+      simp [hv]
 
 /-! ## Fragment pins -/
 
@@ -566,11 +1109,11 @@ private def sysFvar : ActorSystem := { actors := [aFvar], nextId := 1 }
 example : (stepActor 256 sysFvar 0 [] []).1 = .stuck := rfl
 
 example : Nonempty (DeadlockWitness sysFvar 256 0) :=
-  ⟨⟨aFvar, 0, rfl, rfl, Context.empty, rfl⟩⟩
+  ⟨.unevaluable aFvar 0 rfl rfl Context.empty rfl⟩
 
 /-- Fuel exhaustion is `stuck`, witnessed the same way. -/
 example : Nonempty (DeadlockWitness sysFvar 0 0) :=
-  ⟨⟨aFvar, 0, rfl, rfl, Context.empty, rfl⟩⟩
+  ⟨.unevaluable aFvar 0 rfl rfl Context.empty rfl⟩
 
 /-! ## Delivery-pump pins (ADR-036) -/
 
@@ -607,7 +1150,48 @@ example : stepActor 256 sysStuckMsg 0 [] [] =
 
 /-- And it is witnessed — the evaluation context is the delivered one. -/
 example : Nonempty (DeadlockWitness sysStuckMsg 256 0) :=
-  ⟨⟨aStuckMsg, 0, rfl, rfl,
-    { Context.empty with fvs := [("msg", .lit (.int 7))] }, rfl⟩⟩
+  ⟨.unevaluable aStuckMsg 0 rfl rfl
+    { Context.empty with fvs := [("msg", .lit (.int 7))] } rfl⟩
+
+/-! ## Send-form pins (ADR-036) -/
+
+/-- A send-request steps and appends to the target's mailbox: the
+capacity gate admits, the message lands. -/
+private def aSender : Actor :=
+  { id := 0, state := .app (.fvar "send") [.lit (.int 1), .lit (.int 42)],
+    mailbox := [], cap := 4 }
+
+private def aReceiver : Actor :=
+  { id := 1, state := .lit (.int 0), mailbox := [], cap := 4 }
+
+private def sysSend : ActorSystem := { actors := [aSender, aReceiver], nextId := 2 }
+
+example : (stepActor 256 sysSend 0 [] []).1 = .stepped := rfl
+
+example : (stepActor 256 sysSend 0 [] []).2.1.actors[1]?.map Actor.mailbox =
+    some [.lit (.int 42)] := rfl
+
+/-- The refused send: the target is at capacity — the step is stuck and
+the system returns verbatim (the message lost, the model's contract),
+witnessed by the send-dispatch refusal. -/
+private def sysSendFull : ActorSystem :=
+  { actors := [aSender,
+      { id := 1, state := .lit (.int 0), mailbox := [.lit (.int 9)], cap := 1 }],
+    nextId := 2 }
+
+example : stepActor 256 sysSendFull 0 [] [] =
+    (.stuck, sysSendFull, [], []) := rfl
+
+example : Nonempty (DeadlockWitness sysSendFull 256 0) :=
+  ⟨.refusedSend aSender 0 [] rfl rfl Morph.Executable.Context.empty
+    ⟨.lit (.int 1), .lit (.int 42), rfl, rfl⟩⟩
+
+/-- A send to a missing target refuses the same way. -/
+private def sysSendMissing : ActorSystem :=
+  { actors := [aSender, aReceiver], nextId := 2 }
+
+example : stepActor 256
+    { sysSendMissing with actors := [aSender] } 0 [] [] =
+    (.stuck, { sysSendMissing with actors := [aSender] }, [], []) := rfl
 
 end Morph.ActorProgress
