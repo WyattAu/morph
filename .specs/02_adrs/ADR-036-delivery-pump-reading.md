@@ -83,3 +83,21 @@ boundedness-preserving per ADR-035/D3 verbatim.
 - The pins: the delivery-pump's executable examples (the nonempty
   mailbox: the head delivered and consumed on success, re-pended on
   failure) join the suite.
+
+## The landing attempt (2026-12-06) and the deferral
+
+The landing attempt restructured the theorems but hit tactic-level
+mysteries (the `cases h : e with` equation-generalization did not
+substitute the goal's match-scrutinee; the rcases' implicit
+unification failed on the projection-chained scrutinee terms) — the
+tree was reverted to Reading A (green, 0 sorries) and the landing
+deferred to a fresh focused session. The restructure's scope (the
+DeadlockWitness's ctx field, the mailbox-case layer in every D3
+theorem, the fvarMsg fragment growth, the mailbox preservation's
+tail-form weakening, the lookup theorem's retirement) is fully
+scoped; the landing's tactic-lessons: prefer `split` (in-place match
+destruction) over `cases h : e with` (the equation-generalization);
+mirror the GREEN mailbox-preservation's proof-skeleton exactly and
+swap the per-arm propositions; expect the projection-chained
+scrutinee terms in rcases' unification to need the explicit-implicit
+annotations or the rfl-lemma transport first.
