@@ -2,19 +2,12 @@
 
 ## Status
 
-**Accepted provisionally — LANDING DEFERRED** (2026-12-06, rule-2 dated
-call: the maintainer deadline 2026-12-20; on silence the recommended
+**LANDED** (2026-12-07, commit `cc76c5e`). Accepted provisionally under
+the rule-2 dated call (deadline 2026-12-20; on silence the recommended
 default proceeds as the working reading — the D-8/D-9 precedent).
 Revisable by a later maintainer call; a switch back to Reading A costs
 the delivery-phase slices, not the D3 invariant proofs (the containment
 and the boundedness preservations restated, not re-founded).
-
-**Landing deferred**: the delivery-pump's implementation restructures
-`DeadlockWitness` (the ctx field) and adds a mailbox-case layer to every
-D3 theorem — the restructure is the next focused session's slice; the
-tree remains on Reading A (green, 0 sorries) until then. The
-`stepActor_preserves_mailbox_lookup` theorem (5e36e92) is retired when
-this reading lands (see the Consequences).
 
 ## Context
 
@@ -84,20 +77,50 @@ boundedness-preserving per ADR-035/D3 verbatim.
   mailbox: the head delivered and consumed on success, re-pended on
   failure) join the suite.
 
-## The landing attempt (2026-12-06) and the deferral
+## The landing attempt (2026-12-06) and the landing (2026-12-07, `cc76c5e`)
 
-The landing attempt restructured the theorems but hit tactic-level
-mysteries (the `cases h : e with` equation-generalization did not
-substitute the goal's match-scrutinee; the rcases' implicit
-unification failed on the projection-chained scrutinee terms) — the
-tree was reverted to Reading A (green, 0 sorries) and the landing
-deferred to a fresh focused session. The restructure's scope (the
-DeadlockWitness's ctx field, the mailbox-case layer in every D3
-theorem, the fvarMsg fragment growth, the mailbox preservation's
-tail-form weakening, the lookup theorem's retirement) is fully
-scoped; the landing's tactic-lessons: prefer `split` (in-place match
-destruction) over `cases h : e with` (the equation-generalization);
-mirror the GREEN mailbox-preservation's proof-skeleton exactly and
-swap the per-arm propositions; expect the projection-chained
-scrutinee terms in rcases' unification to need the explicit-implicit
-annotations or the rfl-lemma transport first.
+The first landing attempt hit tactic-level mysteries and was reverted
+to Reading A (green) to await a fresh focused session. The landing
+session resolved every mystery with concrete mechanics:
+
+1. **`split` fires on the OUTERMOST match in the goal** — after the
+   pool split, a `cases hmb` on the mailbox leaves the (scrutinee-
+   substituted) mailbox match outermost, so the next `split` fires on
+   IT (introducing degenerate equations like `[] = []` and binding the
+   cons pattern's `List Expr` tail as the "value"). The fix: give every
+   layer its own `split` (pool → mailbox → eval); each arm's goal then
+   presents the next match outermost. `cases h : e with` works fine for
+   equation-level reasoning (it DOES substitute the goal's scrutinee);
+   `split` is for branch-structure.
+2. **Projections on explicit tuples do not reduce syntactically** —
+   after a split, hypotheses/goals still display
+   `(ctor, ...).2.1.actors`; any tactic that whnfs (`exact`, `rw`'s
+   elaboration) gets through, but patterns in `rcases` may not. Where
+   needed, a `have hproj : ... := rfl` transport or a `show` with the
+   reduced form discharges it.
+3. **`rw` does not close non-Eq goals** — after
+   `rw [ids_map_set_eq ...]` the goal is the reduced `Nodup` form; the
+   trailing `exact h` (the green proof's second line) is load-bearing.
+4. **The scoping design that made the fragment growth land**: the
+   blockV branch's IH takes each member's OWN scoping, so a
+   per-expression hypothesis (`e = .fvar "msg" → DeliveredCtx ctx`)
+   cannot transfer into blocks. The landed design is the inductive
+   `FragmentIn` (delivered-backing constructor `FragmentIn.delivered`,
+   member-wise `litV/lamV/noneV/blockV`) — the blockV IH applies the
+   block's member-wise evidence verbatim, and `FragmentIn.delivered`
+   backs any expression in a delivered context (the pump's contract)
+   without recursing over `Expr`.
+
+The landed state: `stepActor` delivers (the head bound as `"msg"`,
+consumed on success, re-pended on failure), `DeadlockWitness` carries
+`ctx`, every D3 theorem has the mailbox-case layer, mailbox
+preservation is in tail form, the lookup strong form and its
+`find?_set_mailbox` helper are retired (the tail-form disjunction plus
+`WFActors` is the per-id scoping), `ActorStmts` grows `fvarMsg`,
+`actorStmts_eval_some` scopes via `FragmentIn`,
+`stepActor_stepped_of_fragment` states the nil-side scoping
+(`FragmentIn Context.empty a.state`), and the delivery-pump executable
+pins (delivered-and-consumed, delivered-binding visible, re-pend
+verbatim, witnessed re-pend) join the suite. All gates green at
+`cc76c5e` (full Lean suite exit 0, 0 sorries, 22/22 native, 30/30
+corpus).

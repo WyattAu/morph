@@ -710,6 +710,45 @@ some f → f.name = fid`) is the only supporting fact needed.
    `lowerCallStmts_noSentinel`, and discharges `hnosent` at its
    lowerCallStmts_total call site.
 
+## Landed: the delivery pump — ADR-036 Reading B in the tree (cc76c5e, 2026-12-07)
+
+- `stepActor` delivers: nonempty mailbox → the head bound as `"msg"`
+  (`Context.empty` extended with `fvs := [("msg", msg)]`), success
+  consumes the head (mailbox := tail), failure returns the system
+  verbatim (the re-pend — the robust retry); empty mailbox → the empty
+  context exactly as Reading A. The evaluator is untouched (purity, the
+  D-4 oracle contract).
+- `DeadlockWitness` gains `ctx` (the step's evaluation context — the
+  delivered context or the empty one). `actors_progress` and the
+  containment theorem gain the mailbox-case layer (4 leaves each).
+- WFActors/bounded preservations gain the mailbox-case layer; mailbox
+  preservation restated in TAIL FORM (`a.mailbox = a₀.mailbox ∨
+  a.mailbox = a₀.mailbox.drop 1`) — the second disjunct is the pump at
+  work. The lookup strong form + `find?_set_mailbox` RETIRED (the
+  tail-form disjunction plus WFActors is the per-id scoping).
+- `ActorStmts` grows `fvarMsg` (totality-preserving under the delivered
+  context); `actorStmts_eval_some` scopes via the inductive
+  `FragmentIn` (the delivered backing constructor + member-wise
+  constructors — the blockV IH takes each member's own scoping verbatim,
+  which a per-expression hypothesis cannot give); `FragmentIn.delivered`
+  backs any expression in a delivered context without recursing over
+  Expr. `stepActor_stepped_of_fragment` states the nil-side scoping
+  (`FragmentIn Context.empty a.state`).
+- Executable pins: delivered-and-consumed, delivered-binding visible
+  (`.fvar "msg"` state evaluates to the delivered message), re-pend
+  verbatim (contained, witnessed — the witness's ctx is the delivered
+  context).
+- Gates at cc76c5e: full Lean suite exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+- The tactic lessons (the first attempt's mysteries, resolved): `split`
+  fires on the OUTERMOST match (give every layer its own split: pool →
+  mailbox → eval); projections on explicit tuples do not reduce
+  syntactically (whnf-ing tactics get through, rcases patterns may not —
+  use `have hproj := rfl` transports or `show`); `rw` does not close
+  non-Eq goals (the trailing `exact h` is load-bearing); the
+  `FragmentIn` inductive is the scoping shape the induction consumes.
+  Full record in ADR-036.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

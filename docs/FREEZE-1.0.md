@@ -3,7 +3,10 @@
 - Status: Proposed freeze (2026-12-05). Items here are what `1.0`
   guarantees; everything else is explicitly out.
 - Evidence base: the gates below ran at commit `334fe38`
-  (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0).
+  (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0);
+  re-verified green at `cc76c5e` (22/22 native, 30/30 corpus, 0 sorry,
+  full Lean suite exit 0 — the actor-model delivery pump landed outside
+  the frozen surface, see the out-of-1.0 list).
 
 ## The verified core (frozen)
 
