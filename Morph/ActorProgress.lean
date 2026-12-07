@@ -84,6 +84,60 @@ inductive DeadlockWitness (system : ActorSystem) (fuel turn : Nat) where
       (ctx : Morph.Executable.Context)
       (hrefuse : SendRefusal fuel ctx system atIdx actor mailbox)
 
+/-- The full stuck-step shape (the tuple-form the D3/D4 bridge
+composes): the outcome, the system, and the heap and stack threading,
+all verbatim. -/
+theorem stepActor_stuck_eq (system : ActorSystem) (fuel turn : Nat)
+    (heap : Heap) (stack : Stack)
+    (h : (stepActor fuel system turn heap stack).1 = .stuck) :
+    stepActor fuel system turn heap stack = (.stuck, system, heap, stack) := by
+  unfold stepActor stepState at h ⊢
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => simp only [hidx] at h; simp at h
+  | some actor =>
+      simp only [hidx] at h ⊢
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb] at h ⊢
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h ⊢
+              cases hval : Morph.Executable.evalWithFuel fuel
+                  Morph.Executable.Context.empty actor.state with
+              | none => rfl
+              | some v => simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h ⊢
+              cases hsd :
+                  (sendDispatch fuel Morph.Executable.Context.empty system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    te me) with
+              | none => rfl
+              | some system' => simp only [hsd] at h; simp at h
+      | cons msg tail =>
+          simp only [hmb] at h ⊢
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h ⊢
+              cases hval :
+                  (Morph.Executable.evalWithFuel fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } actor.state) with
+              | none => rfl
+              | some v => simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h ⊢
+              cases hsd :
+                  (sendDispatch fuel
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    system (turn % system.actors.length) actor tail te me)
+                  with
+              | none => rfl
+              | some system' => simp only [hsd] at h; simp at h
+
 /-! ## Send-dispatch support (ADR-036's send-form) -/
 
 /-- Membership in a `set`-updated list: the element is the new occupant
@@ -1153,6 +1207,47 @@ example : Nonempty (DeadlockWitness sysStuckMsg 256 0) :=
   ⟨.unevaluable aStuckMsg 0 rfl rfl
     { Context.empty with fvs := [("msg", .lit (.int 7))] } rfl⟩
 
+/-! ## D4: the deadlock bridge (the ActorDeadlock spec ↔ the runtime) -/
+
+/-- The capacity gate as the runtime's channel refusal (ADR-035's
+contract, the D4 bridge's send side): a send is refused exactly when the
+target is missing from the pool or is at capacity. -/
+theorem trySend_none_iff (S : ActorSystem) (t : Nat) (m : Expr) :
+    trySend S t m = none ↔
+    (S.actors.find? (fun a => a.id == t)).isSome = false ∨
+    ∃ target, S.actors.find? (fun a => a.id == t) = some target ∧
+      ¬ (target.mailbox.length < target.cap) := by
+  unfold trySend
+  cases hf : S.actors.find? (fun a => a.id == t) with
+  | none =>
+      simp [hf]
+  | some target =>
+      simp only [hf, Option.isSome_some]
+      by_cases hc : target.mailbox.length < target.cap
+      · simp [hf, hc]
+      · simp only [hf, hc]
+        exact ⟨fun _ => Or.inr ⟨target, rfl, hc⟩, fun _ => rfl⟩
+
+/-- A system-level stuck state (D4): EVERY pool position's step is
+stuck — the runtime's deadlock. Over the round-robin this is the
+evaluator-producible counterexample the roadmap asks for (mirroring the
+C8 refusal pins). -/
+def SystemDeadlocked (fuel : Nat) (system : ActorSystem) (heap : Heap)
+    (stack : Stack) : Prop :=
+  ∀ turn : Nat, (stepActor fuel system turn heap stack).1 = .stuck
+
+/-- **The D3/D4 bridge**: a deadlocked system is witnessed at every
+position — each stuck step names its scheduled actor, its evaluation
+context, and its refusal (a failing evaluation or a refused send). The
+spec-level progress invariant's runtime counterpart: the runtime never
+gets stuck WITHOUT a witness. -/
+theorem systemDeadlocked_witnessed (fuel : Nat) (system : ActorSystem)
+    (heap : Heap) (stack : Stack)
+    (h : SystemDeadlocked fuel system heap stack) (turn : Nat) :
+    Nonempty (DeadlockWitness system fuel turn) := by
+  exact actors_progress system fuel turn heap stack
+    (stepActor_stuck_eq system fuel turn heap stack (h turn))
+
 /-! ## Send-form pins (ADR-036) -/
 
 /-- A send-request steps and appends to the target's mailbox: the
@@ -1193,5 +1288,37 @@ private def sysSendMissing : ActorSystem :=
 example : stepActor 256
     { sysSendMissing with actors := [aSender] } 0 [] [] =
     (.stuck, { sysSendMissing with actors := [aSender] }, [], []) := rfl
+
+/-- **The mutual-capacity deadlock** (D4's executable counterexample):
+two senders, each at the other's capacity — every step refuses, the
+system never progresses, the re-pend keeps the state verbatim forever. -/
+private def deadA : Actor :=
+  { id := 0, state := .app (.fvar "send") [.lit (.int 1), .lit (.int 1)],
+    mailbox := [.lit (.int 9)], cap := 1 }
+
+private def deadB : Actor :=
+  { id := 1, state := .app (.fvar "send") [.lit (.int 0), .lit (.int 2)],
+    mailbox := [.lit (.int 9)], cap := 1 }
+
+private def sysDeadlock : ActorSystem := { actors := [deadA, deadB], nextId := 2 }
+
+example : SystemDeadlocked 256 sysDeadlock [] [] := by
+  intro turn
+  unfold stepActor stepState
+  have hl : sysDeadlock.actors.length = 2 := rfl
+  have h2 : turn % sysDeadlock.actors.length = turn % 2 := by rw [hl]
+  rcases Nat.mod_two_eq_zero_or_one turn with hm | hm
+  · rw [h2, hm]; rfl
+  · rw [h2, hm]; rfl
+
+example : Nonempty (DeadlockWitness sysDeadlock 256 0) :=
+  ⟨.refusedSend deadA 0 (deadA.mailbox) rfl rfl
+    Morph.Executable.Context.empty
+    ⟨.lit (.int 1), .lit (.int 1), rfl, rfl⟩⟩
+
+example : Nonempty (DeadlockWitness sysDeadlock 256 1) :=
+  ⟨.refusedSend deadB 1 (deadB.mailbox) rfl rfl
+    Morph.Executable.Context.empty
+    ⟨.lit (.int 0), .lit (.int 2), rfl, rfl⟩⟩
 
 end Morph.ActorProgress
