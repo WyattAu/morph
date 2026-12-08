@@ -17,6 +17,24 @@ import Morph.Specs.CommonTypes
 
 None at this time.
 
+## Classification against the store authority (ADR-037)
+
+`Morph.Memory` is the authoritative store; this spec model is a
+*projection* of it (`project : Morph.Memory → Memory`, Lemmas.lean).
+The 34 Lemmas.lean lemmas classify as:
+
+* **Bridged to the authority (7)** — `write_after_free_noop`,
+  `projectBlock_wellformed`, `project_mem`, `freeBlock_not_allocated`,
+  `project_free_fst`, `project_free_none`, `read_after_morph_free_none`:
+  their statements reference `Morph.Memory`/`project` directly.
+* **Spec-standalone (27)** — facts about the projected model's own
+  structure (ref counting, alias reflexivity, access bounds, the
+  safety invariant): they keep their meaning under `project` and are
+  consumed as spec-level lemmas, not as claims about the store.
+
+No lemma is deleted; the classification is the explicit verdict
+ADR-037 requires.
+
 -/
 
 namespace Morph.Specs.MemoryModel
