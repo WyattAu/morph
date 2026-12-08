@@ -804,6 +804,25 @@ some f → f.name = fid`) is the only supporting fact needed.
   right-nesting (inspect the goal's assoc); a `mutual` block cannot mix
   defs and theorems.
 
+## Landed: the heap view — ADR-037's bridge (6b2982c, 2026-12-08)
+
+- `Morph/HeapView.lean`: `HeapView h m` (the Heap↔Memory agreement:
+  `h.length = m.nextBlockId`; each heap entry has a memory block with the
+  same id, size, and alive↔allocated; the memory's ids distinct and
+  below the fresh id), `heapAlloc_view`/`heapFree_view` (allocation and
+  deallocation preserve it), and the block-list tools
+  (`mem_of_findBlock?`, `findBlock?_isSome_of_mem`,
+  `eq_of_mem_of_id_eq`, the update-block membership pair).
+- The MemoryModel classification recorded in its header: 7 lemmas
+  bridged to `Morph.Memory` (project-referencing), 27 spec-standalone.
+  No lemma deleted — the explicit verdict ADR-037 requires.
+- The environment note: `.lake` was lost mid-session (the flapping tree /
+  cache reaping); recovered by symlinking the pinned package clones from
+  an existing worktree (/home/wyatt/morph-wt) and rebuilding the project
+  library (501 jobs).
+- Gates: the Morph library build exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
