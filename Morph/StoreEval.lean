@@ -153,6 +153,65 @@ theorem evalStore_frame (fuel : Nat) (m : Memory) (ctx : Context)
   | succ fuel =>
       cases e <;> simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
 
+/-! ## The capability facts (the OCap groundwork) -/
+
+/-- **Creation mints a live location**: any location `refCreate` returns
+names a block that exists in the resulting store — authority is only
+ever minted, never fabricated. -/
+theorem refCreate_loc_live (fuel : Nat) (m : Memory) (ctx : Context)
+    (a : Expr) (cap : Morph.Core.Capability) (t : Morph.Core.Typ)
+    (v : Expr) (m' : Memory)
+    (heval : evalStore (fuel + 1) m ctx (.refCreate a cap t) = some (v, m')) :
+    ∀ id, v = .lit (.loc id) → ∃ b, m'.getBlock? ⟨id⟩ = some b := by
+  intro id hid
+  unfold evalStore at heval
+  cases hsub : evalStore fuel m ctx a with
+  | none => simp [hsub] at heval
+  | some avm1 =>
+      obtain ⟨av, m1⟩ := avm1
+      cases av with
+      | lit val =>
+          simp [hsub] at heval
+          obtain ⟨hv, hm'⟩ := heval
+          -- the fresh id and the allocation's shape (kernel-computed)
+          have hbid : (m1.allocate 1 1).2 = ⟨m1.nextBlockId⟩ := rfl
+          have hblocks : (m1.allocate 1 1).1.blocks =
+              (⟨m1.nextBlockId⟩, Block.make ⟨m1.nextBlockId⟩ 1 1) ::
+                m1.blocks := rfl
+          have hid'' : v = .lit (.loc m1.nextBlockId) := by
+            rw [← hv]
+            rfl
+          have hid' : id = m1.nextBlockId := by
+            rw [hid''] at hid
+            injection hid with h3
+            injection h3 with h4
+            exact h4.symm
+          subst hid'
+          subst hm'
+          refine ⟨Block.make ⟨m1.nextBlockId⟩ 1 1, ?_⟩
+          show Memory.findBlock? (m1.allocate 1 1).1.blocks ⟨m1.nextBlockId⟩ =
+            some (Block.make ⟨m1.nextBlockId⟩ 1 1)
+          rw [hblocks]
+          simp [Memory.findBlock?]
+      | _ => simp [hsub] at heval
+
+/-- **Casting keeps the location**: `refCast` returns the operand's value
+and store verbatim — it re-tags, it never moves. -/
+theorem refCast_eq (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
+    (cap : Morph.Core.Capability) (v : Expr) (m' : Memory)
+    (heval : evalStore (fuel + 1) m ctx (.refCast a cap) = some (v, m')) :
+    evalStore fuel m ctx a = some (v, m') := by
+  unfold evalStore at heval
+  cases hsub : evalStore fuel m ctx a with
+  | none => simp [hsub] at heval
+  | some avm1 =>
+      obtain ⟨av, m1⟩ := avm1
+      simp [hsub] at heval
+      obtain ⟨hv, hm'⟩ := heval
+      subst hv
+      subst hm'
+      rfl
+
 /-! ## The executable pins -/
 
 /-- Creating a reference allocates a fresh block and yields its location. -/

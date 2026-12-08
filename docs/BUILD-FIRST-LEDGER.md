@@ -874,6 +874,20 @@ some f → f.name = fid`) is the only supporting fact needed.
   file (the overwrite was caught by the build and reverted via git).
 - Gates: Morph library 502 jobs exit 0, 0 sorries.
 
+## Landed: the OCap groundwork + ADR-041 (2026-12-08)
+
+- `refCreate_loc_live` (StoreEval): any location a creation returns
+  names a live block — authority is only minted, never fabricated.
+- `refCast_eq`: casting returns the operand's value and store verbatim
+  — it re-tags, it never moves.
+- **ADR-041**: the OCap bridge's three steps — (1) the no-ambient-
+  authority facts (landed), (2) the per-block capability record as an
+  authority extension with the typed ABI (open decision), (3) the OCap
+  noninterference over `evalStore` (the last Stage-D item, consuming
+  D5's taint engine).
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
