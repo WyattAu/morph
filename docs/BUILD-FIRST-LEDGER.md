@@ -776,6 +776,34 @@ some f → f.name = fid`) is the only supporting fact needed.
   same evaluation, any program, any fuel).
 - Gates: full Lean suite exit 0, 0 sorries, 22/22 native, 30/30 corpus.
 
+## Landed: the D5 statement — first-order noninterference (8078d96, 2026-12-08)
+
+- `FirstOrder`: the fragment excluding `lam`/`app`/`pipe` (the
+  closure-soundness finding: a closure's free references resolve at the
+  call site) and `match_` (pattern bindings carry the scrutinee VALUE's
+  taint). `forLoop`/`let_` stay (the pushed values are equal across the
+  runs by the sub-agreement).
+- `fvars` (mutual with `fvarsList`/`fvarsBranches`): the static
+  reference set; `fvarsList_mem`/`fvarsList_mpr` the membership bridge.
+- `CtxAgreeLow` (the pub-restricted agreement) + `CtxAgreeLow_pushBv`.
+- **`eval_low_agree`**: a first-order program whose references are all
+  pub evaluates identically from contexts agreeing on the pub bindings.
+  Fuel induction over the fragment; the pushed-binding arms recurse with
+  the low-agreement; the map-shaped arms via the membership-carrying
+  `mapM_agree`.
+- The executable pin: a pub-referencing arithmetic program under the
+  constant-pub policy.
+- The OCap side remains blocked on the store semantics (the
+  evaluator's ref arms are D-9 placeholders — the bridge lands with
+  Memory.lean's store). D6 is the maintainer sign-off process.
+- Gates: full Lean suite exit 0, 0 sorries, 22/22 native, 30/30 corpus.
+- Tactic lessons (new): `induction ... generalizing` RE-INTRODUCES the
+  generalized variables in each case (never `intro` them again);
+  `mapM_agree` needs the membership premise to scale to member-dependent
+  hypotheses; anonymous-constructor disjunctions need the exact
+  right-nesting (inspect the goal's assoc); a `mutual` block cannot mix
+  defs and theorems.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
