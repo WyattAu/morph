@@ -749,6 +749,33 @@ some f → f.name = fid`) is the only supporting fact needed.
   `FragmentIn` inductive is the scoping shape the induction consumes.
   Full record in ADR-036.
 
+## Landed: the D5 groundwork — the evaluator-agreement engine (2026-12-08)
+
+- `Morph/Noninterference.lean`: `CtxAgree` (the two-context agreement:
+  the bound-variable stacks equal + the free-variable bindings pairwise
+  equal per name), `CtxAgree_pushBv`/`_pushBvs` (the binding-discipline
+  preserved through the context-growth), `bind_congr`/`mapM_agree`
+  (the congruences), and **`eval_agree`** — the two-run agreement: for
+  agreeing contexts, the evaluator returns the same value for the same
+  expression, at the same fuel. The proof is the fuel induction over
+  the full evaluator (28 arms); the non-structural `forLoop`/`match_`
+  recursions are exactly what the fuel induction carries (the term
+  induction cannot — those arms recurse at the same term-size).
+- **The closure-soundness finding** (recorded; shapes the taint-side
+  next slice): static reference-tracking noninterference is UNSOUND
+  for higher-order closures — a closure's free references resolve at
+  the CALL site, so a low-tainted `f(x)` can differ across
+  high-binding-differing contexts through the closure body. The sound
+  taint-path: the first-order fragment (no `lam`/`app`/`pipe`), where
+  the static references bound the reads. The next D5 slice lands
+  `FirstOrder` + the refs-restricted low-agreement theorem over it,
+  consuming `eval_agree` verbatim.
+- The OCap side: the evaluator's ref-arms are D-9 placeholders (loc 0 /
+  unit); the OCap bridge waits for the store semantics.
+- Pins: the executable agreement pins (pairwise-equal bindings give the
+  same evaluation, any program, any fuel).
+- Gates: full Lean suite exit 0, 0 sorries, 22/22 native, 30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

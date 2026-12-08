@@ -60,7 +60,14 @@
 
 ## Explicitly out of 1.0
 
-- Actors / concurrency (Stage D — ADR-033, the invariant memo's
+- Actors / concurrency (Stage D — the delivery pump + the send-form
+  dispatch + the D4 deadlock bridge + the D5 agreement engine all
+  LANDED and verified post-`334fe38`; they stay OUT of the frozen
+  surface per this list — the frozen I/O surface is unchanged,
+  22/22 native / 30/30 corpus re-verified at every Stage-D landing.
+  Stage-D remainder: D5's taint-side first-order noninterference
+  (the soundness finding recorded in the ledger), D6's maintainer
+  sign-off — ADR-033, the invariant memo's
   A/B/C decision is pending; lands after the freeze, in 1.x).
 - `match`, closures in argument position, nested calls in any
   argument position, unary minus, float/pointer source syntax.
