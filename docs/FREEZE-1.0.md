@@ -1,12 +1,15 @@
 # Morph 1.0 freeze list
 
-- Status: Proposed freeze (2026-12-05). Items here are what `1.0`
-  guarantees; everything else is explicitly out.
+- Status: **Proposed freeze, sign-off-ready** (2026-12-05; evidence
+  re-verified 2026-12-08 at `85fa5cf`). Items here are what `1.0`
+  guarantees; everything else is explicitly out. The sign-off is the
+  maintainer's; the checklist below is the package for it.
 - Evidence base: the gates below ran at commit `334fe38`
   (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0);
-  re-verified green at `cc76c5e` (22/22 native, 30/30 corpus, 0 sorry,
-  full Lean suite exit 0 — the actor-model delivery pump landed outside
-  the frozen surface, see the out-of-1.0 list).
+  re-verified green at `85fa5cf` (22/22 native, 30/30 corpus, 0 sorry,
+  full Lean suite exit 0) — every Stage-D landing since (`cc76c5e`,
+  `4327e94`, `91d7847`, `a287e0b`, `8078d96`) verified outside the
+  frozen surface, see the out-of-1.0 list.
 
 ## The verified core (frozen)
 
@@ -74,3 +77,22 @@
 - The paren-comma multi-actual call form (parser gap — fix lands
   with the 1.x frontend pass).
 - stdlib growth beyond the builtin set above (len, slices, …).
+
+## Sign-off checklist (the D6 package)
+
+The decisions a sign-off needs (the maintainer's), each with its
+evidence already in the tree:
+
+- [ ] **The frozen surface is the list above** — the I/O builtin set and
+  the call-fragment core theorems. Evidence: the differential gates
+  (22/22, 30/30) and the Lean suite (exit 0, 0 sorries) at `85fa5cf`.
+- [ ] **The out-of-1.0 list is accepted** — actors (Stage D landings
+  documented, ADR-033/034/035/036/038), `match`, closures in argument
+  position, unary minus, the paren-comma form, stdlib growth.
+- [ ] **The pilot criteria** — D6's process item: who the 1.0 pilots
+  are and what they must run (the conformance harness is
+  `tests/codegen`).
+- [ ] **The 1.x frontier order** — the recommended track:
+  (a) ADR-037's store authority (the D-9 decision; unblocks D1/D2/D5-OCap),
+  (b) ADR-038's linear usage types (the send/recv discipline),
+  (c) the parser gap + stdlib growth.
