@@ -858,6 +858,22 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Recorded: D2's agreement (ADR-040) + a correction (2026-12-08)
+
+- D2 was already COMPLETE in the tree (S8): `Morph/BorrowHeap.lean`'s
+  projection (`heapOf : Provenances → Option Memory`) and
+  `wfBorrow_heapSafe_of_projection` (a projected heap is `HeapSafe`),
+  premise-free in the core. An earlier ADR-040 draft proposed a
+  redundant resolution relation without reading the module first; the
+  ADR now records the actual decision.
+- The stage-1 finding (recorded): `WFBorrow` holds of EVERY loan list
+  (`WFBorrow_of_any`) — the distinctness premise is vacuous at stage 1;
+  the NLL kill (stage 2) is what makes it real. Open, named.
+- The lesson (again, in the ledger): read the target module before
+  writing a "new" one — `Morph/BorrowHeap.lean` was an existing tracked
+  file (the overwrite was caught by the build and reverted via git).
+- Gates: Morph library 502 jobs exit 0, 0 sorries.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
