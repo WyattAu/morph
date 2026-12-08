@@ -823,6 +823,23 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: the Morph library build exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the D1 memory core + the store-threading decision (2026-12-08)
+
+- `Memory.readByte`/`Memory.writeByte` (the authority's accessors; the
+  write is gated on allocation — a freed block is unwritable, the
+  unreadability contract's twin).
+- `writeByte_preserves` (+ `findBlock?_all`): the missing leg of
+  `HeapSafe`'s preservation trio — allocate, free, write all
+  preserved.
+- **ADR-039**: the store threading decision — `evalWithFuel` stays
+  pure; a store-aware `evalStore` lives beside it over the `RefStmts`
+  fragment, bridged by the frame lemma (`evalStore = evalWithFuel` with
+  the store threaded unchanged outside the fragment). The alternatives
+  (store parameter, state monad, store-in-context, global mutable)
+  rejected with reasons.
+- Gates: the Morph library build exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

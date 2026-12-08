@@ -198,6 +198,28 @@ def contains (m : Memory) (id : Core.BlockId) : Bool :=
 def getBlock? (m : Memory) (id : Core.BlockId) : Option Block :=
   findBlock? m.blocks id
 
+/-- Read a byte from a block: `none` outside the block or for a missing
+id (the bounds-checked accessor). -/
+def readByte (m : Memory) (id : Core.BlockId) (offset : Nat) : Option MemByte :=
+  match getBlock? m id with
+  | some block =>
+      if offset < block.size then some (Block.read block offset) else none
+  | none => none
+
+/-- Write a byte into an allocated block: outside the block, on a freed
+block, or for a missing id it is a no-op. A freed block is unwritable
+(the unreadability contract's twin) \u2014 which is exactly what makes the
+write `HeapSafe`-preserving (the scrub clause is vacuous for allocated
+blocks). -/
+def writeByte (m : Memory) (id : Core.BlockId) (offset : Nat) (byte : MemByte) :
+    Memory :=
+  match getBlock? m id with
+  | some block =>
+      if block.isAllocated && offset < block.size then
+        { m with blocks := updateBlock m.blocks id (Block.write block offset byte) }
+      else m
+  | none => m
+
 end Memory
 
 /-!

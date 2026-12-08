@@ -225,5 +225,49 @@ theorem free_preserves (m : Memory) (id : Core.BlockId)
       updateBlock_ids _ _ _ _ hi⟩
   · exact ⟨hb, hs, hi⟩
 
+/-- A found block satisfies any block predicate the pool satisfies. -/
+theorem findBlock?_all {bs : List (Core.BlockId × Block)} {id : Core.BlockId}
+    {b : Block} (P : Block → Bool) (hf : Memory.findBlock? bs id = some b)
+    (hall : (bs.all fun p => P p.2) = true) : P b = true := by
+  induction bs with
+  | nil => simp [Memory.findBlock?] at hf
+  | cons hd tl ih =>
+      obtain ⟨bid, b'⟩ := hd
+      unfold Memory.findBlock? at hf
+      simp only [List.find?_cons] at hf
+      simp only [List.all_cons, Bool.and_eq_true] at hall
+      split at hf
+      · have h2 : b' = b := by simpa using hf
+        subst h2
+        exact hall.1
+      · exact ih hf hall.2
+
+/-- Writing preserves `HeapSafe`: the written block stays backed (writes
+preserve backing), stays scrubbed (only allocated blocks are written,
+and an allocated block's scrub clause is vacuous), and every id stays
+below the cursor. -/
+theorem writeByte_preserves (m : Memory) (id : Core.BlockId) (off : Nat)
+    (byte : MemByte) (h : Memory.HeapSafe m) :
+    Memory.HeapSafe (m.writeByte id off byte) := by
+  obtain ⟨hb, hs, hi⟩ := h
+  unfold Memory.writeByte
+  split
+  · rename_i block hfind
+    split
+    · rename_i hcond
+      have halloc : block.isAllocated = true := (Bool.and_eq_true ..).mp hcond |>.1
+      have e : ({ m with blocks :=
+          Memory.updateBlock m.blocks id (Block.write block off byte) } :
+          Memory).blocks =
+          Memory.updateBlock m.blocks id (Block.write block off byte) := rfl
+      unfold Memory.HeapSafe
+      rw [e]
+      exact ⟨updateBlock_all _ _ (write_backed _ _ _
+          (findBlock?_all _ hfind hb)) _ _ hb,
+        updateBlock_all _ _ (write_scrubbed_of_allocated _ _ _ halloc) _ _ hs,
+        updateBlock_ids _ _ _ _ hi⟩
+    · exact ⟨hb, hs, hi⟩
+  · exact ⟨hb, hs, hi⟩
+
 end Morph.Proofs.Memory
 
