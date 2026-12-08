@@ -840,6 +840,24 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: the Morph library build exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the store-aware evaluator (ADR-039's landing head, 2026-12-08)
+
+- `Morph/StoreEval.lean`: `hasRef` (the store-touch detector, mutual
+  over lists/branches), `RefStmts` (the store fragment: the ref
+  constructors nested over fragment members, the pure leaves),
+  `valueToByte` (the first slice's encoding: the integer's low byte,
+  booleans 0/1, else undefined), and `evalStore` (the store-threaded
+  evaluator: the five ref arms over the authority's accessors, the
+  pure leaves, the catch-all delegation).
+- **`evalStore_frame`**: for store-free expressions, `evalStore` is
+  the pure evaluator with the store threaded unchanged — the bridge
+  that keeps every existing theorem's scope (proved wholesale by cases
+  on the expression, the ref constructors excluded by `hasRef`).
+- Executable pins: create → the fresh location; store-then-read → the
+  byte roundtrips; free → the block is no longer allocated.
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
