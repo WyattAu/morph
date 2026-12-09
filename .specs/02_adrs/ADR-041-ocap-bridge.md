@@ -77,3 +77,16 @@ engine (`eval_agree`/`eval_low_agree`).
   rights; the `AccessGraph` instantiation).
 - The 1.0 freeze is unaffected: the OCap work is outside the frozen
   surface (FREEZE-1.0's out-of-1.0 list).
+
+## Landing record (2026-12-09)
+
+Step 2 landed as ADR-042 (the per-block rights record, the gated
+accessors, the cast attenuation, `evalStore_rights_mono`). Step 3 landed
+in its closed-fragment form: `evalStore_ocap_ni` — a strict-fragment
+program has no ambient authority (it names only blocks it mints, at ids
+from the initial cursor upward), so two stores agreeing on the attacker's
+blocks `S` (all below the cursor) and starting at the same cursor return
+the same value with `S` untouched, by the two-run bisimulation
+`evalStore_ocap_ni_aux`. The open extension is the attacker *context*
+(the taint engine's `eval_low_agree` axis): the closed fragment has none
+by construction.

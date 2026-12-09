@@ -222,7 +222,7 @@ location to exactly `[cap]` (the attenuation). -/
 theorem castAt_spec {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
     {v : Expr} {m' : Memory} (h : castAt av m cap = some (v, m')) :
     v = av ∧
-      (m' = m ∨ ∃ id b, m.getBlock? ⟨id⟩ = some b ∧
+      (m' = m ∨ ∃ id b, av = .lit (.loc id) ∧ m.getBlock? ⟨id⟩ = some b ∧
         b.rights.contains cap = true ∧
         m' = { m with blocks := (Memory.updateBlock m.blocks ⟨id⟩
           ({ b with rights := [cap] } : Block)) }) := by
@@ -240,7 +240,7 @@ theorem castAt_spec {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
                   simp only [hb, hc] at h
                   injection h with h1
                   injection h1 with h2 h3
-                  exact ⟨h2.symm, Or.inr ⟨id, b, hb, hc, h3.symm⟩⟩
+                  exact ⟨h2.symm, Or.inr ⟨id, b, rfl, hb, hc, h3.symm⟩⟩
       | _ =>
           unfold castAt at h
           simp only [Option.some.injEq, Prod.mk.injEq] at h
@@ -257,7 +257,7 @@ theorem castAt_getBlock? {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
       ∃ b', m'.getBlock? id = some b' := by
   obtain ⟨-, hm⟩ := castAt_spec h
   intro id b hb
-  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  rcases hm with rfl | ⟨id0, b0, _, hb0, hcont, rfl⟩
   · exact ⟨b, hb⟩
   · by_cases hid : id = ⟨id0⟩
     · subst hid
@@ -641,7 +641,7 @@ theorem evalStore_loc_live (fuel : Nat) :
           obtain ⟨hv, hm'⟩ := castAt_spec hcast
           subst hv
           refine ⟨?_, ?_⟩
-          · rcases hm' with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+          · rcases hm' with rfl | ⟨id0, b0, _, hb0, hcont, rfl⟩
             · exact hb1
             · intro id hid
               obtain ⟨b, hb⟩ := hb1 id hid
@@ -797,7 +797,7 @@ theorem IdsFresh_castAt {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
     (hf : IdsFresh m) : IdsFresh m' := by
   obtain ⟨-, hm⟩ := castAt_spec h
   intro id b' hb'
-  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  rcases hm with rfl | ⟨id0, b0, _, hb0, hcont, rfl⟩
   · exact hf id b' hb'
   · have hnext : ({ m with blocks := (Memory.updateBlock m.blocks ⟨id0⟩
         ({ b0 with rights := [cap] } : Block)) } : Memory).nextBlockId =
@@ -862,7 +862,7 @@ theorem castAt_rights {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
     RightsMono m m' := by
   obtain ⟨-, hm⟩ := castAt_spec h
   intro id b hb
-  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  rcases hm with rfl | ⟨id0, b0, _, hb0, hcont, rfl⟩
   · exact ⟨b, hb, List.Sublist.refl _⟩
   · by_cases hid : id = ⟨id0⟩
     · rw [hid] at hb ⊢
@@ -993,6 +993,527 @@ theorem evalStore_rights_mono (fuel : Nat) :
           obtain ⟨av, m1, hsub, hcast⟩ := refCast_spec fuel m ctx a cap v m' heval
           obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
           exact ⟨IdsFresh_castAt hcast hf1, RightsMono.trans hrm1 (castAt_rights hcast)⟩
+
+/-! ## OCap noninterference (ADR-041 step 3) -/
+
+/-- Agreement of two stores on a set of block ids. -/
+def AgreeOn (A : Core.BlockId → Prop) (m1 m2 : Memory) : Prop :=
+  ∀ id, A id → m1.getBlock? id = m2.getBlock? id
+
+/-- The OCap observation relation: the stores agree wherever the program
+could look — at and above the initial cursor (all that a strict program
+can name) and on the attacker's blocks. -/
+def OCapBisim (next0 : Nat) (S : Core.BlockId → Prop) (m1 m2 : Memory) : Prop :=
+  m1.nextBlockId = m2.nextBlockId ∧
+  next0 ≤ m1.nextBlockId ∧
+  AgreeOn (fun id => next0 ≤ id.id ∨ S id) m1 m2
+
+/-- A block of `S` is never the minted id. -/
+theorem ne_of_S_of_minted {S : Core.BlockId → Prop} {next0 : Nat}
+    (hS : ∀ id, S id → id.id < next0) {id t : Core.BlockId} (hid : S id)
+    (ht : next0 ≤ t.id) : id ≠ t := by
+  intro h
+  rw [h] at hid
+  exact absurd (hS _ hid) (Nat.not_lt.mpr ht)
+
+/-- The read agrees whenever the block does. -/
+theorem readByte_agree {m1 m2 : Memory} {id : Core.BlockId} {off : Nat}
+    (h : m1.getBlock? id = m2.getBlock? id) :
+    m1.readByte id off = m2.readByte id off := by
+  unfold Memory.readByte
+  rw [h]
+
+/-- The written store's view at its own id. -/
+theorem writeByte_getBlock?_self (m : Memory) (id : Core.BlockId) (off : Nat)
+    (byte : MemByte) :
+    (m.writeByte id off byte).getBlock? id =
+      (m.getBlock? id).map (fun b =>
+        if b.isAllocated && b.canWrite && off < b.size then Block.write b off byte else b) := by
+  unfold Memory.writeByte
+  split
+  · rename_i block hfind
+    split
+    · rename_i hcond
+      rw [getBlock?_updateBlock_eq, hfind]
+      show some (Block.write block off byte) =
+        some (if block.isAllocated && block.canWrite && off < block.size then
+          Block.write block off byte else block)
+      rw [if_pos hcond]
+    · rename_i hcond
+      rw [show m.getBlock? id = some block from hfind]
+      show some block =
+        some (if block.isAllocated && block.canWrite && off < block.size then
+          Block.write block off byte else block)
+      rw [if_neg hcond]
+  · rename_i hfind
+    rw [show m.getBlock? id = none from hfind]
+    rfl
+
+/-- The written store's view elsewhere. -/
+theorem writeByte_getBlock?_ne (m : Memory) {id id' : Core.BlockId}
+    (h : id' ≠ id) (off : Nat) (byte : MemByte) :
+    (m.writeByte id off byte).getBlock? id' = m.getBlock? id' := by
+  unfold Memory.writeByte
+  split
+  · rename_i block hfind
+    split
+    · rw [getBlock?_updateBlock_ne _ _ _ h]
+    · rfl
+  · rfl
+
+/-- The freed store's view at its own id. -/
+theorem free_getBlock?_self (m : Memory) (id : Core.BlockId) :
+    (m.free id).getBlock? id = (m.getBlock? id).map Block.freeBlock := by
+  unfold Memory.free
+  split
+  · rename_i block hfind
+    rw [getBlock?_updateBlock_eq]
+    rw [show m.getBlock? id = some block from hfind]
+    rfl
+  · rename_i hfind
+    rw [show m.getBlock? id = none from hfind]
+    rfl
+
+/-- The freed store's view elsewhere. -/
+theorem free_getBlock?_ne (m : Memory) {id id' : Core.BlockId} (h : id' ≠ id) :
+    (m.free id).getBlock? id' = m.getBlock? id' := by
+  unfold Memory.free
+  split
+  · rw [getBlock?_updateBlock_ne _ _ _ h]
+  · rfl
+
+/-- The cast's view at its own location. -/
+theorem castAt_getBlock?_self {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (hcast : castAt av m cap = some (v, m')) {id : Nat}
+    (hav : av = .lit (.loc id)) :
+    m'.getBlock? ⟨id⟩ =
+      (m.getBlock? ⟨id⟩).map (fun b => ({ b with rights := [cap] } : Block)) := by
+  subst hav
+  unfold castAt at hcast
+  dsimp only at hcast
+  split at hcast
+  · rename_i b hb
+    split at hcast
+    · rename_i hcont
+      injection hcast with h1
+      injection h1 with h2 h3
+      rw [← h3, getBlock?_updateBlock_eq, hb]
+      rfl
+    · rename_i hcont
+      simp at hcast
+  · simp at hcast
+
+/-- The cast's view elsewhere. -/
+theorem castAt_getBlock?_ne {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (hcast : castAt av m cap = some (v, m')) {id : Nat}
+    (hav : av = .lit (.loc id)) {id' : Core.BlockId} (hne : id' ≠ ⟨id⟩) :
+    m'.getBlock? id' = m.getBlock? id' := by
+  subst hav
+  unfold castAt at hcast
+  dsimp only at hcast
+  split at hcast
+  · rename_i b hb
+    split at hcast
+    · rename_i hcont
+      injection hcast with h1
+      injection h1 with h2 h3
+      rw [← h3, getBlock?_updateBlock_ne _ _ _ hne]
+    · rename_i hcont
+      simp at hcast
+  · simp at hcast
+
+/-- Allocation keeps the observation relation. -/
+theorem OCapBisim.allocate {next0 : Nat} {S : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : OCapBisim next0 S m1 m2) (size alignment : Nat) :
+    OCapBisim next0 S (m1.allocate size alignment).1 (m2.allocate size alignment).1 := by
+  obtain ⟨hnext, hge, hag⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · show m1.nextBlockId + 1 = m2.nextBlockId + 1
+    rw [hnext]
+  · show next0 ≤ m1.nextBlockId + 1
+    exact Nat.le_trans hge (Nat.le_succ _)
+  · intro id hidA
+    show Memory.findBlock? ((⟨m1.nextBlockId⟩, Block.make ⟨m1.nextBlockId⟩ size alignment) ::
+        m1.blocks) id =
+      Memory.findBlock? ((⟨m2.nextBlockId⟩, Block.make ⟨m2.nextBlockId⟩ size alignment) ::
+        m2.blocks) id
+    by_cases hh : id = ⟨m1.nextBlockId⟩
+    · subst hh
+      rw [hnext]
+      rw [findBlock?_cons_self, findBlock?_cons_self]
+    · rw [findBlock?_cons_ne (id := id) (Ne.symm hh)]
+      rw [← hnext]
+      rw [findBlock?_cons_ne (id := id) (Ne.symm hh)]
+      exact hag id hidA
+
+/-- Writing keeps the observation relation (at a minted id). -/
+theorem OCapBisim.writeByte {next0 : Nat} {S : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : OCapBisim next0 S m1 m2) {id : Core.BlockId} (hid : next0 ≤ id.id)
+    (off : Nat) (byte : MemByte) :
+    OCapBisim next0 S (m1.writeByte id off byte) (m2.writeByte id off byte) := by
+  obtain ⟨hnext, hge, hag⟩ := h
+  have hagid : m1.getBlock? id = m2.getBlock? id := hag id (Or.inl hid)
+  have e1 : (m1.writeByte id off byte).nextBlockId = m1.nextBlockId := by
+    unfold Memory.writeByte
+    split
+    · split <;> rfl
+    · rfl
+  have e2 : (m2.writeByte id off byte).nextBlockId = m2.nextBlockId := by
+    unfold Memory.writeByte
+    split
+    · split <;> rfl
+    · rfl
+  refine ⟨?_, ?_, ?_⟩
+  · rw [e1, e2, hnext]
+  · rw [e1]
+    exact hge
+  · intro id' hidA
+    by_cases heq : id' = id
+    · subst heq
+      rw [writeByte_getBlock?_self, writeByte_getBlock?_self, hagid]
+    · rw [writeByte_getBlock?_ne _ heq, writeByte_getBlock?_ne _ heq]
+      exact hag id' hidA
+
+/-- Freeing keeps the observation relation (at a minted id). -/
+theorem OCapBisim.free {next0 : Nat} {S : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : OCapBisim next0 S m1 m2) {id : Core.BlockId} (hid : next0 ≤ id.id) :
+    OCapBisim next0 S (m1.free id) (m2.free id) := by
+  obtain ⟨hnext, hge, hag⟩ := h
+  have hagid : m1.getBlock? id = m2.getBlock? id := hag id (Or.inl hid)
+  have e1 : (m1.free id).nextBlockId = m1.nextBlockId := by
+    unfold Memory.free
+    split <;> rfl
+  have e2 : (m2.free id).nextBlockId = m2.nextBlockId := by
+    unfold Memory.free
+    split <;> rfl
+  refine ⟨?_, ?_, ?_⟩
+  · rw [e1, e2, hnext]
+  · rw [e1]
+    exact hge
+  · intro id' hidA
+    by_cases heq : id' = id
+    · subst heq
+      rw [free_getBlock?_self, free_getBlock?_self, hagid]
+    · rw [free_getBlock?_ne _ heq, free_getBlock?_ne _ heq]
+      exact hag id' hidA
+
+/-- A cast at a missing block refuses. -/
+theorem castAt_eq_none_of_getBlock?_none {av : Expr} {m : Memory}
+    {cap : Morph.Core.Capability} {id : Nat} (hav : av = .lit (.loc id))
+    (h : m.getBlock? ⟨id⟩ = none) : castAt av m cap = none := by
+  subst hav
+  unfold castAt
+  dsimp only
+  rw [h]
+
+/-- A cast to an unheld capability refuses. -/
+theorem castAt_eq_none_of_contains_false {av : Expr} {m : Memory}
+    {cap : Morph.Core.Capability} {id : Nat} {b : Block}
+    (hav : av = .lit (.loc id)) (hb : m.getBlock? ⟨id⟩ = some b)
+    (hc : b.rights.contains cap = false) : castAt av m cap = none := by
+  subst hav
+  unfold castAt
+  dsimp only
+  rw [hb]
+  dsimp only
+  rw [hc]
+  simp
+
+/-- The cast keeps the observation relation (its location is minted). -/
+theorem OCapBisim.castAt_step {next0 : Nat} {S : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : OCapBisim next0 S m1 m2) {av : Expr} {cap : Morph.Core.Capability}
+    (hloc : ∀ id, av = .lit (.loc id) → next0 ≤ id) :
+    ∀ v m1', castAt av m1 cap = some (v, m1') →
+      ∃ m2', castAt av m2 cap = some (v, m2') ∧ OCapBisim next0 S m1' m2' := by
+  obtain ⟨hnext, hge, hag⟩ := h
+  intro v m1' hcast1
+  cases hav : av with
+  | lit val =>
+      cases val with
+      | loc id =>
+          have hid : next0 ≤ id := hloc id (by rw [hav])
+          have hagid : m1.getBlock? ⟨id⟩ = m2.getBlock? ⟨id⟩ := hag _ (Or.inl hid)
+          have hv : v = .lit (.loc id) := by
+            have hva : v = av := (castAt_spec hcast1).1
+            rw [hva, hav]
+          subst hv
+          have h1 := castAt_getBlock?_self hcast1 (id := id) hav
+          rw [hagid] at h1
+          cases hz : m2.getBlock? ⟨id⟩ with
+          | none =>
+              have hnone : m1.getBlock? ⟨id⟩ = none := by rw [hagid, hz]
+              rw [castAt_eq_none_of_getBlock?_none hav hnone] at hcast1
+              cases hcast1
+          | some b2 =>
+              rw [hz] at h1
+              cases hc : b2.rights.contains cap with
+              | false =>
+                  have hb1 : m1.getBlock? ⟨id⟩ = some b2 := by rw [hagid, hz]
+                  rw [castAt_eq_none_of_contains_false hav hb1 hc] at hcast1
+                  cases hcast1
+              | true =>
+                  have hcast2 : castAt (.lit (.loc id)) m2 cap = some (.lit (.loc id),
+                      { m2 with blocks := (Memory.updateBlock m2.blocks ⟨id⟩
+                        ({ b2 with rights := [cap] } : Block)) }) := by
+                    unfold castAt
+                    dsimp only
+                    rw [hz]
+                    dsimp only
+                    rw [hc]
+                    simp
+                  refine ⟨_, hcast2, ?_, ?_, ?_⟩
+                  · obtain ⟨-, hm1⟩ := castAt_spec hcast1
+                    rcases hm1 with rfl | ⟨id0, b0, hav0, hb0, hcont, rfl⟩ <;> exact hnext
+                  · obtain ⟨-, hm1⟩ := castAt_spec hcast1
+                    rcases hm1 with rfl | ⟨id0, b0, hav0, hb0, hcont, rfl⟩ <;> exact hge
+                  · intro id' hidA
+                    by_cases heq : id' = ⟨id⟩
+                    · subst heq
+                      rw [h1, getBlock?_updateBlock_eq, hz]
+                      rfl
+                    · obtain ⟨-, hm1⟩ := castAt_spec hcast1
+                      rcases hm1 with rfl | ⟨id0, b0, hav0, hb0, hcont, rfl⟩
+                      · rw [getBlock?_updateBlock_ne _ _ _ heq]
+                        exact hag id' hidA
+                      · have hid0 : id0 = id := by
+                          rw [hav] at hav0
+                          injection hav0 with hv0
+                          injection hv0 with hid
+                          exact hid.symm
+                        subst hid0
+                        rw [getBlock?_updateBlock_ne _ _ _ heq,
+                          getBlock?_updateBlock_ne _ _ _ heq]
+                        exact hag id' hidA
+      | _ =>
+          obtain ⟨hm, hdisj⟩ := castAt_spec hcast1
+          have hnone : ∀ id, av ≠ .lit (.loc id) := by
+            intro id hc
+            rw [hav] at hc
+            cases hc
+          refine ⟨m2, ?_, ?_⟩
+          · unfold castAt
+            rw [hm, hav]
+          · rcases hdisj with hm' | ⟨id, b, hav', -, -, -⟩
+            · rw [hm']
+              exact ⟨hnext, hge, hag⟩
+            · exact absurd hav' (hnone id)
+  | _ =>
+      obtain ⟨hm, hdisj⟩ := castAt_spec hcast1
+      have hnone : ∀ id, av ≠ .lit (.loc id) := by
+        intro id hc
+        rw [hav] at hc
+        cases hc
+      refine ⟨m2, ?_, ?_⟩
+      · unfold castAt
+        rw [hm, hav]
+      · rcases hdisj with hm' | ⟨id, b, hav', -, -, -⟩
+        · rw [hm']
+          exact ⟨hnext, hge, hag⟩
+        · exact absurd hav' (hnone id)
+
+/-- **OCap noninterference** (ADR-041 step 3, the closed fragment): a
+strict-fragment program has no ambient authority — it can only name
+blocks it mints itself, all at ids from the initial cursor upward. Two
+stores that agree on the attacker's blocks `S` (all below the cursor) and
+start at the same cursor therefore return the same value, and the
+attacker's blocks are untouched afterwards. -/
+theorem evalStore_ocap_ni_aux (next0 : Nat) (S : Core.BlockId → Prop)
+    (hS : ∀ id, S id → id.id < next0) (fuel : Nat) :
+    ∀ (m1 m2 : Memory) (ctx : Context) (e : Expr), RefStmtsStrict e →
+      OCapBisim next0 S m1 m2 → ∀ v1 m1' v2 m2',
+        evalStore fuel m1 ctx e = some (v1, m1') →
+        evalStore fuel m2 ctx e = some (v2, m2') →
+        v1 = v2 ∧ OCapBisim next0 S m1' m2' ∧
+          (∀ id, v1 = .lit (.loc id) → next0 ≤ id) := by
+  induction fuel with
+  | zero =>
+      intro m1 m2 ctx e hs hb v1 m1' v2 m2' he1 he2
+      simp [evalStore] at he1
+  | succ fuel ih =>
+      intro m1 m2 ctx e hs hb v1 m1' v2 m2' he1 he2
+      cases hs with
+      | lam n body =>
+          simp [evalStore] at he1
+          obtain ⟨rfl, rfl⟩ := he1
+          simp [evalStore] at he2
+          obtain ⟨rfl, rfl⟩ := he2
+          exact ⟨rfl, hb, fun id hid => by cases hid⟩
+      | none_ =>
+          simp [evalStore] at he1
+          obtain ⟨rfl, rfl⟩ := he1
+          simp [evalStore] at he2
+          obtain ⟨rfl, rfl⟩ := he2
+          exact ⟨rfl, hb, fun id hid => absurd hid (lit_none_ne_loc id)⟩
+      | lit val hv =>
+          simp [evalStore] at he1
+          obtain ⟨rfl, rfl⟩ := he1
+          simp [evalStore] at he2
+          obtain ⟨rfl, rfl⟩ := he2
+          exact ⟨rfl, hb, fun id hid => by
+            have h2 : val = .loc id := by injection hid
+            exact absurd h2 (hv id)⟩
+      | refCreate a cap t ha =>
+          unfold evalStore at he1 he2
+          cases h1 : evalStore fuel m1 ctx a with
+          | none => simp [h1] at he1
+          | some avm1 =>
+              obtain ⟨av1, m1a⟩ := avm1
+              cases h2 : evalStore fuel m2 ctx a with
+              | none => simp [h2] at he2
+              | some avm2 =>
+                  obtain ⟨av2, m2a⟩ := avm2
+                  obtain ⟨hvag, hbab, hloc⟩ := ih m1 m2 ctx a ha hb av1 m1a av2 m2a h1 h2
+                  subst hvag
+                  cases av1 with
+                  | lit val =>
+                      simp [h1] at he1
+                      obtain ⟨rfl, rfl⟩ := he1
+                      simp [h2] at he2
+                      obtain ⟨rfl, rfl⟩ := he2
+                      refine ⟨?_, OCapBisim.allocate hbab 1 1, ?_⟩
+                      · show Expr.lit (Core.Value.loc m1a.nextBlockId) =
+                          Expr.lit (Core.Value.loc m2a.nextBlockId)
+                        rw [hbab.1]
+                      · intro id hid
+                        injection hid with h3
+                        injection h3 with h4
+                        rw [← h4]
+                        exact hbab.2.1
+                  | _ => simp [h1] at he1
+      | refLoad a ha =>
+          unfold evalStore at he1 he2
+          cases h1 : evalStore fuel m1 ctx a with
+          | none => simp [h1] at he1
+          | some avm1 =>
+              obtain ⟨av1, m1a⟩ := avm1
+              cases h2 : evalStore fuel m2 ctx a with
+              | none => simp [h2] at he2
+              | some avm2 =>
+                  obtain ⟨av2, m2a⟩ := avm2
+                  obtain ⟨hvag, hbab, hloc⟩ := ih m1 m2 ctx a ha hb av1 m1a av2 m2a h1 h2
+                  subst hvag
+                  cases av1 with
+                  | lit val =>
+                      cases val with
+                      | loc id =>
+                          simp [h1] at he1
+                          simp [h2] at he2
+                          have hrb := readByte_agree (off := 0) (hbab.2.2 ⟨id⟩ (Or.inl (hloc id rfl)))
+                          rw [← hrb] at he2
+                          cases hz : m1a.readByte ⟨id⟩ 0 with
+                          | none => simp [hz] at he1
+                          | some byte =>
+                              simp [hz] at he1 he2
+                              obtain ⟨rfl, rfl⟩ := he1
+                              obtain ⟨rfl, rfl⟩ := he2
+                              exact ⟨rfl, hbab, fun id hid => absurd hid (lit_int_ne_loc _ id)⟩
+                      | _ => simp [h1] at he1
+                  | _ => simp [h1] at he1
+      | refStore a v0 t ha hv0 =>
+          unfold evalStore at he1 he2
+          cases h1 : evalStore fuel m1 ctx a with
+          | none => simp [h1] at he1
+          | some avm1 =>
+              obtain ⟨av1, m1a⟩ := avm1
+              cases h2 : evalStore fuel m2 ctx a with
+              | none => simp [h2] at he2
+              | some avm2 =>
+                  obtain ⟨av2, m2a⟩ := avm2
+                  obtain ⟨hvag, hbab, hloc⟩ := ih m1 m2 ctx a ha hb av1 m1a av2 m2a h1 h2
+                  subst hvag
+                  cases h3 : evalStore fuel m1a ctx v0 with
+                  | none => simp [h1, h3] at he1
+                  | some vvm2 =>
+                      obtain ⟨vv1, m1b⟩ := vvm2
+                      cases h4 : evalStore fuel m2a ctx v0 with
+                      | none => simp [h2, h4] at he2
+                      | some vvm2' =>
+                          obtain ⟨vv2, m2b⟩ := vvm2'
+                          obtain ⟨hvvg, hbb, -⟩ := ih m1a m2a ctx v0 hv0 hbab vv1 m1b vv2 m2b h3 h4
+                          subst hvvg
+                          cases av1 with
+                          | lit val =>
+                              cases val with
+                              | loc id =>
+                                  cases vv1 with
+                                  | lit val2 =>
+                                      simp [h1, h3] at he1
+                                      obtain ⟨rfl, rfl⟩ := he1
+                                      simp [h2, h4] at he2
+                                      obtain ⟨rfl, rfl⟩ := he2
+                                      exact ⟨rfl, OCapBisim.writeByte hbb (hloc id rfl) 0 _,
+                                        fun id hid => absurd hid (lit_unit_ne_loc id)⟩
+                                  | _ => simp [h1, h3] at he1
+                              | _ => simp [h1, h3] at he1
+                          | _ => simp [h1, h3] at he1
+      | refFree a ha =>
+          unfold evalStore at he1 he2
+          cases h1 : evalStore fuel m1 ctx a with
+          | none => simp [h1] at he1
+          | some avm1 =>
+              obtain ⟨av1, m1a⟩ := avm1
+              cases h2 : evalStore fuel m2 ctx a with
+              | none => simp [h2] at he2
+              | some avm2 =>
+                  obtain ⟨av2, m2a⟩ := avm2
+                  obtain ⟨hvag, hbab, hloc⟩ := ih m1 m2 ctx a ha hb av1 m1a av2 m2a h1 h2
+                  subst hvag
+                  cases av1 with
+                  | lit val =>
+                      cases val with
+                      | loc id =>
+                          simp [h1] at he1
+                          obtain ⟨rfl, rfl⟩ := he1
+                          simp [h2] at he2
+                          obtain ⟨rfl, rfl⟩ := he2
+                          exact ⟨rfl, OCapBisim.free hbab (hloc id rfl),
+                            fun id hid => absurd hid (lit_unit_ne_loc id)⟩
+                      | _ => simp [h1] at he1
+                  | _ => simp [h1] at he1
+      | refCast a cap ha =>
+          obtain ⟨av1, m1a, hsub1, hcast1⟩ := refCast_spec fuel m1 ctx a cap v1 m1' he1
+          obtain ⟨av2, m2a, hsub2, hcast2⟩ := refCast_spec fuel m2 ctx a cap v2 m2' he2
+          obtain ⟨hvag, hbab, hloc⟩ := ih m1 m2 ctx a ha hb av1 m1a av2 m2a hsub1 hsub2
+          rw [← hvag] at hcast2
+          obtain ⟨hv1, -⟩ := castAt_spec hcast1
+          subst hv1
+          obtain ⟨m2'', hcast2', hbis⟩ := OCapBisim.castAt_step hbab hloc v1 m1' hcast1
+          rw [hcast2'] at hcast2
+          injection hcast2 with hpair
+          injection hpair with hv2 hm2
+          subst hv2
+          subst hm2
+          exact ⟨rfl, hbis, hloc⟩
+/-- **OCap noninterference** (ADR-041 step 3, the closed fragment): a
+strict-fragment program has no ambient authority — it can only name
+blocks it mints itself, all at ids from the initial cursor upward. Two
+stores that agree on the attacker's blocks `S` (all below the cursor) and
+start at the same cursor therefore return the same value, and the
+attacker's blocks are untouched afterwards. -/
+theorem evalStore_ocap_ni (fuel : Nat) (S : Core.BlockId → Prop)
+    (m1 m2 : Memory) (ctx : Context) (e : Expr) (hs : RefStmtsStrict e)
+    (h1 : IdsFresh m1) (h2 : IdsFresh m2) (hnext : m1.nextBlockId = m2.nextBlockId)
+    (hS : ∀ id, S id → id.id < m1.nextBlockId) (hagree : AgreeOn S m1 m2)
+    (v1 m1' v2 m2') (he1 : evalStore fuel m1 ctx e = some (v1, m1'))
+    (he2 : evalStore fuel m2 ctx e = some (v2, m2')) :
+    v1 = v2 ∧ AgreeOn S m1' m2' := by
+  have hb : OCapBisim m1.nextBlockId S m1 m2 := by
+    refine ⟨hnext, Nat.le_refl _, ?_⟩
+    intro id hidA
+    rcases hidA with hid | hid
+    · have hz1 : m1.getBlock? id = none := by
+        cases hb1 : m1.getBlock? id with
+        | none => rfl
+        | some b => exact absurd (h1 id b hb1) (Nat.not_lt.mpr hid)
+      have hz2 : m2.getBlock? id = none := by
+        cases hb2 : m2.getBlock? id with
+        | none => rfl
+        | some b => exact absurd (h2 id b hb2) (Nat.not_lt.mpr (by rw [← hnext]; exact hid))
+      rw [hz1, hz2]
+    · exact hagree id hid
+  obtain ⟨hv, hb', -⟩ := evalStore_ocap_ni_aux m1.nextBlockId S hS fuel
+    m1 m2 ctx e hs hb v1 m1' v2 m2' he1 he2
+  exact ⟨hv, fun id hid => hb'.2.2 id (Or.inr hid)⟩
 
 /-! ## The executable pins -/
 

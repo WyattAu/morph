@@ -966,6 +966,32 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the OCap noninterference (ADR-041 step 3, the closed fragment, 2026-12-09)
+
+- `AgreeOn` (store agreement on a block set) and `OCapBisim` (agreement at
+  and above the initial cursor — everything a strict program can name — on
+  the attacker's blocks, plus cursor equality and its lower bound).
+- The store-operation bisimulations: `OCapBisim.allocate`, `.writeByte`,
+  `.free`, `.castAt_step` — each shows the two runs of the operation agree
+  on the observation relation, the cast through its attenuation spec.
+  Their supporting views: `readByte_agree`, `writeByte_getBlock?_self`/`_ne`,
+  `free_getBlock?_self`/`_ne`, `castAt_getBlock?_self`/`_ne`, and the
+  refusal facts `castAt_eq_none_of_getBlock?_none`/`_of_contains_false`.
+- **`evalStore_ocap_ni_aux`**: the two-run bisimulation over the strict
+  fragment by fuel induction — two bisimilar stores evaluating the same
+  program return the same value, stay bisimilar, and every returned
+  location is at or above the initial cursor (the minting bound the next
+  operation needs).
+- **`evalStore_ocap_ni`**: the statement. A strict-fragment program has no
+  ambient authority: it can only name blocks it mints itself. Two stores
+  that agree on the attacker's blocks `S` (all below the cursor) and start
+  at the same cursor return the same value, and `S` is untouched after.
+- `bind_some_spec` (a successful bind splits) and the strengthened
+  `castAt_spec` (the narrowed case names the location) as the cast's
+  reusable interface.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
