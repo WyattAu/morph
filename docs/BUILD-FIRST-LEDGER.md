@@ -1012,6 +1012,13 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the store-invariant bridge (2026-12-09)
+
+- `mem_of_getBlock?`: a block the store resolves is in its list.
+- `IdsFresh_of_heapSafe`: `HeapSafe`'s freshness clause is the cursor
+  invariant — the OCap noninterference's premises follow from the store
+  invariant the rest of the project already maintains.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

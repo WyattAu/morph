@@ -697,6 +697,27 @@ theorem IdsFresh_getBlock?_fresh {m : Memory} (h : IdsFresh m) :
   | none => rfl
   | some b => exact absurd (h _ _ hb) (Nat.lt_irrefl _)
 
+/-- A block resolved by the store is in its list. -/
+theorem mem_of_getBlock? {m : Memory} {id : Core.BlockId} {b : Block}
+    (h : m.getBlock? id = some b) : (id, b) ∈ m.blocks := by
+  unfold Memory.getBlock? Memory.findBlock? at h
+  obtain ⟨q, hq, hqb⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨qid, qb⟩ := q
+  simp only at hqb
+  have hpred := List.find?_some hq
+  have hqid : qid = id := (Morph.Core.beq_iff_eq_blockId ..).mp hpred
+  subst hqid
+  subst hqb
+  exact List.mem_of_find?_eq_some hq
+
+/-- `HeapSafe`'s freshness clause is the cursor invariant. -/
+theorem IdsFresh_of_heapSafe {m : Memory} (h : Memory.HeapSafe m) : IdsFresh m := by
+  obtain ⟨-, -, hi⟩ := h
+  intro id b hb
+  have hmem := mem_of_getBlock? hb
+  have hlt := (List.all_eq_true.mp hi) (id, b) hmem
+  exact of_decide_eq_true hlt
+
 /-- ADR-042's no-escalation: every block that existed survives with at
 most its rights (fresh blocks may be minted, pre-existing ones only
 shrink). -/
