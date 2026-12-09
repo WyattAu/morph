@@ -1,15 +1,15 @@
 # Morph 1.0 freeze list
 
 - Status: **Proposed freeze, sign-off-ready** (2026-12-05; evidence
-  re-verified 2026-12-08 at `85fa5cf`). Items here are what `1.0`
+  re-verified 2026-12-09 at `13d1c52`). Items here are what `1.0`
   guarantees; everything else is explicitly out. The sign-off is the
   maintainer's; the checklist below is the package for it.
 - Evidence base: the gates below ran at commit `334fe38`
   (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0);
-  re-verified green at `85fa5cf` (22/22 native, 30/30 corpus, 0 sorry,
-  full Lean suite exit 0) — every Stage-D landing since (`cc76c5e`,
-  `4327e94`, `91d7847`, `a287e0b`, `8078d96`) verified outside the
-  frozen surface, see the out-of-1.0 list.
+  re-verified green at `13d1c52` (22/22 native, 30/30 corpus, 0 sorry,
+  full Lean suite exit 0) — every landing since is documented in
+  `docs/BUILD-FIRST-LEDGER.md` and verified outside the frozen surface,
+  see the out-of-1.0 list.
 
 ## The verified core (frozen)
 
@@ -68,10 +68,15 @@
   LANDED and verified post-`334fe38`; they stay OUT of the frozen
   surface per this list — the frozen I/O surface is unchanged,
   22/22 native / 30/30 corpus re-verified at every Stage-D landing.
-  Stage-D remainder: D5's taint-side first-order noninterference
-  (the soundness finding recorded in the ledger), D6's maintainer
-  sign-off — ADR-033, the invariant memo's
-  A/B/C decision is pending; lands after the freeze, in 1.x).
+  Stage-D remainder: the typed ABI (blocked on the compiler lowering
+  references — no reference representation exists in codegen or the
+  runtime, ADR-042) and the actor/store integration it gates, plus
+  D6's maintainer sign-off. The memory/borrow/OCap line since: D1
+  memory core, D2 projection bridge, stage-2 NLL, the store evaluator,
+  the per-block rights record with its access gates, the cast
+  attenuation, rights monotonicity, OCap noninterference (contexts
+  included) and evaluator-level `HeapSafe` preservation. Lands after
+  the freeze, in 1.x).
 - `match`, closures in argument position, nested calls in any
   argument position, unary minus, float/pointer source syntax.
 - The paren-comma multi-actual call form (parser gap — fix lands
@@ -85,7 +90,7 @@ evidence already in the tree:
 
 - [ ] **The frozen surface is the list above** — the I/O builtin set and
   the call-fragment core theorems. Evidence: the differential gates
-  (22/22, 30/30) and the Lean suite (exit 0, 0 sorries) at `85fa5cf`.
+  (22/22, 30/30) and the Lean suite (exit 0, 0 sorries) at `13d1c52`.
 - [ ] **The out-of-1.0 list is accepted** — actors (Stage D landings
   documented, ADR-033/034/035/036/038), `match`, closures in argument
   position, unary minus, the paren-comma form, stdlib growth.
@@ -93,6 +98,9 @@ evidence already in the tree:
   are and what they must run (the conformance harness is
   `tests/codegen`).
 - [ ] **The 1.x frontier order** — the recommended track:
-  (a) ADR-037's store authority (the D-9 decision; unblocks D1/D2/D5-OCap),
+  (a) the typed ABI (ADR-042; needs the compiler to lower references)
+  and then the actor/store integration it gates,
   (b) ADR-038's linear usage types (the send/recv discipline),
   (c) the parser gap + stdlib growth.
+  (ADR-037's store authority is decided and its D1/D2/D5-OCap
+  consequences are landed.)
