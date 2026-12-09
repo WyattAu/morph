@@ -2,9 +2,9 @@
 
 ## Status
 
-**LANDED** (2026-12-07, commit `cc76c5e`). Accepted provisionally under
-the rule-2 dated call (deadline 2026-12-20; on silence the recommended
-default proceeds as the working reading — the D-8/D-9 precedent).
+**LANDED** (2026-12-07, commit `cc76c5e`). **Accepted** (2026-12-09,
+explicit maintainer decision: approved — the rule-2 dated call is
+superseded).
 Revisable by a later maintainer call; a switch back to Reading A costs
 the delivery-phase slices, not the D3 invariant proofs (the containment
 and the boundedness preservations restated, not re-founded).

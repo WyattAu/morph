@@ -11,7 +11,9 @@ call has landed, so this ADR records the defaults in the form the memo
 specified. **Provisional means revisable by a maintainer call at any time**;
 a wrong default costs a refactor, per the memo's own risk statement. Records
 no gates; touches no audited surface (the audit packet is pinned at
-`f24ee31`).
+`f24ee31`). **Settled** 2026-12-09: the maintainer approved ADR-036 (D-8:
+Reading B) and ADR-037 (D-9: supersede), so the defaults recorded here are
+final.
 
 ## Decision
 

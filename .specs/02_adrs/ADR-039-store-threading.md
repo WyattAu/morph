@@ -2,9 +2,8 @@
 
 ## Status
 
-**Accepted provisionally** (2026-12-08, rule-2 dated call: the
-maintainer deadline 2026-12-20; on silence the recommended default
-proceeds). Extends ADR-037 (the store authority). Revisable by a later
+**Accepted** (2026-12-09, explicit maintainer decision: approved —
+the rule-2 dated call is superseded). Extends ADR-037 (the store authority). Revisable by a later
 maintainer call.
 
 ## Context

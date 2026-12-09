@@ -2,9 +2,8 @@
 
 ## Status
 
-**Accepted provisionally** (2026-12-08, rule-2 dated call: the
-maintainer deadline 2026-12-20; on silence the recommended default
-proceeds). Extends ADR-035 (the capacity gate) and ADR-036 (the delivery
+**Accepted** (2026-12-09, explicit maintainer decision: approved —
+the rule-2 dated call is superseded). Extends ADR-035 (the capacity gate) and ADR-036 (the delivery
 pump). Revisable by a later maintainer call.
 
 ## Context

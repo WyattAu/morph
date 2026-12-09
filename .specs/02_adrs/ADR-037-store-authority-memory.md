@@ -2,9 +2,8 @@
 
 ## Status
 
-**Accepted provisionally** (2026-12-08, rule-2 dated call: the
-maintainer deadline 2026-12-20; on silence the recommended default
-proceeds as the working decision — the D-8/D-9 precedent). Revisable by
+**Accepted** (2026-12-09, explicit maintainer decision: approved —
+the rule-2 dated call is superseded). Revisable by
 a later maintainer call; a switch back to `Runtime.Heap` as the
 authority costs the ref-arm slices, not the D3 invariant proofs.
 

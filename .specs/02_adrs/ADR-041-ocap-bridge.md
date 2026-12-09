@@ -2,9 +2,8 @@
 
 ## Status
 
-**Accepted provisionally** (2026-12-08, rule-2 dated call: the
-maintainer deadline 2026-12-20; on silence the recommended default
-proceeds). Builds on ADR-037 (the store authority), ADR-039 (the store
+**Accepted** (2026-12-09, explicit maintainer decision: approved —
+the rule-2 dated call is superseded). Builds on ADR-037 (the store authority), ADR-039 (the store
 evaluator), and ADR-040 (the borrow-heap projection).
 
 ## Context
