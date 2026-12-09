@@ -203,65 +203,80 @@ impl Scheduler for WorkStealingScheduler {
 ///
 /// Fibers are kept in a single FIFO queue and a logical clock is bumped once
 /// per fiber step, so a given program always yields the same interleaving.
+///
+/// Audit 2026-12-09: the queue and the clock live in one shared state under a
+/// single mutex, so each fiber step performs one lock round-trip instead of
+/// two (previously the run queue and a separate clock mutex were locked
+/// independently). Fiber-visible semantics are unchanged.
 pub struct DeterministicScheduler {
-    queue: Arc<Mutex<VecDeque<Fiber>>>,
-    logical_clock: Arc<Mutex<u64>>,
+    state: Arc<Mutex<SchedulerState>>,
+}
+
+/// Queue and logical clock, always mutated together under one lock.
+struct SchedulerState {
+    queue: VecDeque<Fiber>,
+    clock: u64,
 }
 
 impl DeterministicScheduler {
     /// Creates an empty deterministic scheduler with its clock at zero.
     pub fn new() -> Self {
         DeterministicScheduler {
-            queue: Arc::new(Mutex::new(VecDeque::new())),
-            logical_clock: Arc::new(Mutex::new(0)),
+            state: Arc::new(Mutex::new(SchedulerState {
+                queue: VecDeque::new(),
+                clock: 0,
+            })),
         }
     }
 
     /// Advances the logical clock by one and returns the new value.
     pub fn tick(&self) -> u64 {
-        let mut clock = self.logical_clock.lock().unwrap();
-        *clock += 1;
-        *clock
+        let mut state = self.state.lock().unwrap();
+        state.clock += 1;
+        state.clock
     }
 
     /// Returns the current logical clock value.
     pub fn clock(&self) -> u64 {
-        *self.logical_clock.lock().unwrap()
+        self.state.lock().unwrap().clock
     }
 
     /// Returns the number of fibers waiting to be run.
     pub fn queue_len(&self) -> usize {
-        self.queue.lock().unwrap().len()
+        self.state.lock().unwrap().queue.len()
     }
 
     #[allow(dead_code)]
     fn drain_queue(&self) -> Result<(), RuntimeError> {
         loop {
+            // One critical section per fiber step: take the next fiber and
+            // advance the clock together.
             let fiber = {
-                let mut queue = self.queue.lock().unwrap();
-                queue.pop_front()
+                let mut state = self.state.lock().unwrap();
+                let next = state.queue.pop_front();
+                if next.is_some() {
+                    state.clock += 1;
+                }
+                next
             };
             match fiber {
-                Some(mut f) => {
-                    self.tick();
-                    loop {
-                        match f.resume()? {
-                            FiberState::Completed => {
-                                break;
-                            }
-                            FiberState::Panicked => {
-                                return f.result().cloned().unwrap_or(Err(RuntimeError::Panic {
-                                    message: "fiber panicked".into(),
-                                }));
-                            }
-                            FiberState::Suspended(_) => {
-                                self.queue.lock().unwrap().push_back(f);
-                                break;
-                            }
-                            FiberState::Ready | FiberState::Running => {}
+                Some(mut f) => loop {
+                    match f.resume()? {
+                        FiberState::Completed => {
+                            break;
                         }
+                        FiberState::Panicked => {
+                            return f.result().cloned().unwrap_or(Err(RuntimeError::Panic {
+                                message: "fiber panicked".into(),
+                            }));
+                        }
+                        FiberState::Suspended(_) => {
+                            self.state.lock().unwrap().queue.push_back(f);
+                            break;
+                        }
+                        FiberState::Ready | FiberState::Running => {}
                     }
-                }
+                },
                 None => return Ok(()),
             }
         }
@@ -277,7 +292,7 @@ impl Default for DeterministicScheduler {
 impl Scheduler for DeterministicScheduler {
     fn spawn(&self, fiber: Fiber) -> FiberId {
         let id = fiber.id();
-        self.queue.lock().unwrap().push_back(fiber);
+        self.state.lock().unwrap().queue.push_back(fiber);
         id
     }
 
@@ -301,8 +316,13 @@ impl Scheduler for DeterministicScheduler {
                     }));
                 }
                 FiberState::Suspended(_) => {
-                    self.queue.lock().unwrap().push_back(fiber);
-                    let next = self.queue.lock().unwrap().pop_front();
+                    // Audit 2026-12-09: requeue and pick the next fiber in one
+                    // critical section instead of two mutex round-trips.
+                    let next = {
+                        let mut state = self.state.lock().unwrap();
+                        state.queue.push_back(fiber);
+                        state.queue.pop_front()
+                    };
                     match next {
                         Some(f) => fiber = f,
                         None => return Ok(()),
@@ -387,6 +407,18 @@ mod tests {
         assert_eq!(scheduler.clock(), 1);
         scheduler.tick();
         assert_eq!(scheduler.clock(), 2);
+    }
+
+    /// Audit 2026-12-09: the clock must advance exactly once per fiber step,
+    /// folded into the same critical section as the queue pop.
+    #[test]
+    fn test_deterministic_drain_ticks_once_per_step() {
+        let scheduler = DeterministicScheduler::new();
+        scheduler.spawn(Fiber::new(|_ctx| FiberYield::Complete(Ok(()))));
+        scheduler.spawn(Fiber::new(|_ctx| FiberYield::Complete(Ok(()))));
+        scheduler.drain_queue().unwrap();
+        assert_eq!(scheduler.clock(), 2);
+        assert_eq!(scheduler.queue_len(), 0);
     }
 
     #[test]
