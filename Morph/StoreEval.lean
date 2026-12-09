@@ -98,6 +98,174 @@ def valueToByte : Morph.Core.Value → MemByte
   | .bool b => .value (if b then 1 else 0)
   | _ => .undef
 
+/-! ## Block-list transport (the update's view) -/
+
+/-- Block-id inequality, executably. -/
+theorem beq_blockId_false {a b : Core.BlockId} (h : a ≠ b) : (a == b) = false := by
+  cases hb : (a == b) with
+  | false => rfl
+  | true => exact absurd ((Morph.Core.beq_iff_eq_blockId ..).mp hb) h
+
+/-- `find?` on an updated block list: the entry is replaced, the ids kept. -/
+theorem find?_updateBlock_eq (bs : List (Core.BlockId × Block)) (id : Core.BlockId)
+    (newB : Block) :
+    (Memory.updateBlock bs id newB).find? (fun p => p.1 == id) =
+      (bs.find? (fun p => p.1 == id)).map (fun _ => (id, newB)) := by
+  induction bs with
+  | nil => rfl
+  | cons hd tl ih =>
+      obtain ⟨q, qb⟩ := hd
+      unfold Memory.updateBlock
+      simp only [List.map_cons]
+      by_cases hq : (q == id) = true
+      · rw [if_pos hq]
+        have hqid : q = id := (Morph.Core.beq_iff_eq_blockId ..).mp hq
+        subst hqid
+        simp
+      · rw [if_neg hq]
+        simp only [List.find?_cons, hq, Bool.false_eq_true, if_false]
+        exact ih
+
+/-- `find?` at an id the update does not touch. -/
+theorem find?_updateBlock_ne (bs : List (Core.BlockId × Block)) (id id' : Core.BlockId)
+    (hne : id' ≠ id) (newB : Block) :
+    (Memory.updateBlock bs id newB).find? (fun p => p.1 == id') =
+      bs.find? (fun p => p.1 == id') := by
+  induction bs with
+  | nil => rfl
+  | cons hd tl ih =>
+      obtain ⟨q, qb⟩ := hd
+      unfold Memory.updateBlock
+      simp only [List.map_cons]
+      by_cases hq : (q == id) = true
+      · rw [if_pos hq]
+        have hqid : q = id := (Morph.Core.beq_iff_eq_blockId ..).mp hq
+        subst q
+        have h1 : (id == id') = false := beq_blockId_false (fun h => hne h.symm)
+        simp only [List.find?_cons, h1]
+        exact ih
+      · rw [if_neg hq]
+        simp only [List.find?_cons]
+        cases hq' : (q == id') with
+        | true => rfl
+        | false => exact ih
+
+/-- The updated store's view at the updated id. -/
+theorem getBlock?_updateBlock_eq (m : Memory) (id : Core.BlockId) (newB : Block) :
+    ({ m with blocks := Memory.updateBlock m.blocks id newB } : Memory).getBlock? id =
+      (m.getBlock? id).map (fun _ => newB) := by
+  unfold Memory.getBlock? Memory.findBlock?
+  rw [find?_updateBlock_eq, Option.map_map]
+  cases m.blocks.find? (fun p => p.1 == id) <;> rfl
+
+/-- The updated store's view elsewhere. -/
+theorem getBlock?_updateBlock_ne (m : Memory) (id id' : Core.BlockId)
+    (hne : id' ≠ id) (newB : Block) :
+    ({ m with blocks := Memory.updateBlock m.blocks id newB } : Memory).getBlock? id' =
+      m.getBlock? id' := by
+  unfold Memory.getBlock? Memory.findBlock?
+  rw [find?_updateBlock_ne _ _ _ hne]
+
+/-- Any id still present after an update was present before. -/
+theorem getBlock?_updateBlock_some {m : Memory} {id id' : Core.BlockId} {newB : Block}
+    {b' : Block} (h : ({ m with blocks := Memory.updateBlock m.blocks id newB } :
+      Memory).getBlock? id' = some b') : ∃ b, m.getBlock? id' = some b := by
+  by_cases hid : id' = id
+  · subst hid
+    rw [getBlock?_updateBlock_eq] at h
+    cases hb : m.getBlock? id' with
+    | none => rw [hb] at h; simp at h
+    | some b => exact ⟨b, rfl⟩
+  · rw [getBlock?_updateBlock_ne _ _ _ hid] at h
+    exact ⟨b', h⟩
+
+/-- Capability equality, executably. -/
+theorem cap_eq_of_beq {a b : Morph.Core.Capability} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first
+    | rfl
+    | exact absurd h (by decide)
+
+/-- A capability in a rights list, from the executable membership test. -/
+theorem cap_mem_of_contains {cap : Morph.Core.Capability} {l : List Morph.Core.Capability}
+    (h : l.contains cap = true) : cap ∈ l := by
+  induction l with
+  | nil => simp at h
+  | cons x xs ih =>
+      rw [List.contains_cons] at h
+      rcases Bool.or_eq_true .. ▸ h with hx | hx
+      · rw [List.mem_cons]
+        left
+        exact cap_eq_of_beq hx
+      · rw [List.mem_cons]
+        right
+        exact ih hx
+
+/-- The cast step (ADR-042): a cast at a location attenuates the block's
+rights to exactly `cap` when held, and refuses otherwise; a cast of a
+non-location is the identity. -/
+def castAt (av : Expr) (m : Memory) (cap : Morph.Core.Capability) :
+    Option (Expr × Memory) :=
+  match av with
+  | .lit (.loc id) =>
+      match m.getBlock? ⟨id⟩ with
+      | some b =>
+          if b.rights.contains cap then
+            some (av, { m with blocks := (Memory.updateBlock m.blocks ⟨id⟩
+              ({ b with rights := [cap] } : Block)) })
+          else none
+      | none => none
+  | _ => some (av, m)
+
+/-- **The cast's spec** (ADR-042): on success the value is the operand's,
+and the store is either the operand's or narrowed at the returned
+location to exactly `[cap]` (the attenuation). -/
+theorem castAt_spec {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (h : castAt av m cap = some (v, m')) :
+    v = av ∧
+      (m' = m ∨ ∃ id b, m.getBlock? ⟨id⟩ = some b ∧
+        b.rights.contains cap = true ∧
+        m' = { m with blocks := (Memory.updateBlock m.blocks ⟨id⟩
+          ({ b with rights := [cap] } : Block)) }) := by
+  cases av with
+  | lit val =>
+      cases val with
+      | loc id =>
+          unfold castAt at h
+          cases hb : m.getBlock? ⟨id⟩ with
+          | none => simp only [hb] at h; simp at h
+          | some b =>
+              cases hc : b.rights.contains cap with
+              | false => simp only [hb, hc] at h; simp at h
+              | true =>
+                  simp only [hb, hc] at h
+                  injection h with h1
+                  injection h1 with h2 h3
+                  exact ⟨h2.symm, Or.inr ⟨id, b, hb, hc, h3.symm⟩⟩
+      | _ =>
+          unfold castAt at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          exact ⟨h.1.symm, Or.inl h.2.symm⟩
+  | _ =>
+      unfold castAt at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      exact ⟨h.1.symm, Or.inl h.2.symm⟩
+
+/-- The cast never removes a block: every id still resolves afterwards. -/
+theorem castAt_getBlock? {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (h : castAt av m cap = some (v, m')) :
+    ∀ (id : Core.BlockId) (b : Block), m.getBlock? id = some b →
+      ∃ b', m'.getBlock? id = some b' := by
+  obtain ⟨-, hm⟩ := castAt_spec h
+  intro id b hb
+  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  · exact ⟨b, hb⟩
+  · by_cases hid : id = ⟨id0⟩
+    · subst hid
+      rw [getBlock?_updateBlock_eq]
+      exact ⟨_, by rw [hb]; rfl⟩
+    · rw [getBlock?_updateBlock_ne _ _ _ hid]
+      exact ⟨b, hb⟩
+
 /-- The store-threaded evaluator (ADR-039): the ref arms over the
 authority's accessors, the pure leaves, and the catch-all delegation. -/
 def evalStore : Nat → Memory → Context → Expr →
@@ -137,9 +305,9 @@ def evalStore : Nat → Memory → Context → Expr →
         match av with
         | .lit (.loc id) => some (.lit .unit, m1.free ⟨id⟩)
         | _ => none
-    | .refCast a _cap => do
+    | .refCast a cap => do
         let (av, m1) ← evalStore fuel m ctx a
-        some (av, m1)
+        castAt av m1 cap
     | _ => (Morph.Executable.evalWithFuel (fuel + 1) ctx e).map (·, m)
 
 /-- **The frame lemma** (ADR-039's bridge): for store-free expressions,
@@ -195,24 +363,25 @@ theorem refCreate_loc_live (fuel : Nat) (m : Memory) (ctx : Context)
           simp [Memory.findBlock?]
       | _ => simp [hsub] at heval
 
-/-- **Casting keeps the location**: `refCast` returns the operand's value
-and store verbatim — it re-tags, it never moves. (The attenuation —
-narrowing the block's rights — is the next slice; the rights model and its
-write authorization are already in place, ADR-042.) -/
-theorem refCast_eq (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
+/-- A successful bind splits into a successful first component and a
+successful continuation. -/
+theorem bind_some_spec {α β : Type} {f : Option α} {g : α → Option β} {y : β}
+    (h : f.bind g = some y) : ∃ x, f = some x ∧ g x = some y := by
+  cases f with
+  | none => simp at h
+  | some x => exact ⟨x, rfl, h⟩
+
+/-- **The cast's decomposition**: a successful cast is a successful
+operand evaluation followed by the cast step (ADR-042). -/
+theorem refCast_spec (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
     (cap : Morph.Core.Capability) (v : Expr) (m' : Memory)
     (heval : evalStore (fuel + 1) m ctx (.refCast a cap) = some (v, m')) :
-    evalStore fuel m ctx a = some (v, m') := by
-  unfold evalStore at heval
-  cases hsub : evalStore fuel m ctx a with
-  | none => simp [hsub] at heval
-  | some avm1 =>
-      obtain ⟨av, m1⟩ := avm1
-      simp [hsub] at heval
-      obtain ⟨hv, hm'⟩ := heval
-      subst hv
-      subst hm'
-      rfl
+    ∃ av m1, evalStore fuel m ctx a = some (av, m1) ∧ castAt av m1 cap = some (v, m') := by
+  have h : (evalStore fuel m ctx a).bind
+      (fun avm1 => match avm1 with | (av, m1) => castAt av m1 cap) = some (v, m') := heval
+  obtain ⟨avm1, h1, h2⟩ := bind_some_spec h
+  obtain ⟨av, m1⟩ := avm1
+  exact ⟨av, m1, h1, h2⟩
 
 /-! ## The liveness invariant (ADR-041's next provable slice) -/
 
@@ -467,9 +636,22 @@ theorem evalStore_loc_live (fuel : Nat) :
                   | _ => simp [hsub] at heval
               | _ => simp [hsub] at heval
       | refCast a cap ha =>
-          have hsub := refCast_eq fuel m ctx a cap v m' heval
-          obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow v m' hsub
-          exact ⟨hb1, hloc1⟩
+          obtain ⟨av, m1, hsub, hcast⟩ := refCast_spec fuel m ctx a cap v m' heval
+          obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+          obtain ⟨hv, hm'⟩ := castAt_spec hcast
+          subst hv
+          refine ⟨?_, ?_⟩
+          · rcases hm' with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+            · exact hb1
+            · intro id hid
+              obtain ⟨b, hb⟩ := hb1 id hid
+              obtain ⟨b', hb'⟩ := mem_updateBlock_fst (q := (⟨id⟩, b))
+                (id := ⟨id0⟩) (newB := ({ b0 with rights := [cap] } : Block)) hb
+              exact ⟨b', hb'⟩
+          · intro id hid
+            obtain ⟨b0, hb0⟩ := hloc1 id hid
+            obtain ⟨b', hb'⟩ := castAt_getBlock? hcast ⟨id⟩ b0 hb0
+            exact ⟨b', hb'⟩
 
 /-! ## The OCap lemmas (ADR-042) -/
 
@@ -491,14 +673,341 @@ theorem writeByte_changed_authorized (m : Memory) (id : Core.BlockId)
       exact Option.some.inj h'
     exact hch (by rw [hbb])
 
+/-- Writing keeps the block's rights. -/
+theorem Block.write_rights (b : Block) (off : Nat) (byte : MemByte) :
+    (Block.write b off byte).rights = b.rights := by
+  unfold Block.write
+  split <;> rfl
+
+/-- Freeing keeps the block's rights. -/
+theorem Block.freeBlock_rights (b : Block) :
+    (Block.freeBlock b).rights = b.rights := rfl
+
+/-! ## Rights monotonicity (ADR-042's no-escalation invariant) -/
+
+/-- Every block id sits below the allocation cursor (the Prop form of
+`HeapSafe`'s `idsFresh`). -/
+def IdsFresh (m : Memory) : Prop :=
+  ∀ id b, m.getBlock? id = some b → id.id < m.nextBlockId
+
+/-- The cursor's own id is not allocated. -/
+theorem IdsFresh_getBlock?_fresh {m : Memory} (h : IdsFresh m) :
+    m.getBlock? ⟨m.nextBlockId⟩ = none := by
+  cases hb : m.getBlock? ⟨m.nextBlockId⟩ with
+  | none => rfl
+  | some b => exact absurd (h _ _ hb) (Nat.lt_irrefl _)
+
+/-- ADR-042's no-escalation: every block that existed survives with at
+most its rights (fresh blocks may be minted, pre-existing ones only
+shrink). -/
+def RightsMono (m m' : Memory) : Prop :=
+  ∀ (id : Core.BlockId) (b : Block), m.getBlock? id = some b →
+    ∃ b', m'.getBlock? id = some b' ∧ b'.rights.Sublist b.rights
+
+theorem RightsMono.refl (m : Memory) : RightsMono m m := by
+  intro id b hb
+  exact ⟨b, hb, List.Sublist.refl _⟩
+
+theorem RightsMono.trans {m1 m2 m3 : Memory} (h12 : RightsMono m1 m2)
+    (h23 : RightsMono m2 m3) : RightsMono m1 m3 := by
+  intro id b hb
+  obtain ⟨b2, hb2, hs12⟩ := h12 id b hb
+  obtain ⟨b3, hb3, hs23⟩ := h23 id b2 hb2
+  exact ⟨b3, hb3, hs23.trans hs12⟩
+
+/-- Looking up the head. -/
+theorem findBlock?_cons_self (id : Core.BlockId) (b : Block)
+    (bs : List (Core.BlockId × Block)) :
+    Memory.findBlock? ((id, b) :: bs) id = some b := by
+  unfold Memory.findBlock?
+  rw [List.find?_cons]
+  simp
+
+/-- Looking up past the head. -/
+theorem findBlock?_cons_ne {id0 id : Core.BlockId} (h : id0 ≠ id) (b : Block)
+    (bs : List (Core.BlockId × Block)) :
+    Memory.findBlock? ((id0, b) :: bs) id = Memory.findBlock? bs id := by
+  unfold Memory.findBlock?
+  rw [List.find?_cons]
+  simp [beq_blockId_false h]
+
+/-- Allocation keeps the old blocks verbatim (the fresh id is the head
+and the cursor's own id is not allocated). -/
+theorem getBlock?_allocate_old (m : Memory) (size alignment : Nat) (id : Core.BlockId)
+    (b : Block) (h : m.getBlock? id = some b) (hid : id ≠ ⟨m.nextBlockId⟩) :
+    (m.allocate size alignment).1.getBlock? id = some b := by
+  show Memory.findBlock? ((⟨m.nextBlockId⟩,
+    Block.make ⟨m.nextBlockId⟩ size alignment) :: m.blocks) id = some b
+  rw [findBlock?_cons_ne (fun hc => hid hc.symm) (Block.make ⟨m.nextBlockId⟩ size alignment) m.blocks]
+  exact h
+
+theorem IdsFresh_empty : IdsFresh Memory.empty := by
+  intro id b hb
+  simp [Memory.empty, Memory.getBlock?, Memory.findBlock?] at hb
+
+theorem IdsFresh_allocate (m : Memory) (size alignment : Nat) (h : IdsFresh m) :
+    IdsFresh (m.allocate size alignment).1 := by
+  intro id b hb
+  have hb' : Memory.findBlock? ((⟨m.nextBlockId⟩,
+      Block.make ⟨m.nextBlockId⟩ size alignment) :: m.blocks) id = some b := hb
+  change id.id < m.nextBlockId + 1
+  by_cases hq : id = ⟨m.nextBlockId⟩
+  · subst hq
+    rw [findBlock?_cons_self] at hb'
+    exact Nat.lt_succ_self _
+  · rw [findBlock?_cons_ne (fun hc => hq hc.symm) (Block.make ⟨m.nextBlockId⟩ size alignment) m.blocks] at hb'
+    exact Nat.lt_succ_of_lt (h id b hb')
+
+theorem IdsFresh_free (m : Memory) (id : Core.BlockId) (h : IdsFresh m) :
+    IdsFresh (m.free id) := by
+  have hnext : (m.free id).nextBlockId = m.nextBlockId := by
+    unfold Memory.free
+    split <;> rfl
+  intro id' b' hb'
+  rw [hnext]
+  unfold Memory.free at hb'
+  split at hb'
+  · rename_i block hfind
+    obtain ⟨b, hb⟩ := getBlock?_updateBlock_some (m := m) (id := id)
+      (newB := Block.freeBlock block) hb'
+    exact h id' b hb
+  · exact h id' b' hb'
+
+theorem IdsFresh_writeByte (m : Memory) (id : Core.BlockId) (off : Nat)
+    (byte : MemByte) (h : IdsFresh m) : IdsFresh (m.writeByte id off byte) := by
+  have hnext : (m.writeByte id off byte).nextBlockId = m.nextBlockId := by
+    unfold Memory.writeByte
+    split
+    · split <;> rfl
+    · rfl
+  intro id' b' hb'
+  rw [hnext]
+  unfold Memory.writeByte at hb'
+  split at hb'
+  · rename_i block hfind
+    split at hb'
+    · obtain ⟨b, hb⟩ := getBlock?_updateBlock_some (m := m) (id := id)
+        (newB := Block.write block off byte) hb'
+      exact h id' b hb
+    · exact h id' b' hb'
+  · exact h id' b' hb'
+
+theorem IdsFresh_castAt {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (h : castAt av m cap = some (v, m'))
+    (hf : IdsFresh m) : IdsFresh m' := by
+  obtain ⟨-, hm⟩ := castAt_spec h
+  intro id b' hb'
+  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  · exact hf id b' hb'
+  · have hnext : ({ m with blocks := (Memory.updateBlock m.blocks ⟨id0⟩
+        ({ b0 with rights := [cap] } : Block)) } : Memory).nextBlockId =
+        m.nextBlockId := rfl
+    rw [hnext]
+    obtain ⟨b, hb⟩ := getBlock?_updateBlock_some hb'
+    exact hf id b hb
+
+/-- Allocation's rights view. -/
+theorem allocate_rights (m : Memory) (size alignment : Nat) (h : IdsFresh m) :
+    RightsMono m (m.allocate size alignment).1 := by
+  intro id b hb
+  by_cases hid : id = ⟨m.nextBlockId⟩
+  · subst hid
+    rw [IdsFresh_getBlock?_fresh h] at hb
+    exact absurd hb (by simp)
+  · exact ⟨b, getBlock?_allocate_old m size alignment id b hb hid, List.Sublist.refl _⟩
+
+/-- Freeing's rights view. -/
+theorem free_rights (m : Memory) (id : Core.BlockId) : RightsMono m (m.free id) := by
+  intro id' b hb
+  unfold Memory.free at *
+  split
+  · rename_i block hfind
+    by_cases hid : id' = id
+    · rw [hid] at hb ⊢
+      rw [getBlock?_updateBlock_eq]
+      have hb' : m.getBlock? id = some block := hfind
+      rw [hb']
+      have hbb : b = block := by rw [hb'] at hb; exact (Option.some.inj hb).symm
+      subst hbb
+      exact ⟨_, rfl, by rw [Block.freeBlock_rights]; exact List.Sublist.refl _⟩
+    · rw [getBlock?_updateBlock_ne _ _ _ hid]
+      exact ⟨b, hb, List.Sublist.refl _⟩
+  · exact ⟨b, hb, List.Sublist.refl _⟩
+
+/-- Writing's rights view. -/
+theorem writeByte_rights (m : Memory) (id : Core.BlockId) (off : Nat) (byte : MemByte) :
+    RightsMono m (m.writeByte id off byte) := by
+  intro id' b hb
+  unfold Memory.writeByte at *
+  split
+  · rename_i block hfind
+    split
+    · rename_i hcond
+      by_cases hid : id' = id
+      · rw [hid] at hb ⊢
+        rw [getBlock?_updateBlock_eq]
+        have hb' : m.getBlock? id = some block := hfind
+        rw [hb']
+        have hbb : b = block := by rw [hb'] at hb; exact (Option.some.inj hb).symm
+        subst hbb
+        exact ⟨_, rfl, by rw [Block.write_rights]; exact List.Sublist.refl _⟩
+      · rw [getBlock?_updateBlock_ne _ _ _ hid]
+        exact ⟨b, hb, List.Sublist.refl _⟩
+    · exact ⟨b, hb, List.Sublist.refl _⟩
+  · exact ⟨b, hb, List.Sublist.refl _⟩
+
+/-- The cast's rights view. -/
+theorem castAt_rights {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Expr} {m' : Memory} (h : castAt av m cap = some (v, m')) :
+    RightsMono m m' := by
+  obtain ⟨-, hm⟩ := castAt_spec h
+  intro id b hb
+  rcases hm with rfl | ⟨id0, b0, hb0, hcont, rfl⟩
+  · exact ⟨b, hb, List.Sublist.refl _⟩
+  · by_cases hid : id = ⟨id0⟩
+    · rw [hid] at hb ⊢
+      rw [getBlock?_updateBlock_eq]
+      have hbb : b = b0 := by rw [hb0] at hb; exact (Option.some.inj hb).symm
+      rw [hbb]
+      exact ⟨{ b0 with rights := [cap] }, by rw [hb0]; rfl,
+        List.singleton_sublist.mpr (cap_mem_of_contains hcont)⟩
+    · rw [getBlock?_updateBlock_ne _ _ _ hid]
+      exact ⟨b, hb, List.Sublist.refl _⟩
+
+/-- **Rights monotonicity** (ADR-042's no-escalation, proved): a
+`RefStmts` evaluation from a store whose ids are below the cursor keeps
+the cursor invariant and can only attenuate rights. -/
+theorem evalStore_rights_mono (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Context) (e : Expr), RefStmts e → IdsFresh m →
+      ∀ v m', evalStore fuel m ctx e = some (v, m') →
+        IdsFresh m' ∧ RightsMono m m' := by
+  induction fuel with
+  | zero =>
+      intro m ctx e hs hf v m' heval
+      simp [evalStore] at heval
+  | succ fuel ih =>
+      intro m ctx e hs hf v m' heval
+      cases hs with
+      | bvar n =>
+          cases hv : ctx.getBv? n with
+          | none => simp [evalStore, hv] at heval
+          | some val =>
+              simp [evalStore, hv] at heval
+              obtain ⟨rfl, rfl⟩ := heval
+              exact ⟨hf, RightsMono.refl m⟩
+      | fvar name =>
+          cases hv : ctx.getFv? name with
+          | none => simp [evalStore, hv] at heval
+          | some val =>
+              simp [evalStore, hv] at heval
+              obtain ⟨rfl, rfl⟩ := heval
+              exact ⟨hf, RightsMono.refl m⟩
+      | lit val =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hf, RightsMono.refl m⟩
+      | lam n body =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hf, RightsMono.refl m⟩
+      | none_ =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hf, RightsMono.refl m⟩
+      | refCreate a cap t ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
+              cases av with
+              | lit val =>
+                  simp [hsub] at heval
+                  obtain ⟨rfl, rfl⟩ := heval
+                  exact ⟨IdsFresh_allocate m1 1 1 hf1,
+                    RightsMono.trans hrm1 (allocate_rights m1 1 1 hf1)⟩
+              | _ => simp [hsub] at heval
+      | refLoad a ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id =>
+                      simp [hsub] at heval
+                      split at heval
+                      · obtain ⟨-, rfl⟩ := heval
+                        exact ⟨hf1, hrm1⟩
+                      · simp at heval
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refStore a v0 t ha hv0 =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
+              cases hsub2 : evalStore fuel m1 ctx v0 with
+              | none => simp [hsub, hsub2] at heval
+              | some vvm2 =>
+                  obtain ⟨vv, m2⟩ := vvm2
+                  obtain ⟨hf2, hrm2⟩ := ih m1 ctx v0 hv0 hf1 vv m2 hsub2
+                  cases av with
+                  | lit val =>
+                      cases val with
+                      | loc id =>
+                          cases vv with
+                          | lit val2 =>
+                              simp [hsub, hsub2] at heval
+                              obtain ⟨rfl, rfl⟩ := heval
+                              exact ⟨IdsFresh_writeByte m2 ⟨id⟩ 0 _ hf2,
+                                RightsMono.trans (RightsMono.trans hrm1 hrm2)
+                                  (writeByte_rights m2 ⟨id⟩ 0 _)⟩
+                          | _ => simp [hsub, hsub2] at heval
+                      | _ => simp [hsub, hsub2] at heval
+                  | _ => simp [hsub, hsub2] at heval
+      | refFree a ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id =>
+                      simp [hsub] at heval
+                      obtain ⟨rfl, rfl⟩ := heval
+                      exact ⟨IdsFresh_free m1 ⟨id⟩ hf1,
+                        RightsMono.trans hrm1 (free_rights m1 ⟨id⟩)⟩
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refCast a cap ha =>
+          obtain ⟨av, m1, hsub, hcast⟩ := refCast_spec fuel m ctx a cap v m' heval
+          obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
+          exact ⟨IdsFresh_castAt hcast hf1, RightsMono.trans hrm1 (castAt_rights hcast)⟩
+
 /-! ## The executable pins -/
 
-/-- The cast keeps the location and the block's rights (identity until
-the attenuation slice). -/
+/-- A cast to a held capability attenuates the block's rights to exactly
+it. -/
 example : (evalStore 3 Memory.empty Context.empty
     (.refCast (.refCreate (.lit (.int 0)) .iso .intType) .val)).map
     (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.rights)) =
-    some (some [.iso, .val, .ref]) := rfl
+    some (some [.val]) := rfl
+
+/-- The attenuation chain: after narrowing to `val`, the `iso` cast
+refuses — rights never re-widen. -/
+example : (evalStore 5 Memory.empty Context.empty
+    (.refCast (.refCast (.refCreate (.lit (.int 0)) .iso .intType) .val)
+      .iso)).isNone = true := rfl
 
 
 /-- Creating a reference allocates a fresh block and yields its location. -/

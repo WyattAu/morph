@@ -937,6 +937,35 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the cast attenuation + rights monotonicity (ADR-042's second slice, 2026-12-09)
+
+- `castAt`: the cast step factored out — a cast at a location
+  attenuates the block's rights to exactly `cap` when held and refuses
+  otherwise; a cast of a non-location is the identity.
+- `castAt_spec` (the value is the operand's; the store is unchanged or
+  narrowed at the returned location to `[cap]`) and `castAt_getBlock?`
+  (the cast never removes a block).
+- `refCast_spec` replaces `refCast_eq`: a successful cast decomposes into
+  the operand's evaluation and the cast step; the liveness theorem's cast
+  arm is re-proved through it.
+- `IdsFresh` (the cursor bound as a Prop) preserved by allocation, free,
+  write and the cast; `RightsMono` (every pre-existing block survives
+  with a sublist of its rights) with `refl`/`trans` and per-op views
+  (`allocate_rights`, `free_rights`, `writeByte_rights`, `castAt_rights`).
+- **`evalStore_rights_mono`**: the no-escalation theorem, by fuel
+  induction over the whole `RefStmts` fragment — pure leaves keep the
+  store, allocation mints below the cursor, free/write keep rights, the
+  cast narrows, and the nested ref forms compose through the IH.
+- `findBlock?_cons_self`/`_ne`, `getBlock?_updateBlock_eq`/`_ne`,
+  `getBlock?_updateBlock_some` (the block-list transport the store ops
+  share); `cap_eq_of_beq`/`cap_mem_of_contains` (the capability list's
+  executable membership, lawful by cases since `Capability` carries no
+  `LawfulBEq` instance).
+- Pins updated: a cast to `val` narrows to `[.val]`; the attenuation
+  chain (val then iso) refuses.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

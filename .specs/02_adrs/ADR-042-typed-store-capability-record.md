@@ -65,3 +65,16 @@ them.**
 - The OCap noninterference statement is the next slice after the
   implementation: two runs agreeing on the attacker-visible blocks'
   rights agree on the observable result.
+
+## Landing record (2026-12-09, second slice)
+
+The rights record and the access gates landed first (`Block.rights`,
+`canRead`/`canWrite`, the gated accessors, `writeByte_changed_authorized`);
+this slice lands the attenuation and its invariant:
+
+- `castAt`: the cast narrows to exactly `[cap]` when held, refuses
+  otherwise; `castAt_spec`/`castAt_getBlock?` pin its behavior.
+- `RightsMono` + `evalStore_rights_mono`: no escalation through any
+  `RefStmts` evaluation (fuel induction over the fragment).
+- Still open per this ADR: the typed ABI layout (deferred explicitly) and
+  the OCap noninterference (ADR-041 step 3).
