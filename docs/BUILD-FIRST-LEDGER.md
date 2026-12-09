@@ -907,6 +907,21 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the stage-2 borrow invariant (NLL's content, 2026-12-09)
+
+- `Overlaps_comm`: the syntactic overlap is symmetric.
+- **`WFBorrow2`**: the live loan set is pairwise conflict-free (no two
+  distinct loans overlap at incompatible capabilities) — the invariant
+  `WFBorrow` (stage 1) only approximates vacuously (`WFBorrow_of_any`).
+- **`WFBorrow2_kill`**: killing preserves it (the live set shrinks);
+  **`WFBorrow2_admit`**: the checker's `noConflictingLoanBool` verdict
+  maintains it on admission — the checker and the invariant now agree
+  in both directions of use.
+- Non-vacuity pins: two shared borrows of one place coexist; a mutable
+  and a shared borrow of one place do not.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

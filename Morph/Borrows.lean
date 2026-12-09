@@ -422,4 +422,82 @@ theorem noConflictingLoanBool_sound (π : Provenances) (p : Place) (cap : Capabi
   rw [(conflictBool_spec l p cap).mpr hconf] at hno
   exact Bool.noConfusion hno
 
+/-- `Overlaps` is symmetric (the syntactic approximation's symmetry). -/
+theorem Overlaps_comm {p q : Place} (h : Overlaps p q) : Overlaps q p := by
+  induction p generalizing q with
+  | base i =>
+      cases q with
+      | base j =>
+          simp only [Overlaps] at h ⊢
+          rw [beq_iff_eq] at h ⊢
+          exact h.symm
+      | deref q => exact h.elim
+  | deref p ih =>
+      cases q with
+      | base j => exact h.elim
+      | deref q =>
+          simp only [Overlaps] at h ⊢
+          exact ih h
+
+/-- **The stage-2 borrow invariant** (NLL): the live loan set is pairwise
+conflict-free — no two distinct loans overlap at incompatible
+capabilities. This is the invariant `WFBorrow` (stage 1) approximates
+vacuously: its content arrives when lifetimes make the set the LIVE set,
+which `killLoans` maintains. -/
+def WFBorrow2 (π : Provenances) : Prop :=
+  ∀ l₁ ∈ π, ∀ l₂ ∈ π, l₁ ≠ l₂ →
+    ¬ (Overlaps l₁.place l₂.place ∧
+      ¬ (l₁.cap = .val ∧ l₂.cap = .val))
+
+/-- Killing preserves the stage-2 invariant: the live set shrinks. -/
+theorem WFBorrow2_kill {π : Provenances} (h : WFBorrow2 π) (level : Nat) :
+    WFBorrow2 (killLoans π level) := by
+  intro l₁ h₁ l₂ h₂ hne
+  exact h l₁ (killLoans_subset π level l₁ h₁)
+    l₂ (killLoans_subset π level l₂ h₂) hne
+
+/-- **The checker's admission maintains the stage-2 invariant**: a new
+loan whose place/capability passes `noConflictingLoanBool` against the
+live set extends it without conflicts. -/
+theorem WFBorrow2_admit {π : Provenances} {p : Place} {cap : Capability}
+    (h : WFBorrow2 π) (hacc : noConflictingLoanBool π p cap = true)
+    {lt : Nat} : WFBorrow2 ({ place := p, cap := cap, lifetime := lt } :: π) := by
+  intro l₁ h₁ l₂ h₂ hne hconf
+  rw [List.mem_cons] at h₁ h₂
+  obtain ⟨hconfO, hconfC⟩ := hconf
+  rcases h₁ with rfl | h₁'
+  · rcases h₂ with rfl | h₂'
+    · exact hne rfl
+    · -- the new loan against an old one: the checker's verdict,
+      -- with the overlap's symmetry
+      exact noConflictingLoanBool_sound π p cap hacc l₂ h₂'
+        ⟨Overlaps_comm hconfO, hconfC⟩
+  · rcases h₂ with rfl | h₂'
+    · -- an old loan against the new one
+      exact noConflictingLoanBool_sound π p cap hacc l₁ h₁'
+        ⟨hconfO, fun hh => hconfC ⟨hh.2, hh.1⟩⟩
+    · exact h l₁ h₁' l₂ h₂' hne ⟨hconfO, hconfC⟩
+
+/-- Non-vacuity: two shared borrows of one place coexist. -/
+example : WFBorrow2
+    [{ place := .base 0, cap := .val, lifetime := 1 },
+     { place := .base 0, cap := .val, lifetime := 2 }] := by
+  intro l₁ h₁ l₂ h₂ hne hconf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h₁ h₂
+  rcases h₁ with rfl | rfl <;> rcases h₂ with rfl | rfl
+  · exact hne rfl
+  · exact hconf.2 ⟨rfl, rfl⟩
+  · exact hconf.2 ⟨rfl, rfl⟩
+  · exact hne rfl
+
+/-- Non-vacuity: a mutable and a shared borrow of one place do NOT coexist. -/
+example : ¬ WFBorrow2
+    [{ place := .base 0, cap := .iso, lifetime := 1 },
+     { place := .base 0, cap := .val, lifetime := 2 }] := by
+  intro h
+  have := h { place := .base 0, cap := .iso, lifetime := 1 }
+    (by simp) { place := .base 0, cap := .val, lifetime := 2 } (by simp)
+    (by intro hh; cases hh)
+  exact this ⟨by simp [Overlaps], fun hh => by cases hh.1⟩
+
 end Morph.Borrows
