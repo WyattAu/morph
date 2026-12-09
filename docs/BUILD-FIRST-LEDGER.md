@@ -1033,6 +1033,26 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the store-threaded actor step (ADR-037's integration, 2026-12-09)
+
+- `sendDispatchStore`, `stepStateStore`, `stepActorStore` (new module
+  `Morph/ActorStore.lean`): the actor step's evaluation arms run against
+  the store authority (`Memory`) and the store threads through every arm.
+- **The bridge** (`stepActorStore_eq_pure`): for store-free states the
+  store-threaded step is the pure step with the store threaded unchanged
+  — via `sendOperands?_hasRef` and `sendDispatchStore_eq_pure` (each
+  evaluation is the pure one by the frame lemma). Every existing D3/D4
+  theorem keeps its scope; `stepActorStore_preserves_bounded` is the
+  transfer demonstrated on ADR-035's mailbox invariant.
+- **The store side** (`stepActorStore_store`): a fragment-member step
+  preserves `HeapSafe`, the cursor invariant, and rights monotonicity
+  (projection form + transport along the step's equation).
+- Queued: the mailbox layer (delivery, preservation, boundedness, the
+  deadlock bridge) re-proved for the store fragment itself, where actor
+  states touch the store.
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
