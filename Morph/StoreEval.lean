@@ -63,9 +63,9 @@ def hasRef : Expr → Bool
   | .arrayIndex a i => hasRef a || hasRef i
   | .refCreate a _ _ => true
   | .refLoad a => true
-  | .refStore a v _ => true
-  | .refFree a => true
-  | .refCast a _ => true
+  | .refStore _a _v _ => true
+  | .refFree _a => true
+  | .refCast _a _ => true
 def hasRefList : List Expr → Bool
   | [] => false
   | e :: es => hasRef e || hasRefList es
@@ -123,7 +123,7 @@ theorem find?_updateBlock_eq (bs : List (Core.BlockId × Block)) (id : Core.Bloc
         subst hqid
         simp
       · rw [if_neg hq]
-        simp only [List.find?_cons, hq, Bool.false_eq_true, if_false]
+        simp only [List.find?_cons, hq]
         exact ih
 
 /-- `find?` at an id the update does not touch. -/
@@ -1357,7 +1357,7 @@ stores that agree on the attacker's blocks and start at the same cursor
 therefore return the same value and stay in the relation; every returned
 location is minted or an attacker block. -/
 theorem evalStore_ocap_ni_aux (next0 : Nat) (S : Core.BlockId → Prop)
-    (hS : ∀ id, S id → id.id < next0) (fuel : Nat) :
+    (_hS : ∀ id, S id → id.id < next0) (fuel : Nat) :
     ∀ (m1 m2 : Memory) (ctx : Context) (e : Expr), RefStmtsNI e →
       (∀ (n : Nat) (val : Expr), ctx.getBv? n = some val →
         ∀ id, val = .lit (.loc id) → S ⟨id⟩) →

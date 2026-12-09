@@ -331,7 +331,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
                       (Or.inr rfl))))), Nat.le_succ_of_le Nat.le.refl⟩
                     | cons _ _ => simp at h
               · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3,
-                  if_neg h4, if_neg h5, if_neg h6, if_neg h7] at h
+                  if_neg h4, if_neg h5, if_neg h6] at h
                 simp at h
 
 @[simp] theorem instrEncode_call (dst : Option Nat) (fn : String)
