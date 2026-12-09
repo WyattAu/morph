@@ -12,3 +12,12 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 thiserror = "2"
+
+[dev-dependencies]
+# Model-checking the lock-free deque: tests gated on `cfg(loom)`, active only
+# under RUSTFLAGS="--cfg loom" so ordinary builds never pay for it.
+loom = "0.7"
+
+[lints.rust]
+# `cfg(loom)` is set via RUSTFLAGS in the loom CI step, not a cargo feature.
+unexpected_cfgs = { level = "allow", check-cfg = ["cfg(loom)"] }

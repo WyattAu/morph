@@ -68,6 +68,10 @@ jobs:
     - name: Check CLI crate
       run: cargo test -p morph --verbose
 
+    - name: Loom model checks (runtime deque)
+      run: |
+        RUSTFLAGS="--cfg loom" cargo test -p morph-runtime --release loom -- --test-threads 1
+
     - name: Upload test results
       uses: actions/upload-artifact@v4
       if: always()
