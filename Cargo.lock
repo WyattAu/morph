@@ -354,7 +354,6 @@ name = "morph"
 version = "0.1.0"
 dependencies = [
  "morph-compiler",
- "morph-runtime",
 ]
 
 [[package]]

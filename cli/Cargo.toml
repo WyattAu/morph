@@ -11,4 +11,3 @@ path = "src/main.rs"
 
 [dependencies]
 morph-compiler = { path = "../compiler" }
-morph-runtime = { path = "../runtime" }
