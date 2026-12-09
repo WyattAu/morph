@@ -992,6 +992,26 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: OCap noninterference over the open fragment (ADR-041 step 3, 2026-12-09)
+
+- `RefStmtsNI`: the NI fragment — context reads are authority the caller
+  hands in, but a literal never carries a location (a raw location literal
+  would name a block with no authority behind it).
+- The bisimulation generalized: `evalStore_ocap_ni_aux` covers
+  `RefStmtsNI` with the context hypotheses (a location a `getBv?`/`getFv?`
+  value can be is an attacker block); every returned location is minted or
+  an attacker block.
+- **`evalStore_ocap_ni`**: a program has no ambient authority — it names
+  only blocks it mints itself or blocks the context hands it. Two stores
+  agreeing on the attacker's blocks and starting at the same cursor return
+  the same value, and the attacker's blocks are untouched.
+- The typed-ABI finding (ADR-042): the compiler's codegen lowers only the
+  i64/i8 I/O subset and the runtime has no reference representation —
+  there is no ABI story for references to ground a typed layout on, so the
+  layout decision stays with the slice that replaces the one-byte cell.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

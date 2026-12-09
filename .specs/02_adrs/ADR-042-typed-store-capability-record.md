@@ -78,3 +78,13 @@ this slice lands the attenuation and its invariant:
   `RefStmts` evaluation (fuel induction over the fragment).
 - Still open per this ADR: the typed ABI layout (deferred explicitly) and
   the OCap noninterference (ADR-041 step 3).
+
+## ABI evidence (2026-12-09)
+
+The layout decision stays open for a concrete reason now recorded: the
+compiler's codegen (`codegen/src/main.rs`) lowers only the i64/i8 I/O
+subset (print/read/string builtins) — no reference operation is
+lowered — and the runtime carries no reference representation either.
+The one-byte store cell has no compiler ABI to be replaced by until
+references are lowered; the model stays authoritative (ADR-037) and the
+layout lands with that compiler slice.
