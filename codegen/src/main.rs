@@ -50,7 +50,11 @@ const RUNTIME_BUILTINS: &[(&str, &[types::Type], Option<types::Type>)] = &[
     ("morph_print_str", &[types::I64], None),
     ("morph_read_line", &[], Some(types::I64)),
     ("morph_int_to_string", &[types::I64], Some(types::I64)),
-    ("morph_str_concat", &[types::I64, types::I64], Some(types::I64)),
+    (
+        "morph_str_concat",
+        &[types::I64, types::I64],
+        Some(types::I64),
+    ),
     ("morph_str_len", &[types::I64], Some(types::I64)),
 ];
 
@@ -175,7 +179,7 @@ fn run() -> Result<(), String> {
     // The reader is the trusted entry point: whatever the filtered text says,
     // this is where it becomes a `Function`. A rejection here is a bug in the
     // printer, not in the driver, so the message is passed through unhidden.
-    let mut funcs = cranelift_reader::parse_functions(&program_text)
+    let funcs = cranelift_reader::parse_functions(&program_text)
         .map_err(|e| format!("CLIF reader rejected the artifact: {e}"))?;
     if funcs.is_empty() {
         return Err("artifact contains no function definitions".to_string());
@@ -301,7 +305,7 @@ fn run() -> Result<(), String> {
     let status = Command::new("cc")
         .arg(&runner_path)
         .arg(&obj_path)
-        .args(runtime_lib.iter().map(|p| Path::new(p)))
+        .args(runtime_lib.iter().map(Path::new))
         .arg("-o")
         .arg(&exe_path)
         .status()
