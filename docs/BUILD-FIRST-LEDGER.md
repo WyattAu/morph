@@ -1019,6 +1019,20 @@ some f → f.name = fid`) is the only supporting fact needed.
   invariant — the OCap noninterference's premises follow from the store
   invariant the rest of the project already maintains.
 
+## Landed: a run keeps the store safe (2026-12-09)
+
+- **`evalStore_heapSafe`**: every `RefStmts` evaluation preserves
+  `HeapSafe` — the per-operation S5/S6 preservation lemmas composed
+  through the evaluator by fuel induction (read leaves the store, write/
+  free/allocate preserve it, the cast only narrows rights).
+- `castAt_heapSafe` with `blockBacked_rights`/`blockScrubbed_rights`: a
+  rights-only update keeps backing and scrubbing; `updateBlock_ids` keeps
+  freshness.
+- With `IdsFresh_of_heapSafe`, the OCap noninterference's premises and the
+  memory-safety invariant now hold on the same runs.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

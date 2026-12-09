@@ -2,6 +2,7 @@
 SPDX-License-Identifier: Apache-2.0 -/
 
 import Morph.Memory
+import Morph.StoreEval
 
 /-! # D1 preservation (S6)
 
@@ -269,6 +270,153 @@ theorem writeByte_preserves (m : Memory) (id : Core.BlockId) (off : Nat)
         updateBlock_ids _ _ _ _ hi⟩
     · exact ⟨hb, hs, hi⟩
   · exact ⟨hb, hs, hi⟩
+
+/-! ## Evaluator-level preservation (the store fragment)
+
+The per-operation lemmas above compose through the store evaluator: a
+`RefStmts` run preserves `HeapSafe`.
+-/
+
+/-- A rights-only update keeps backing. -/
+theorem blockBacked_rights (b : Block) (r : List Core.Capability) :
+    Memory.blockBacked { b with rights := r } = Memory.blockBacked b := rfl
+
+/-- A rights-only update keeps scrubbing. -/
+theorem blockScrubbed_rights (b : Block) (r : List Core.Capability) :
+    Memory.blockScrubbed { b with rights := r } = Memory.blockScrubbed b := rfl
+
+/-- The cast preserves `HeapSafe`: it changes only the rights record. -/
+theorem castAt_heapSafe {av : Morph.Syntax.Expr} {m : Memory} {cap : Morph.Core.Capability}
+    {v : Morph.Syntax.Expr} {m' : Memory} (hs : Memory.HeapSafe m)
+    (h : Morph.StoreEval.castAt av m cap = some (v, m')) : Memory.HeapSafe m' := by
+  obtain ⟨-, hm⟩ := Morph.StoreEval.castAt_spec h
+  rcases hm with rfl | ⟨id0, b0, hav0, hb0, hcont, rfl⟩
+  · exact hs
+  · obtain ⟨hb, hsc, hi⟩ := hs
+    refine ⟨updateBlock_all _ _ ?_ _ _ hb, updateBlock_all _ _ ?_ _ _ hsc,
+      updateBlock_ids _ _ _ _ hi⟩
+    · rw [blockBacked_rights]
+      exact findBlock?_all Memory.blockBacked hb0 hb
+    · rw [blockScrubbed_rights]
+      exact findBlock?_all Memory.blockScrubbed hb0 hsc
+
+/-- **A run keeps the store safe**: every `RefStmts` evaluation preserves
+`HeapSafe` (the accessors are the only store authority, and each preserves
+it; the cast only narrows rights). -/
+theorem evalStore_heapSafe (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Morph.Executable.Context) (e : Morph.Syntax.Expr),
+      Morph.StoreEval.RefStmts e → Memory.HeapSafe m →
+        ∀ v m', Morph.StoreEval.evalStore fuel m ctx e = some (v, m') →
+          Memory.HeapSafe m' := by
+  induction fuel with
+  | zero =>
+      intro m ctx e hs hsafe v m' heval
+      simp [Morph.StoreEval.evalStore] at heval
+  | succ fuel ih =>
+      intro m ctx e hs hsafe v m' heval
+      cases hs with
+      | bvar n =>
+          cases hv : ctx.getBv? n with
+          | none => simp [Morph.StoreEval.evalStore, hv] at heval
+          | some val =>
+              simp [Morph.StoreEval.evalStore, hv] at heval
+              obtain ⟨-, rfl⟩ := heval
+              exact hsafe
+      | fvar name =>
+          cases hv : ctx.getFv? name with
+          | none => simp [Morph.StoreEval.evalStore, hv] at heval
+          | some val =>
+              simp [Morph.StoreEval.evalStore, hv] at heval
+              obtain ⟨-, rfl⟩ := heval
+              exact hsafe
+      | lit val =>
+          simp [Morph.StoreEval.evalStore] at heval
+          obtain ⟨-, rfl⟩ := heval
+          exact hsafe
+      | lam n body =>
+          simp [Morph.StoreEval.evalStore] at heval
+          obtain ⟨-, rfl⟩ := heval
+          exact hsafe
+      | none_ =>
+          simp [Morph.StoreEval.evalStore] at heval
+          obtain ⟨-, rfl⟩ := heval
+          exact hsafe
+      | refCreate a cap t ha =>
+          unfold Morph.StoreEval.evalStore at heval
+          cases hsub : Morph.StoreEval.evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain hsafe1 := ih m ctx a ha hsafe av m1 hsub
+              cases av with
+              | lit val =>
+                  simp [hsub] at heval
+                  obtain ⟨-, rfl⟩ := heval
+                  exact allocate_preserves m1 1 1 hsafe1
+              | _ => simp [hsub] at heval
+      | refLoad a ha =>
+          unfold Morph.StoreEval.evalStore at heval
+          cases hsub : Morph.StoreEval.evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain hsafe1 := ih m ctx a ha hsafe av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id =>
+                      simp [hsub] at heval
+                      split at heval
+                      · obtain ⟨-, rfl⟩ := heval
+                        exact hsafe1
+                      · simp at heval
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refStore a v0 t ha hv0 =>
+          unfold Morph.StoreEval.evalStore at heval
+          cases hsub : Morph.StoreEval.evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain hsafe1 := ih m ctx a ha hsafe av m1 hsub
+              cases hsub2 : Morph.StoreEval.evalStore fuel m1 ctx v0 with
+              | none => simp [hsub, hsub2] at heval
+              | some vvm2 =>
+                  obtain ⟨vv, m2⟩ := vvm2
+                  obtain hsafe2 := ih m1 ctx v0 hv0 hsafe1 vv m2 hsub2
+                  cases av with
+                  | lit val =>
+                      cases val with
+                      | loc id =>
+                          cases vv with
+                          | lit val2 =>
+                              simp [hsub, hsub2] at heval
+                              obtain ⟨-, rfl⟩ := heval
+                              exact writeByte_preserves m2 ⟨id⟩ 0 _ hsafe2
+                          | _ => simp [hsub, hsub2] at heval
+                      | _ => simp [hsub, hsub2] at heval
+                  | _ => simp [hsub, hsub2] at heval
+      | refFree a ha =>
+          unfold Morph.StoreEval.evalStore at heval
+          cases hsub : Morph.StoreEval.evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain hsafe1 := ih m ctx a ha hsafe av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id =>
+                      simp [hsub] at heval
+                      obtain ⟨-, rfl⟩ := heval
+                      exact free_preserves m1 ⟨id⟩ hsafe1
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refCast a cap ha =>
+          obtain ⟨av, m1, hsub, hcast⟩ :=
+            Morph.StoreEval.refCast_spec fuel m ctx a cap v m' heval
+          have hsafe1 := ih m ctx a ha hsafe av m1 hsub
+          exact castAt_heapSafe hsafe1 hcast
 
 end Morph.Proofs.Memory
 
