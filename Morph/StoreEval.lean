@@ -212,6 +212,271 @@ theorem refCast_eq (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
       subst hm'
       rfl
 
+/-! ## The liveness invariant (ADR-041's next provable slice) -/
+
+/-- The store's allocation invariant: every block id below the cursor
+exists. Preserved by allocation (the fresh head), by freeing and by
+writing (the update keeps every id in place). -/
+def IdsBelow (m : Memory) : Prop :=
+  ∀ id, id < m.nextBlockId → ∃ b, (⟨id⟩, b) ∈ m.blocks
+
+/-- A literal integer is never a location literal. -/
+theorem lit_int_ne_loc (n : Int) (id : Nat) :
+    Expr.lit (.int n) ≠ Expr.lit (.loc id) := by
+  intro h
+  injection h with h2
+  cases h2
+
+/-- A literal unit is never a location literal. -/
+theorem lit_unit_ne_loc (id : Nat) :
+    Expr.lit (.unit) ≠ Expr.lit (.loc id) := by
+  intro h
+  injection h with h2
+  cases h2
+
+/-- A literal none is never a location literal. -/
+theorem lit_none_ne_loc (id : Nat) :
+    Expr.lit (.none) ≠ Expr.lit (.loc id) := by
+  intro h
+  injection h with h2
+  cases h2
+
+/-- The strict store fragment: ref constructors over leaves that cannot
+carry a location (no free variables, literals that are never `.loc`).
+This is the fragment in which returned locations are provably minted. -/
+inductive RefStmtsStrict : Expr → Prop where
+  | lam (n : Nat) (body : Expr) : RefStmtsStrict (.lam n body)
+  | none_ : RefStmtsStrict .none_
+  | lit (v : Morph.Core.Value) (hv : ∀ id, v ≠ .loc id) :
+      RefStmtsStrict (.lit v)
+  | refCreate (a : Expr) (cap : Morph.Core.Capability) (t : Morph.Core.Typ) :
+      RefStmtsStrict a → RefStmtsStrict (.refCreate a cap t)
+  | refLoad (a : Expr) : RefStmtsStrict a → RefStmtsStrict (.refLoad a)
+  | refStore (a v : Expr) (t : Morph.Core.Typ) :
+      RefStmtsStrict a → RefStmtsStrict v → RefStmtsStrict (.refStore a v t)
+  | refFree (a : Expr) : RefStmtsStrict a → RefStmtsStrict (.refFree a)
+  | refCast (a : Expr) (cap : Morph.Core.Capability) :
+      RefStmtsStrict a → RefStmtsStrict (.refCast a cap)
+
+/-- The empty store satisfies the invariant trivially. -/
+theorem IdsBelow_empty : IdsBelow Memory.empty := by
+  intro id h
+  simp [Memory.empty] at h
+
+/-- Allocation preserves the invariant: the fresh id is the head, the
+old ids are below it. -/
+theorem IdsBelow_allocate (m : Memory) (size alignment : Nat)
+    (h : IdsBelow m) : IdsBelow (m.allocate size alignment).1 := by
+  intro id hid
+  have hblocks : (m.allocate size alignment).1.blocks =
+      (⟨m.nextBlockId⟩, Block.make ⟨m.nextBlockId⟩ size alignment) ::
+        m.blocks := rfl
+  have hnext : (m.allocate size alignment).1.nextBlockId = m.nextBlockId + 1 :=
+    rfl
+  rw [hnext] at hid
+  rw [hblocks]
+  by_cases heq : id = m.nextBlockId
+  · subst heq
+    exact ⟨_, List.mem_cons.mpr (Or.inl rfl)⟩
+  · have hlt : id < m.nextBlockId := by
+      have hle : id ≤ m.nextBlockId := Nat.lt_succ_iff.mp hid
+      exact Nat.lt_of_le_of_ne hle heq
+    obtain ⟨b, hb⟩ := h id hlt
+    exact ⟨b, List.mem_cons.mpr (Or.inr hb)⟩
+
+/-- An update keeps every id present (the first component survives). -/
+theorem mem_updateBlock_fst {bs : List (Core.BlockId × Block)}
+    {id : Core.BlockId} {newB : Block} {q : Core.BlockId × Block}
+    (hq : q ∈ bs) : ∃ b, (q.1, b) ∈ Memory.updateBlock bs id newB := by
+  unfold Memory.updateBlock
+  simp only [List.mem_map]
+  obtain ⟨qid, qb⟩ := q
+  refine ⟨(if qid == id then newB else qb), ⟨(qid, qb), hq, ?_⟩⟩
+  by_cases hc : (qid == id) = true
+  · simp only [hc, if_true]
+    exact Prod.mk.injEq .. |>.mpr ⟨(beq_iff_eq.mp hc).symm, rfl⟩
+  · simp only [hc, Bool.false_eq_true, if_false]
+
+/-- Freeing preserves the invariant. -/
+theorem IdsBelow_free (m : Memory) (id : Core.BlockId)
+    (h : IdsBelow m) : IdsBelow (m.free id) := by
+  have hnext : (m.free id).nextBlockId = m.nextBlockId := by
+    unfold Memory.free
+    split <;> rfl
+  intro idb hid
+  rw [hnext] at hid
+  have h' := h idb hid
+  unfold Memory.free at ⊢
+  split
+  · rename_i block hfind
+    obtain ⟨b, hb⟩ := h'
+    obtain ⟨b', hb'⟩ := mem_updateBlock_fst (id := id)
+      (newB := Block.freeBlock block) hb
+    exact ⟨b', hb'⟩
+  · exact h'
+
+/-- Writing preserves the invariant. -/
+theorem IdsBelow_writeByte (m : Memory) (id : Core.BlockId) (off : Nat)
+    (byte : MemByte) (h : IdsBelow m) : IdsBelow (m.writeByte id off byte) := by
+  have hnext : (m.writeByte id off byte).nextBlockId = m.nextBlockId := by
+    unfold Memory.writeByte
+    split
+    · split <;> rfl
+    · rfl
+  intro idb hid
+  rw [hnext] at hid
+  have h' := h idb hid
+  unfold Memory.writeByte at ⊢
+  split
+  · rename_i block hfind
+    split
+    · rename_i hcond
+      obtain ⟨b, hb⟩ := h'
+      obtain ⟨b', hb'⟩ := mem_updateBlock_fst (id := id)
+        (newB := Block.write block off byte) hb
+      exact ⟨b', hb'⟩
+    · exact h'
+  · exact h'
+
+/-- **Returned locations are live** (ADR-041's invariant): a strict-fragment
+evaluation from a store satisfying the allocation invariant returns a
+store satisfying it, and any location it returns names a live block —
+authority is only minted. -/
+theorem evalStore_loc_live (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Context) (e : Expr), RefStmtsStrict e →
+      IdsBelow m → ∀ v m', evalStore fuel m ctx e = some (v, m') →
+        IdsBelow m' ∧
+          (∀ id, v = .lit (.loc id) → ∃ b, m'.getBlock? ⟨id⟩ = some b) := by
+  induction fuel with
+  | zero =>
+      intro m ctx e hs hbelow v m' heval
+      simp [evalStore] at heval
+  | succ fuel ih =>
+      intro m ctx e hs hbelow v m' heval
+      cases hs with
+      | lam n body =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hbelow, fun id hid => by cases hid⟩
+      | none_ =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hbelow, fun id hid => absurd hid (lit_none_ne_loc id)⟩
+      | lit val hv =>
+          simp [evalStore] at heval
+          obtain ⟨rfl, rfl⟩ := heval
+          exact ⟨hbelow, fun id hid => by
+            have h2 : val = .loc id := by injection hid
+            exact absurd h2 (hv id)⟩
+      | refCreate a cap t ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+              cases av with
+              | lit val =>
+                  simp [hsub] at heval
+                  obtain ⟨hv, hm'⟩ := heval
+                  subst hv
+                  subst hm'
+                  refine ⟨IdsBelow_allocate _ _ _ hb1, ?_⟩
+                  intro id hid
+                  have hid'' : (m1.allocate 1 1).1.getBlock? ⟨id⟩ =
+                      some (Block.make ⟨m1.nextBlockId⟩ 1 1) := by
+                    have h2 : id = m1.nextBlockId := by
+                      have h5 : (m1.allocate 1 1).2.id = id := by
+                        injection hid with h3
+                        injection h3
+                      rw [← h5]
+                      rfl
+                    subst h2
+                    have hblocks : (m1.allocate 1 1).1.blocks =
+                        (⟨m1.nextBlockId⟩,
+                          Block.make ⟨m1.nextBlockId⟩ 1 1) :: m1.blocks := rfl
+                    show Memory.findBlock? (m1.allocate 1 1).1.blocks
+                        ⟨m1.nextBlockId⟩ = _
+                    rw [hblocks]
+                    simp [Memory.findBlock?]
+                  exact ⟨_, hid''⟩
+              | _ => simp [hsub] at heval
+      | refLoad a ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id0 =>
+                      simp [hsub] at heval
+                      split at heval
+                      · rename_i byte hbyte
+                        obtain ⟨rfl, rfl⟩ := heval
+                        exact ⟨hb1, fun id hid => absurd hid (lit_int_ne_loc _ id)⟩
+                      · simp at heval
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refStore a v0 t ha hv0 =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+              cases hsub2 : evalStore fuel m1 ctx v0 with
+              | none => simp [hsub, hsub2] at heval
+              | some vvm2 =>
+                  obtain ⟨vv, m2⟩ := vvm2
+                  obtain ⟨hb2, hloc2⟩ := ih m1 ctx v0 hv0 hb1 vv m2 hsub2
+                  cases av with
+                  | lit val =>
+                      cases val with
+                      | loc id0 =>
+                          cases vv with
+                          | lit val2 =>
+                              simp [hsub, hsub2] at heval
+                              obtain ⟨rfl, rfl⟩ := heval
+                              exact ⟨IdsBelow_writeByte _ _ _ _ hb2,
+                                fun id hid => absurd hid (lit_unit_ne_loc id)⟩
+                          | _ => simp [hsub, hsub2] at heval
+                      | _ => simp [hsub, hsub2] at heval
+                  | _ => simp [hsub, hsub2] at heval
+      | refFree a ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+              cases av with
+              | lit val =>
+                  cases val with
+                  | loc id0 =>
+                      simp [hsub] at heval
+                      obtain ⟨rfl, rfl⟩ := heval
+                      exact ⟨IdsBelow_free _ _ hb1, fun id hid => by
+                        have h2 : Morph.Core.Value.unit = .loc id := by
+                          injection hid
+                        cases h2⟩
+                  | _ => simp [hsub] at heval
+              | _ => simp [hsub] at heval
+      | refCast a cap ha =>
+          unfold evalStore at heval
+          cases hsub : evalStore fuel m ctx a with
+          | none => simp [hsub] at heval
+          | some avm1 =>
+              obtain ⟨av, m1⟩ := avm1
+              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
+              simp [hsub] at heval
+              obtain ⟨hv, hm'⟩ := heval
+              subst hv
+              subst hm'
+              exact ⟨hb1, hloc1⟩
+
 /-! ## The executable pins -/
 
 /-- Creating a reference allocates a fresh block and yields its location. -/

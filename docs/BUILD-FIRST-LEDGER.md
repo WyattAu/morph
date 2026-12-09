@@ -888,6 +888,25 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the liveness invariant (ADR-041's next slice, 2026-12-09)
+
+- `IdsBelow` (the store's allocation invariant: every id below the
+  cursor exists) with `IdsBelow_empty`, `IdsBelow_allocate`,
+  `IdsBelow_free`, `IdsBelow_writeByte` (+ `mem_updateBlock_fst`, the
+  update's id-survival).
+- `RefStmtsStrict`: the strict store fragment (no free-variable sources,
+  literals never `.loc`) — the fragment in which returned locations
+  are provably minted.
+- **`evalStore_loc_live`**: a strict-fragment evaluation from an
+  `IdsBelow` store returns an `IdsBelow` store, and any location it
+  returns names a live block — no ambient authority, proved by fuel
+  induction over the fragment.
+- The flap incident: the tree lost `.lake` and restored an older
+  StoreEval mid-session (the repeated server restarts); the file was
+  re-verified and committed immediately after.
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
