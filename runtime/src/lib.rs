@@ -10,6 +10,8 @@ pub mod arc;
 pub mod chase_lev;
 /// Runtime error types.
 pub mod error;
+/// C ABI surface the compiled pipeline links against.
+pub mod ffi;
 /// Green thread (fiber) implementation.
 pub mod fiber;
 /// ID types for actors, fibers, and futures.
@@ -26,8 +28,6 @@ pub mod scheduler;
 pub mod sync;
 /// Core value types and message payloads.
 pub mod value;
-/// C ABI surface the compiled pipeline links against.
-pub mod ffi;
 
 pub use actor::{Actor, ActorMessage, ActorState, SupervisionStrategy};
 pub use arc::{MorphArc, MorphWeak};
@@ -37,7 +37,7 @@ pub use fiber::{Fiber, FiberContext, FiberState, FiberYield, SuspendReason};
 pub use ids::{ActorId, FiberId, FutureId};
 pub use io::{IoOp, IoRequest, Poller, Reactor};
 pub use memory::{Allocator, ArenaAllocator, GlobalAllocator};
-pub use mpsc::MpscQueue;
+pub use mpsc::{MpscQueue, DEFAULT_CHANNEL_CAPACITY};
 pub use scheduler::{DeterministicScheduler, Scheduler, WorkStealingScheduler, WorkerThread};
 pub use sync::{Once, RwLock, WaitGroup};
 pub use value::{MessagePayload, MorphString, MorphValue, SignalType};
