@@ -101,13 +101,26 @@ structure Block where
   bytes : Array MemByte
   state : BlockState
   alignment : Nat
+  /-- The access rights held on this block (ADR-042): `iso` = exclusive,
+  `val` = shared read, `ref` = the reference itself. -/
+  rights : List Core.Capability
   deriving Repr
 
 namespace Block
 
-/-- Create a new uninitialized block -/
+/-- Create a new uninitialized block (the allocating actor owns it: full
+rights, ADR-042) -/
 def make (id : Core.BlockId) (size alignment : Nat) : Block :=
-  { id, size, bytes := Array.replicate size MemByte.undef, state := BlockState.allocated, alignment }
+  { id, size, bytes := Array.replicate size MemByte.undef,
+    state := BlockState.allocated, alignment, rights := [.iso, .val, .ref] }
+
+/-- The read right (ADR-042): shared or exclusive. -/
+def canRead (b : Block) : Bool :=
+  b.rights.contains .val || b.rights.contains .iso
+
+/-- The write right (ADR-042): exclusive only. -/
+def canWrite (b : Block) : Bool :=
+  b.rights.contains .iso
 
 /-- Check if block is allocated -/
 def isAllocated (b : Block) : Bool :=
@@ -203,7 +216,9 @@ id (the bounds-checked accessor). -/
 def readByte (m : Memory) (id : Core.BlockId) (offset : Nat) : Option MemByte :=
   match getBlock? m id with
   | some block =>
-      if offset < block.size then some (Block.read block offset) else none
+      if block.isAllocated && block.canRead && offset < block.size then
+        some (Block.read block offset)
+      else none
   | none => none
 
 /-- Write a byte into an allocated block: outside the block, on a freed
@@ -215,7 +230,7 @@ def writeByte (m : Memory) (id : Core.BlockId) (offset : Nat) (byte : MemByte) :
     Memory :=
   match getBlock? m id with
   | some block =>
-      if block.isAllocated && offset < block.size then
+      if block.isAllocated && block.canWrite && offset < block.size then
         { m with blocks := updateBlock m.blocks id (Block.write block offset byte) }
       else m
   | none => m

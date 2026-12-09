@@ -922,6 +922,21 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the capability record (ADR-042's first slice, 2026-12-09)
+
+- `Memory.Block.rights` (the access rights: iso/val/ref), minted full by
+  `Block.make`; `canRead` (shared or exclusive) and `canWrite`
+  (exclusive only); `readByte`/`writeByte` gated on them.
+- `writeByte_changed_authorized`: a write that changes a block's bytes
+  was permitted (the block held iso) — the OCap authorization lemma.
+- **ADR-042**: the rights record and the access rule decided; the
+  attenuation (the cast narrowing) and the rights-monotonicity induction
+  are the queued next slice (the cast stays identity until then —
+  `refCast_eq` re-proved); the typed ABI layout explicitly deferred to
+  the slice that replaces the one-byte cell.
+- Gates: Morph library 502 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

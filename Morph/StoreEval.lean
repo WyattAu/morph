@@ -196,7 +196,9 @@ theorem refCreate_loc_live (fuel : Nat) (m : Memory) (ctx : Context)
       | _ => simp [hsub] at heval
 
 /-- **Casting keeps the location**: `refCast` returns the operand's value
-and store verbatim — it re-tags, it never moves. -/
+and store verbatim — it re-tags, it never moves. (The attenuation —
+narrowing the block's rights — is the next slice; the rights model and its
+write authorization are already in place, ADR-042.) -/
 theorem refCast_eq (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
     (cap : Morph.Core.Capability) (v : Expr) (m' : Memory)
     (heval : evalStore (fuel + 1) m ctx (.refCast a cap) = some (v, m')) :
@@ -465,19 +467,39 @@ theorem evalStore_loc_live (fuel : Nat) :
                   | _ => simp [hsub] at heval
               | _ => simp [hsub] at heval
       | refCast a cap ha =>
-          unfold evalStore at heval
-          cases hsub : evalStore fuel m ctx a with
-          | none => simp [hsub] at heval
-          | some avm1 =>
-              obtain ⟨av, m1⟩ := avm1
-              obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow av m1 hsub
-              simp [hsub] at heval
-              obtain ⟨hv, hm'⟩ := heval
-              subst hv
-              subst hm'
-              exact ⟨hb1, hloc1⟩
+          have hsub := refCast_eq fuel m ctx a cap v m' heval
+          obtain ⟨hb1, hloc1⟩ := ih m ctx a ha hbelow v m' hsub
+          exact ⟨hb1, hloc1⟩
+
+/-! ## The OCap lemmas (ADR-042) -/
+
+/-- **Write authorization**: a write that actually changes a block's
+bytes was permitted — the block held `iso` at the moment of the write. -/
+theorem writeByte_changed_authorized (m : Memory) (id : Core.BlockId)
+    (off : Nat) (byte : MemByte) {b b' : Block}
+    (h : m.getBlock? id = some b)
+    (h' : (m.writeByte id off byte).getBlock? id = some b')
+    (hch : b'.bytes ≠ b.bytes) : b.canWrite = true := by
+  unfold Memory.writeByte at h'
+  simp only [h] at h'
+  split at h'
+  · rename_i hcond
+    exact (Bool.and_eq_true ..).mp ((Bool.and_eq_true ..).mp hcond |>.1) |>.2
+  · exfalso
+    have hbb : b = b' := by
+      rw [h] at h'
+      exact Option.some.inj h'
+    exact hch (by rw [hbb])
 
 /-! ## The executable pins -/
+
+/-- The cast keeps the location and the block's rights (identity until
+the attenuation slice). -/
+example : (evalStore 3 Memory.empty Context.empty
+    (.refCast (.refCreate (.lit (.int 0)) .iso .intType) .val)).map
+    (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.rights)) =
+    some (some [.iso, .val, .ref]) := rfl
+
 
 /-- Creating a reference allocates a fresh block and yields its location. -/
 example : (evalStore 2 Memory.empty Context.empty

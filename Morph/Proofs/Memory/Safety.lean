@@ -255,7 +255,8 @@ theorem writeByte_preserves (m : Memory) (id : Core.BlockId) (off : Nat)
   · rename_i block hfind
     split
     · rename_i hcond
-      have halloc : block.isAllocated = true := (Bool.and_eq_true ..).mp hcond |>.1
+      have halloc : block.isAllocated = true :=
+        (Bool.and_eq_true ..).mp ((Bool.and_eq_true ..).mp hcond |>.1) |>.1
       have e : ({ m with blocks :=
           Memory.updateBlock m.blocks id (Block.write block off byte) } :
           Memory).blocks =
