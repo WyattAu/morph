@@ -1151,6 +1151,17 @@ some f → f.name = fid`) is the only supporting fact needed.
 - `unary_minus.hum` moved from the rejects to the corpus: `-7` agrees
   natively (24/24) and in the corpus (31/31).
 
+## Landed: the multi-step store invariant (M12, 2026-12-10)
+
+- `evalStoreSeq`: a sequence of expressions evaluated in order with the
+  store threaded — the multi-step shape of a statement list.
+- **`evalStoreSeq_rights_mono`**: a whole sequence keeps the cursor
+  invariant and can only attenuate rights (the single-step
+  `evalStore_rights_mono` iterated through `RightsMono.trans`).
+- **`evalStoreSeq_heapSafe`** (`Morph/Proofs/Memory/Safety.lean`): a whole
+  sequence keeps `HeapSafe` (the single-step `evalStore_heapSafe`
+  lifted).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

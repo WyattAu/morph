@@ -310,6 +310,18 @@ def evalStore : Nat → Memory → Context → Expr →
         castAt av m1 cap
     | _ => (Morph.Executable.evalWithFuel (fuel + 1) ctx e).map (·, m)
 
+/-- Evaluate a sequence of expressions in order, threading the store:
+the multi-step shape of a statement list (each element gets the full
+fuel; a failure anywhere is a failure of the sequence). -/
+def evalStoreSeq : Nat → Memory → Context → List Expr →
+    Option (List Expr × Memory)
+  | _, m, _, [] => some ([], m)
+  | 0, _, _, _ => none
+  | fuel + 1, m, ctx, e :: es => do
+      let (v, m1) ← evalStore fuel m ctx e
+      let (vs, m2) ← evalStoreSeq fuel m1 ctx es
+      some (v :: vs, m2)
+
 /-- **The frame lemma** (ADR-039's bridge): for store-free expressions,
 the store-aware evaluator is the pure evaluator with the store threaded
 unchanged — every existing theorem keeps its scope. -/
@@ -1078,6 +1090,44 @@ theorem evalStore_rights_mono (fuel : Nat) :
           obtain ⟨av, m1, hsub, hcast⟩ := refCast_spec fuel m ctx a cap v m' heval
           obtain ⟨hf1, hrm1⟩ := ih m ctx a ha hf av m1 hsub
           exact ⟨IdsFresh_castAt hcast hf1, RightsMono.trans hrm1 (castAt_rights hcast)⟩
+
+/-- **The multi-step invariant** (M12): a whole sequence of fragment
+expressions keeps the cursor invariant and can only attenuate rights. -/
+theorem evalStoreSeq_rights_mono (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Context) (es : List Expr),
+      (∀ e ∈ es, RefStmts e) → IdsFresh m →
+        ∀ vs m', evalStoreSeq fuel m ctx es = some (vs, m') →
+          IdsFresh m' ∧ RightsMono m m' := by
+  induction fuel with
+  | zero =>
+      intro m ctx es _ hf vs m' h
+      cases es with
+      | nil =>
+          simp [evalStoreSeq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨hf, RightsMono.refl m⟩
+      | cons e es => simp [evalStoreSeq] at h
+  | succ fuel ih =>
+      intro m ctx es hs hf vs m' h
+      cases es with
+      | nil =>
+          simp [evalStoreSeq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨hf, RightsMono.refl m⟩
+      | cons e es =>
+          simp only [evalStoreSeq] at h
+          obtain ⟨⟨v, m1⟩, h1, h2⟩ := bind_some_spec h
+          obtain ⟨⟨vs', m2⟩, h2', h3⟩ := bind_some_spec h2
+          simp only [Option.some.injEq] at h3
+          have hm2 : m2 = m' := (Prod.mk.inj h3).2
+          subst hm2
+          obtain ⟨hf1, hr1⟩ :=
+            evalStore_rights_mono fuel m ctx e
+              (hs e (List.mem_cons_self ..)) hf v m1 h1
+          obtain ⟨hf2, hr2⟩ :=
+            ih m1 ctx es
+              (fun e' he' => hs e' (List.mem_cons_of_mem _ he')) hf1 vs' m2 h2'
+          exact ⟨hf2, RightsMono.trans hr1 hr2⟩
 
 /-! ## OCap noninterference (ADR-041 step 3) -/
 

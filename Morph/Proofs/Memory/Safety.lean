@@ -418,5 +418,41 @@ theorem evalStore_heapSafe (fuel : Nat) :
           have hsafe1 := ih m ctx a ha hsafe av m1 hsub
           exact castAt_heapSafe hsafe1 hcast
 
+/-- **The multi-step safety invariant** (M12): a whole sequence of
+fragment expressions keeps `HeapSafe` — the single-step theorem lifted over
+the store-threaded list. -/
+theorem evalStoreSeq_heapSafe (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Morph.Executable.Context) (es : List Morph.Syntax.Expr),
+      (∀ e ∈ es, Morph.StoreEval.RefStmts e) → Memory.HeapSafe m →
+        ∀ vs m', Morph.StoreEval.evalStoreSeq fuel m ctx es = some (vs, m') →
+          Memory.HeapSafe m' := by
+  induction fuel with
+  | zero =>
+      intro m ctx es _ hsafe vs m' h
+      cases es with
+      | nil =>
+          simp [Morph.StoreEval.evalStoreSeq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact hsafe
+      | cons e es => simp [Morph.StoreEval.evalStoreSeq] at h
+  | succ fuel ih =>
+      intro m ctx es hs hsafe vs m' h
+      cases es with
+      | nil =>
+          simp [Morph.StoreEval.evalStoreSeq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact hsafe
+      | cons e es =>
+          simp only [Morph.StoreEval.evalStoreSeq] at h
+          obtain ⟨⟨v, m1⟩, h1, h2⟩ := Morph.StoreEval.bind_some_spec h
+          obtain ⟨⟨vs', m2⟩, h2', h3⟩ := Morph.StoreEval.bind_some_spec h2
+          simp only [Option.some.injEq] at h3
+          have hm2 : m2 = m' := (Prod.mk.inj h3).2
+          subst hm2
+          have hs1 := evalStore_heapSafe fuel m ctx e
+            (hs e (List.mem_cons_self ..)) hsafe v m1 h1
+          exact ih m1 ctx es
+            (fun e' he' => hs e' (List.mem_cons_of_mem _ he')) hs1 vs' m2 h2'
+
 end Morph.Proofs.Memory
 
