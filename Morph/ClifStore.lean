@@ -1,0 +1,446 @@
+/- Copyright 2024-2025 The Morph Project Authors
+SPDX-License-Identifier: Apache-2.0 -/
+
+import Morph.ClifTarget
+import Morph.ClifRender
+import Morph.StoreEval
+import Morph.Proofs.Memory.Safety
+
+/-!
+# The store-threaded CLIF step (ADR-043, landing-plan step 2)
+
+The CLIF model's `step` is program-blind and store-blind: a call stalls, and
+no instruction touches memory. This module puts the store authority beside
+it, in the ABI shape ADR-043 fixes:
+
+* a reference is a block id carried as an integer register;
+* the five runtime store operations are calls by their runtime symbol
+  (`morph_ref_create`, `morph_ref_load`, `morph_ref_store`,
+  `morph_ref_free`, `morph_ref_cast`);
+* `stepStore` executes exactly those calls against `Memory` and every other
+  instruction as the pure `step` with the store threaded
+  (`stepStore_pure`), so the pure theorem keeps its scope;
+* the store invariants lift over the step: `stepStore_heapSafe` and
+  `stepStore_rights`.
+-/
+
+namespace Morph.Clif
+
+open Morph (Memory Block)
+open Morph.Core
+
+/-- The five store operations a runtime call can name. -/
+inductive StoreOp where
+  | create
+  | load
+  | store
+  | free
+  | cast
+  deriving Repr, BEq, DecidableEq
+
+/-- The store operation a runtime symbol names. -/
+def storeOpOf : String → Option StoreOp
+  | "morph_ref_create" => some .create
+  | "morph_ref_load" => some .load
+  | "morph_ref_store" => some .store
+  | "morph_ref_free" => some .free
+  | "morph_ref_cast" => some .cast
+  | _ => none
+
+/-- Whether an instruction is a store call. -/
+def isStoreCall : Instr → Bool
+  | .call _ fn _ _ => (storeOpOf fn).isSome
+  | _ => false
+
+/-- The capability code the ABI passes: `0` = `iso`, `1` = `val`,
+`2` = `ref`. -/
+def capOfCode : Int → Option Capability
+  | 0 => some .iso
+  | 1 => some .val
+  | 2 => some .ref
+  | _ => none
+
+/-- The block id an integer register carries, when it is a valid id. -/
+def blockOf (v : Value) : Option BlockId :=
+  match v with
+  | .int id => if 0 ≤ id then some ⟨id.toNat⟩ else none
+  | _ => none
+
+/-- `refCreate`: allocate `size` bytes, return the block id. -/
+def createStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
+    Option (Memory × Env) :=
+  match args with
+  | [size] =>
+      match env size with
+      | some (.int n) =>
+          if 0 ≤ n then
+            let p := m.allocate n.toNat 1
+            some (p.1, env.set dst (.int p.2.id))
+          else none
+      | _ => none
+  | _ => none
+
+/-- `refLoad`: read the block's byte (the one-byte cell at offset 0). -/
+def loadStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
+    Option (Memory × Env) :=
+  match args with
+  | [loc] =>
+      match blockOf (env loc |>.getD .unit) with
+      | some id =>
+          match m.readByte id 0 with
+          | some b => some (m, env.set dst (.int (b.toUInt8.toNat : Int)))
+          | none => none
+      | none => none
+  | _ => none
+
+/-- `refStore`: write the value's byte (the checked write). -/
+def storeStepOp (m : Memory) (env : Env) (args : List Reg) :
+    Option (Memory × Env) :=
+  match args with
+  | [loc, src] =>
+      match blockOf (env loc |>.getD .unit), env src with
+      | some id, some v =>
+          some (m.writeByte id 0 (Morph.StoreEval.valueToByte v), env)
+      | _, _ => none
+  | _ => none
+
+/-- `refFree`: free the block (the scrub is the authority's). -/
+def freeStep (m : Memory) (env : Env) (args : List Reg) :
+    Option (Memory × Env) :=
+  match args with
+  | [loc] =>
+      match blockOf (env loc |>.getD .unit) with
+      | some id => some (m.free id, env)
+      | none => none
+  | _ => none
+
+/-- `refCast`: attenuate the block's rights to the capability's code. -/
+def castStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
+    Option (Memory × Env) :=
+  match args with
+  | [loc, capr] =>
+      match blockOf (env loc |>.getD .unit), env capr with
+      | some id, some (.int c) =>
+          match capOfCode c with
+          | some cap =>
+              match Morph.StoreEval.castAt (.lit (.loc id.id)) m cap with
+              | some (_, m') => some (m', env.set dst (.int c))
+              | none => none
+          | none => none
+      | _, _ => none
+  | _ => none
+
+/-- One store operation as the runtime performs it over the authority. -/
+def storeStep (m : Memory) (env : Env) : StoreOp → Reg → List Reg → Typ →
+    Option (Memory × Env)
+  | .create, dst, args, _ => createStep m env dst args
+  | .load, dst, args, _ => loadStep m env dst args
+  | .store, _, args, _ => storeStepOp m env args
+  | .free, _, args, _ => freeStep m env args
+  | .cast, dst, args, _ => castStep m env dst args
+
+/-- The store-threaded CLIF step: the store calls run against the
+authority, every other instruction is the pure step with the store
+threaded. -/
+def stepStore (m : Memory) (env : Env) : Instr → Option (Memory × Env)
+  | .call dst fn args ret =>
+      match storeOpOf fn with
+      | some op => storeStep m env op dst args ret
+      | none => (step env (.call dst fn args ret)).map fun env' => (m, env')
+  | i => (step env i).map fun env' => (m, env')
+
+/-- Off the store calls the store step is the pure step with the store
+threaded unchanged. -/
+theorem stepStore_pure (m : Memory) (env : Env) (i : Instr)
+    (h : isStoreCall i = false) :
+    stepStore m env i = (step env i).map (fun env' => (m, env')) := by
+  cases i with
+  | call dst fn args ret =>
+    simp only [isStoreCall] at h
+    simp only [stepStore]
+    cases ho : storeOpOf fn with
+    | none => rfl
+    | some op => simp [ho] at h
+  | iconst dst v => rfl
+  | iadd dst l r => rfl
+  | isub dst l r => rfl
+  | imul dst l r => rfl
+  | icmp dst c l r => rfl
+  | band dst l r => rfl
+  | bor dst l r => rfl
+  | bnot dst src => rfl
+  | ishl dst l r => rfl
+  | sshr dst l r => rfl
+  | constBytes dst payload => rfl
+
+/-- The store calls are ordinary call instructions, so the render/parse
+round trip (`parseInstr_toksInstr`) already covers them. -/
+example (d a b : Reg) :
+    parseInstr (toksInstr ((.call d "morph_ref_store" [a, b] .unitType : Instr))) =
+      some (.call d "morph_ref_store" [a, b] .unitType, []) := by
+  simpa using parseInstr_toksInstr
+    (.call d "morph_ref_store" [a, b] .unitType : Instr) []
+
+/-! ## The store invariants over the step -/
+
+/-- `refCreate` keeps the store safe. -/
+theorem createStep_heapSafe (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', createStep m env dst args = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold createStep at he
+  split at he
+  · split at he
+    · split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        exact Morph.Proofs.Memory.allocate_preserves m _ _ hsafe
+      · cases he
+    · cases he
+  · cases he
+
+/-- `refLoad` keeps the store safe (it does not touch it). -/
+theorem loadStep_heapSafe (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', loadStep m env dst args = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold loadStep blockOf at he
+  split at he
+  · split at he
+    · split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        exact hsafe
+      · cases he
+    · cases he
+  · cases he
+
+/-- `refStore` keeps the store safe (the checked write). -/
+theorem storeStepOp_heapSafe (m : Memory) (env : Env) (args : List Reg)
+    (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', storeStepOp m env args = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold storeStepOp blockOf at he
+  split at he
+  · split at he
+    · simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      exact Morph.Proofs.Memory.writeByte_preserves m _ _ _ hsafe
+    · cases he
+  · cases he
+
+/-- `refFree` keeps the store safe (the scrub is by construction). -/
+theorem freeStep_heapSafe (m : Memory) (env : Env) (args : List Reg)
+    (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', freeStep m env args = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold freeStep blockOf at he
+  split at he
+  · split at he
+    · simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      exact Morph.Proofs.Memory.free_preserves m _ hsafe
+    · cases he
+  · cases he
+
+/-- `refCast` keeps the store safe (the cast only narrows rights). -/
+theorem castStep_heapSafe (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', castStep m env dst args = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold castStep blockOf at he
+  split at he
+  · split at he
+    · split at he
+      · split at he
+        · simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨rfl, -⟩ := he
+          exact Morph.Proofs.Memory.castAt_heapSafe hsafe (by assumption)
+        · cases he
+      · cases he
+    · cases he
+  · cases he
+
+/-- A store operation keeps the store safe (allocation, the checked
+write, free, and the cast each by their landed preservation theorem). -/
+theorem storeStep_heapSafe (m : Memory) (env : Env) (op : StoreOp) (dst : Reg)
+    (args : List Reg) (ret : Typ) (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', storeStep m env op dst args ret = some (m', env') →
+      Memory.HeapSafe m' := by
+  cases op with
+  | create => exact createStep_heapSafe m env dst args hsafe
+  | load => exact loadStep_heapSafe m env dst args hsafe
+  | store => exact storeStepOp_heapSafe m env args hsafe
+  | free => exact freeStep_heapSafe m env args hsafe
+  | cast => exact castStep_heapSafe m env dst args hsafe
+
+/-- `refCreate` keeps the cursor invariant and only attenuates rights. -/
+theorem createStep_rights (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', createStep m env dst args = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold createStep at he
+  split at he
+  · split at he
+    · split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        exact ⟨Morph.StoreEval.IdsFresh_allocate m _ _ hfresh,
+          Morph.StoreEval.RightsMono.allocate m _ _ hfresh⟩
+      · cases he
+    · cases he
+  · cases he
+
+/-- `refLoad` keeps the cursor invariant and only attenuates rights. -/
+theorem loadStep_rights (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', loadStep m env dst args = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold loadStep blockOf at he
+  split at he
+  · split at he
+    · split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        exact ⟨hfresh, Morph.StoreEval.RightsMono.refl m⟩
+      · cases he
+    · cases he
+  · cases he
+
+/-- `refStore` keeps the cursor invariant and only attenuates rights. -/
+theorem storeStepOp_rights (m : Memory) (env : Env) (args : List Reg)
+    (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', storeStepOp m env args = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold storeStepOp blockOf at he
+  split at he
+  · split at he
+    · simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      exact ⟨Morph.StoreEval.IdsFresh_writeByte m _ _ _ hfresh,
+        Morph.StoreEval.RightsMono.writeByte m _ _ _⟩
+    · cases he
+  · cases he
+
+/-- `refFree` keeps the cursor invariant and only attenuates rights. -/
+theorem freeStep_rights (m : Memory) (env : Env) (args : List Reg)
+    (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', freeStep m env args = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold freeStep blockOf at he
+  split at he
+  · split at he
+    · simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, -⟩ := he
+      exact ⟨Morph.StoreEval.IdsFresh_free m _ hfresh,
+        Morph.StoreEval.RightsMono.free m _⟩
+    · cases he
+  · cases he
+
+/-- `refCast` keeps the cursor invariant and only attenuates rights. -/
+theorem castStep_rights (m : Memory) (env : Env) (dst : Reg)
+    (args : List Reg) (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', castStep m env dst args = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold castStep blockOf at he
+  split at he
+  · split at he
+    · split at he
+      · split at he
+        · simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨rfl, -⟩ := he
+          exact ⟨Morph.StoreEval.IdsFresh_castAt (by assumption) hfresh,
+            Morph.StoreEval.castAt_rights (by assumption)⟩
+        · cases he
+      · cases he
+    · cases he
+  · cases he
+
+/-- A store operation keeps the cursor invariant and only attenuates
+rights. -/
+theorem storeStep_rights (m : Memory) (env : Env) (op : StoreOp) (dst : Reg)
+    (args : List Reg) (ret : Typ) (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', storeStep m env op dst args ret = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  cases op with
+  | create => exact createStep_rights m env dst args hfresh
+  | load => exact loadStep_rights m env dst args hfresh
+  | store => exact storeStepOp_rights m env args hfresh
+  | free => exact freeStep_rights m env args hfresh
+  | cast => exact castStep_rights m env dst args hfresh
+
+/-- The store-threaded CLIF step keeps the store safe. -/
+theorem stepStore_heapSafe (m : Memory) (env : Env) (i : Instr)
+    (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', stepStore m env i = some (m', env') → Memory.HeapSafe m' := by
+  by_cases h : isStoreCall i = false
+  · intro m' env' he
+    rw [stepStore_pure m env i h] at he
+    obtain ⟨env0, _, hpair⟩ := Option.map_eq_some_iff.mp he
+    obtain ⟨rfl, rfl⟩ := hpair
+    exact hsafe
+  · cases i with
+    | call dst fn args ret =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      simp only [stepStore] at he
+      split at he
+      · rename_i op hop
+        exact storeStep_heapSafe m env op dst args ret hsafe m' env' he
+      · simp [step] at he
+    | iconst dst v => simp [isStoreCall] at h
+    | iadd dst l r => simp [isStoreCall] at h
+    | isub dst l r => simp [isStoreCall] at h
+    | imul dst l r => simp [isStoreCall] at h
+    | icmp dst c l r => simp [isStoreCall] at h
+    | band dst l r => simp [isStoreCall] at h
+    | bor dst l r => simp [isStoreCall] at h
+    | bnot dst src => simp [isStoreCall] at h
+    | ishl dst l r => simp [isStoreCall] at h
+    | sshr dst l r => simp [isStoreCall] at h
+    | constBytes dst payload => simp [isStoreCall] at h
+
+/-- The store-threaded CLIF step keeps the cursor invariant and only
+attenuates rights. -/
+theorem stepStore_rights (m : Memory) (env : Env) (i : Instr)
+    (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', stepStore m env i = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  by_cases h : isStoreCall i = false
+  · intro m' env' he
+    rw [stepStore_pure m env i h] at he
+    obtain ⟨env0, _, hpair⟩ := Option.map_eq_some_iff.mp he
+    obtain ⟨rfl, rfl⟩ := hpair
+    exact ⟨hfresh, Morph.StoreEval.RightsMono.refl m⟩
+  · cases i with
+    | call dst fn args ret =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      simp only [stepStore] at he
+      split at he
+      · rename_i op hop
+        exact storeStep_rights m env op dst args ret hfresh m' env' he
+      · simp [step] at he
+    | iconst dst v => simp [isStoreCall] at h
+    | iadd dst l r => simp [isStoreCall] at h
+    | isub dst l r => simp [isStoreCall] at h
+    | imul dst l r => simp [isStoreCall] at h
+    | icmp dst c l r => simp [isStoreCall] at h
+    | band dst l r => simp [isStoreCall] at h
+    | bor dst l r => simp [isStoreCall] at h
+    | bnot dst src => simp [isStoreCall] at h
+    | ishl dst l r => simp [isStoreCall] at h
+    | sshr dst l r => simp [isStoreCall] at h
+    | constBytes dst payload => simp [isStoreCall] at h
+
+end Morph.Clif

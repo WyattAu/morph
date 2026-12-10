@@ -1379,6 +1379,23 @@ some f → f.name = fid`) is the only supporting fact needed.
   and only attenuates rights — with `evalInstrStore_heapSafe`, the store
   invariants now hold at the MIR level.
 
+## Landed: the store-threaded CLIF step (C1's third slice, 2026-12-10)
+
+- `Morph/ClifStore.lean`: the five runtime store operations over the
+  `Memory` authority at the CLIF level, in the ABI shape ADR-043 fixes — a
+  reference is a block id in an integer register, `morph_ref_create`/
+  `load`/`store`/`free`/`cast` are the call names — as per-operation
+  functions (`createStep`, `loadStep`, `storeStepOp`, `freeStep`,
+  `castStep`) dispatched by `storeStep`, with `stepStore` the
+  store-threaded step.
+- **`stepStore_pure`**: off the store calls it is the pure `step` with the
+  store threaded, so every existing CLIF theorem keeps its scope.
+- **`stepStore_heapSafe`** and **`stepStore_rights`**: the store
+  invariants lift over the step (each operation by its landed
+  preservation theorem).
+- The render/parse round trip needs nothing new: store calls are ordinary
+  `Instr.call`s, covered by `parseInstr_toksInstr` (pinned).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
