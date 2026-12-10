@@ -1628,6 +1628,36 @@ theorem evalStore_ocap_ni (fuel : Nat) (S : Core.BlockId → Prop)
     m1 m2 ctx e hs hbv hfv hb v1 m1' v2 m2' he1 he2
   exact ⟨hv, fun id hid => hb'.2.2 id (Or.inr hid)⟩
 
+/-! ## The frame lemma's pins (the store-free differential)
+
+Each pins `evalStore` to the pure evaluator with the store threaded
+unchanged — the bridge's regression tests, one per pure arm shape. -/
+
+example : evalStore 1 Memory.empty Context.empty (.lit (.int 3)) =
+    (Morph.Executable.evalWithFuel 1 Context.empty (.lit (.int 3))).map
+      (·, Memory.empty) :=
+  evalStore_frame 1 Memory.empty Context.empty _ rfl
+
+example : evalStore 3 Memory.empty Context.empty
+    (.binop .add (.lit (.int 1)) (.lit (.int 2))) =
+    (Morph.Executable.evalWithFuel 3 Context.empty
+      (.binop .add (.lit (.int 1)) (.lit (.int 2)))).map (·, Memory.empty) :=
+  evalStore_frame 3 Memory.empty Context.empty _ rfl
+
+example : evalStore 3 Memory.empty Context.empty
+    (.ifThenElse (.lit (.bool true)) (.lit (.int 1)) (.lit (.int 2))) =
+    (Morph.Executable.evalWithFuel 3 Context.empty
+      (.ifThenElse (.lit (.bool true)) (.lit (.int 1)) (.lit (.int 2)))).map
+      (·, Memory.empty) :=
+  evalStore_frame 3 Memory.empty Context.empty _ rfl
+
+example : evalStore 3 Memory.empty Context.empty
+    (.let_ (.lit (.int 1)) (.binop .mul (.bvar 0) (.lit (.int 2)))) =
+    (Morph.Executable.evalWithFuel 3 Context.empty
+      (.let_ (.lit (.int 1)) (.binop .mul (.bvar 0) (.lit (.int 2))))).map
+      (·, Memory.empty) :=
+  evalStore_frame 3 Memory.empty Context.empty _ rfl
+
 /-! ## The executable pins -/
 
 /-- A cast to a held capability attenuates the block's rights to exactly

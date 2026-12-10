@@ -1100,6 +1100,13 @@ some f → f.name = fid`) is the only supporting fact needed.
   store's canonical form is now complete: the id map is fixed by the
   operations, so duplicates can only be inherited, never created.
 
+## Landed: the frame lemma's pins (M13, 2026-12-10)
+
+- Four executable pins (literal, binary operator, conditional, `let` with a
+  bound variable) that `evalStore` on a store-free expression is the pure
+  evaluator with the store threaded unchanged — the ADR-039 bridge's
+  regression tests, one per pure arm shape.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
