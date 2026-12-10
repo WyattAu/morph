@@ -1419,6 +1419,15 @@ some f → f.name = fid`) is the only supporting fact needed.
   (the value, the parse error, the stuck case); the usage text golden
   updated.
 
+## Landed: the HIR store interpreter's match/while arms and the leaf-store lemma (C1's fourth slice, extension, 2026-12-10)
+
+- `evalHIRStore`'s `match` and `whileLoop` arms now mirror `evalHIR`
+  exactly (the arm dispatch through `matchHIRPat`, the loop's body-then-
+  recurse discipline) — the store interpreter is arm-complete.
+- **`evalHIRStore_leaf_store`**: the store never changes at the leaves
+  (lit, var, lam), completing the base cases the full frame lemma's
+  induction needs.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

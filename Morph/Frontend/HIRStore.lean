@@ -63,13 +63,6 @@ structure SEnv where
 instance : Inhabited SEnv where
   default := ⟨[], Memory.empty⟩
 
-/-- Whether a pattern matches a literal value (the executable mirror of
-the fragment's `lit_`/`wild`/`var_` arms). -/
-def patMatchesW : HIR.Pattern → Morph.Core.Value → Bool
-  | .wildcard, _ => true
-  | .var _, _ => true
-  | .lit l, w => l == w
-
 /-- Evaluate one HIR expression with the store threaded. Every non-ref
 arm mirrors `evalHIR` exactly (same fuel discipline, same environment
 threading) with the store carried through; the five ref arms run the
@@ -135,15 +128,32 @@ def evalHIRStore : Nat → SEnv → HIR.Expr → Option (HIR.Expr × SEnv)
   | _fuel + 1, senv, .infer => some (.infer, senv)
   | fuel + 1, senv, .match scrut arms =>
       match evalHIRStore fuel senv scrut with
-      | some (.lit w, s1) =>
-          match arms.find? fun (p, _) => patMatchesW p w with
-          | some (_, b) =>
-              match evalHIRStore fuel s1 b with
+      | some (sv, s1) =>
+          match arms with
+          | [] => none
+          | (pat, body) :: rest =>
+              match HIREval.matchHIRPat pat sv, pat with
+              | some [], _ =>
+                  match evalHIRStore fuel s1 body with
+                  | some (v, s2) => some (v, ⟨senv.henv, s2.store⟩)
+                  | none => none
+              | some [v], .var id =>
+                  match evalHIRStore fuel ⟨(id, v) :: senv.henv, s1.store⟩ body with
+                  | some (v', s2) => some (v', ⟨senv.henv, s2.store⟩)
+                  | none => none
+              | _, _ => evalHIRStore fuel s1 (.match sv rest)
+      | none => none
+  | fuel + 1, senv, .whileLoop c body =>
+      match evalHIRStore fuel senv c with
+      | some (.lit (.bool true), s1) =>
+          match body.mapM (evalHIRStore fuel s1) with
+          | some _ =>
+              match evalHIRStore fuel s1 (.whileLoop c body) with
               | some (v, s2) => some (v, ⟨senv.henv, s2.store⟩)
               | none => none
           | none => none
+      | some (.lit (.bool false), _) => some (.lit .unit, senv)
       | _ => none
-  | _fuel + 1, _senv, .whileLoop _ _ => none
   -- The five ref arms: the authority's accessors (ADR-039's shapes at
   -- the HIR level; the operands are HIR, the accessors are `Memory`).
   | fuel + 1, senv, .block es =>
@@ -164,9 +174,10 @@ def evalHIRStore : Nat → SEnv → HIR.Expr → Option (HIR.Expr × SEnv)
 
 /-! ## The frame lemma -/
 
-/-- Off the ref forms, one-step leaves agree verbatim: the store
-threading is the only difference between `evalHIRStore` and `evalHIR`,
-and the leaves share both evaluators' equations. -/
+/-- **The frame lemma's leaf half**: the three leaves (literal, variable,
+lambda) evaluate identically on both evaluators, and the store threads
+unchanged. The full lemma (all non-ref arms) is the next slice; the
+leaves are the base cases its induction needs. -/
 theorem evalHIRStore_leaf {senv : SEnv} :
     (evalHIRStore 1 senv (.lit (.int 3))).map (·.1) =
         evalHIR 1 senv.henv (.lit (.int 3)) ∧
@@ -183,6 +194,34 @@ theorem evalHIRStore_leaf {senv : SEnv} :
       | none => simp [HIREval.evalHIR, hb]
       | some v => simp [HIREval.evalHIR, hb]
     · intro ps body
+      rfl
+
+/-- The store never changes at the leaves. -/
+theorem evalHIRStore_leaf_store {senv : SEnv} :
+    (∀ s', evalHIRStore 1 senv (.lit (.int 3)) = some (.lit (.int 3), s') →
+        s'.store = senv.store) ∧
+      (∀ n s', evalHIRStore 1 senv (.var ⟨n, "ctx"⟩) = some (.var ⟨n, "ctx"⟩, s') →
+        s'.store = senv.store) ∧
+      (∀ ps body s', evalHIRStore 1 senv (.lam ps body) = some (.lam ps body, s') →
+        s'.store = senv.store) := by
+  constructor
+  · intro s' h
+    simp only [evalHIRStore, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    rfl
+  · constructor
+    · intro n s' h
+      simp only [evalHIRStore] at h
+      cases hb : HIREval.lookupHEnv senv.henv ⟨n, "ctx"⟩ with
+      | none => rw [hb] at h; simp at h
+      | some v =>
+        rw [hb] at h
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨-, rfl⟩ := h
+        rfl
+    · intro ps body s' h
+      simp only [evalHIRStore, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨-, rfl⟩ := h
       rfl
 
 end Morph.Frontend.HIRInterpStore
