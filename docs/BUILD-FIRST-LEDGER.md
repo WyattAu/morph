@@ -1222,6 +1222,16 @@ some f → f.name = fid`) is the only supporting fact needed.
   `WFActors` needed), and `systemDeadlocked_witnessed_store` is the
   D3/D4 bridge over the store.
 
+## Landed: progress on the store step (M2, 2026-12-10)
+
+- `NeverRefuses`: the fragment the store evaluator cannot refuse —
+  literals, lambdas, `none` — and `NeverRefuses.evalStore` (a member
+  evaluates in one step under any store and context).
+- `sendOperands?_neverRefuses`: a never-refusing state is not a send form.
+- **`stepActorStore_progress`**: a system whose actor states are all in
+  that fragment always steps (the empty pool included) — no stuck step
+  can exist, so the D4 witness is necessarily absent.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

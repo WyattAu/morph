@@ -782,7 +782,6 @@ theorem actors_progress_store (system : ActorSystem) (fuel turn : Nat)
       dsimp only
       cases hmb : actor.mailbox with
       | nil =>
-          simp only [hmb]
           cases hso : sendOperands? actor.state with
           | none =>
               dsimp only
@@ -835,6 +834,39 @@ theorem actors_progress_store (system : ActorSystem) (fuel turn : Nat)
                     { Morph.Executable.Context.empty with
                       fvs := [("msg", msg)] }
                     ⟨te, me, sendOperands?_some_form hso, hsd⟩⟩
+
+/-- A never-refusing state is not a send form. -/
+theorem sendOperands?_neverRefuses {e : Expr}
+    (h : Morph.StoreEval.NeverRefuses e) : sendOperands? e = none := by
+  cases h <;> rfl
+
+/-- **Progress** (M2): a system whose actor states are all in the
+never-refusing fragment always steps (the empty pool included) — the store
+evaluator cannot refuse and no state is a send form, so no stuck step can
+exist. -/
+theorem stepActorStore_progress (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory)
+    (hval : ∀ a ∈ system.actors, Morph.StoreEval.NeverRefuses a.state) :
+    (stepActorStore (fuel + 1) system turn store).1 = .stepped := by
+  unfold stepActorStore stepStateStore
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => rfl
+  | some actor =>
+      have ha := hval actor (List.mem_of_getElem? hidx)
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb, sendOperands?_neverRefuses ha]
+          obtain ⟨v, m', hv⟩ :=
+            Morph.StoreEval.NeverRefuses.evalStore fuel store
+              Morph.Executable.Context.empty actor.state ha
+          simp only [hv]
+      | cons msg tail =>
+          simp only [hmb, sendOperands?_neverRefuses ha]
+          obtain ⟨v, m', hv⟩ :=
+            Morph.StoreEval.NeverRefuses.evalStore fuel store
+              { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+              actor.state ha
+          simp only [hv]
 
 /-- A deadlocked store system, the pump property. -/
 def SystemDeadlockedStore (fuel : Nat) (system : ActorSystem)

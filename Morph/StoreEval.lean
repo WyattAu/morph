@@ -456,6 +456,24 @@ inductive RefStmtsStrict : Expr → Prop where
   | refCast (a : Expr) (cap : Morph.Core.Capability) :
       RefStmtsStrict a → RefStmtsStrict (.refCast a cap)
 
+/-- The never-refusing fragment of the store evaluator: literals, lambdas,
+and `none` evaluate under any store and context — one step of fuel always
+succeeds with the store unchanged. -/
+inductive NeverRefuses : Expr → Prop where
+  | lit (v : Morph.Core.Value) : NeverRefuses (.lit v)
+  | lam (n : Nat) (body : Expr) : NeverRefuses (.lam n body)
+  | none_ : NeverRefuses .none_
+
+/-- A member of the never-refusing fragment evaluates in one step. -/
+theorem NeverRefuses.evalStore (fuel : Nat) :
+    ∀ (m : Memory) (ctx : Context) (e : Expr), NeverRefuses e →
+      ∃ v m', evalStore (fuel + 1) m ctx e = some (v, m') := by
+  intro m ctx e h
+  cases h with
+  | lit v => exact ⟨.lit v, m, rfl⟩
+  | lam n body => exact ⟨.lam n body, m, rfl⟩
+  | none_ => exact ⟨.lit .none, m, rfl⟩
+
 /-- The empty store satisfies the invariant trivially. -/
 theorem IdsBelow_empty : IdsBelow Memory.empty := by
   intro id h
