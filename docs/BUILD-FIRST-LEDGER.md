@@ -1129,6 +1129,17 @@ some f → f.name = fid`) is the only supporting fact needed.
   rights predicate on a resolved block.
 - `storeGraph_connectivity`: the spec's enforcement theorem transferred.
 
+## Landed: the paren-comma multi-actual call form (C3, 2026-12-10)
+
+- `parseAppArgs`: a parenthesised tuple in argument position contributes
+  its elements as separate actuals — `f(a, b)` is `f a b` (a tuple
+  actual needs binding it first: `let t = (a, b); f t`). Zero/one-actual
+  forms unchanged (`read()`, `str(42)`).
+- `tests/codegen/corpus/paren_call.hum` + manifest row: `add(2, 3)`
+  agrees at 5 in the corpus (31/31) and natively (23/23).
+- The parser's fuel-monotonicity proofs are unchanged and still pass: the
+  expansion only rewrites the accumulator of the same recursive call.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

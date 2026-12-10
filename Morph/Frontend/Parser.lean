@@ -388,7 +388,15 @@ private def parseAppArgs (fnExpr : Expr) (fuel : Nat) (scope : List String)
       if isAtomStart t.kind then
         match parseAtom fuel scope p with
         | none => none
-        | some (arg, p) => parseAppArgs fnExpr fuel scope (arg :: args) p
+        | some (arg, p) =>
+          -- The paren-comma multi-actual form: `f(a, b)` is `f a b`.
+          -- A parenthesised tuple in argument position contributes its
+          -- elements as separate actuals; a tuple actual needs binding
+          -- it first (`let t = (a, b); f t`).
+          let args := match arg with
+            | .tuple_ es => es.reverse ++ args
+            | _ => arg :: args
+          parseAppArgs fnExpr fuel scope args p
       else
         match args with
         | [] => some (fnExpr, p)
