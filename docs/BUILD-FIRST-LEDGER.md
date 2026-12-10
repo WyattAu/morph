@@ -1093,6 +1093,13 @@ some f → f.name = fid`) is the only supporting fact needed.
   resolves at an id exactly when the id is below the cursor — the two
   invariants are complementary halves of one exact-set statement.
 
+## Landed: the update's id-map invariance (M5's second half, 2026-12-10)
+
+- `updateBlock_fst_map`: `updateBlock` never renames a pair — the id map of
+  the block list is verbatim after any update. With the exact id set, the
+  store's canonical form is now complete: the id map is fixed by the
+  operations, so duplicates can only be inherited, never created.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

@@ -730,6 +730,24 @@ theorem IdsBelow_getBlock?_some {m : Memory} (h : IdsBelow m) {id : Nat}
   obtain ⟨b, hb⟩ := h id hid
   exact getBlock?_some_of_mem hb
 
+/-- An update keeps the id map: `updateBlock` never renames a pair. -/
+theorem updateBlock_fst_map (bs : List (Core.BlockId × Block)) (id : Core.BlockId)
+    (b : Block) : (Memory.updateBlock bs id b).map (·.1) = bs.map (·.1) := by
+  induction bs with
+  | nil => rfl
+  | cons hd tl ih =>
+      obtain ⟨q, qb⟩ := hd
+      rw [show Memory.updateBlock ((q, qb) :: tl) id b =
+          (if (q == id) = true then (id, b) else (q, qb)) :: Memory.updateBlock tl id b
+        from rfl]
+      simp only [List.map_cons]
+      rw [ih]
+      by_cases hq : (q == id) = true
+      · rw [if_pos hq]
+        have hqid : q = id := (Morph.Core.beq_iff_eq_blockId ..).mp hq
+        rw [hqid]
+      · rw [if_neg hq]
+
 /-- **The store's exact id set**: under both cursor invariants a block
 resolves at an id exactly when the id is below the cursor. -/
 theorem getBlock?_iff_of_invariants {m : Memory} (h1 : IdsBelow m) (h2 : IdsFresh m)
