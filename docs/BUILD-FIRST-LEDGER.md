@@ -1080,6 +1080,11 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the stuck-step shape on the store-threaded step (2026-12-10)
+
+- `stepActorStore_stuck_eq`: a stuck outcome is the system and the store
+  verbatim — the D4 bridge's foundation on the store-threaded pump.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

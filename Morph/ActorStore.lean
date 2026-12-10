@@ -659,4 +659,51 @@ theorem stepActorStore_preserves_bounded (system : ActorSystem) (fuel turn : Nat
                   intro a ha
                   exact h a ha
 
+/-- The stuck-step shape on the store-threaded step: a stuck outcome is
+the system and the store verbatim (the D4 bridge's foundation). -/
+theorem stepActorStore_stuck_eq (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory)
+    (h : (stepActorStore fuel system turn store).1 = .stuck) :
+    stepActorStore fuel system turn store = (.stuck, system, store) := by
+  unfold stepActorStore stepStateStore at h ⊢
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => simp only [hidx] at h; simp at h
+  | some actor =>
+      simp only [hidx] at h ⊢
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb] at h ⊢
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h ⊢
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  Morph.Executable.Context.empty actor.state with
+              | none => rfl
+              | some vm => obtain ⟨v, store1⟩ := vm; simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h ⊢
+              cases hsd : sendDispatchStore fuel Morph.Executable.Context.empty system
+                  (turn % system.actors.length) actor ([] : List Expr) te me store with
+              | none => rfl
+              | some ss => obtain ⟨system', store'⟩ := ss; simp only [hsd] at h; simp at h
+      | cons msg tail =>
+          simp only [hmb] at h ⊢
+          cases hsop : sendOperands? actor.state with
+          | none =>
+              simp only [hsop] at h ⊢
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  actor.state with
+              | none => rfl
+              | some vm => obtain ⟨v, store1⟩ := vm; simp only [hval] at h; simp at h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              simp only [hsop] at h ⊢
+              cases hsd : sendDispatchStore fuel
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  system (turn % system.actors.length) actor tail te me store with
+              | none => rfl
+              | some ss => obtain ⟨system', store'⟩ := ss; simp only [hsd] at h; simp at h
+
 end Morph.ActorStore
