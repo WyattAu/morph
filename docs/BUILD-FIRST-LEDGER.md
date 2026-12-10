@@ -1253,6 +1253,13 @@ some f → f.name = fid`) is the only supporting fact needed.
 - A corpus-sized run: cold 412 ms, warm 315 ms over 24 builds; the warm
   artifact is byte-identical.
 
+## Landed: the benchmark dashboard (T6, 2026-12-10)
+
+- `scripts/bench.sh` now renders the same measured rows twice: the
+  markdown report (`.reports/bench/report.md`) and a self-contained
+  dashboard page (`.reports/bench/report.html`) — a table with bars scaled
+  to the slowest benchmark, no external assets.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
