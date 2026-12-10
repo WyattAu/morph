@@ -1200,6 +1200,16 @@ some f → f.name = fid`) is the only supporting fact needed.
   accepted cases).
 - `gen.py --check`: 31/31 cases agree, 25 features covered.
 
+## Landed: runtime concurrency property tests (R3/R4, 2026-12-10)
+
+- `runtime/tests/concurrency_properties.rs` (integration tests, public API
+  only): MPSC FIFO, bounded `try_push` backpressure, clone sharing,
+  concurrent producers losing nothing, blocking push woken by a pop; the
+  deque's owner-LIFO / thief-FIFO split and a concurrent steal stress test
+  (every element stolen exactly once); the scheduler's victim rotation
+  and self-steal refusal.
+- `cargo test -p morph-runtime`: 64 unit + 11 integration tests pass.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
