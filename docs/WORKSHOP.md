@@ -175,16 +175,77 @@ The workshop is "massive" when the lane count is bounded by the file
 ownership, not by the agent count: add lanes by splitting surfaces (e.g.,
 the stdlib into one lane per module), and keep every merge gated.
 
-## 6. The resume block (kept current)
+## 6. The operating protocols (X2-X7)
 
-- **Last landed item**: M1 (the D4 witness over the store: the witness is
-  indexed by the store, with `SendRefusalStore` and
-  `actors_progress_store`). Earlier in the batch: M4, M5, M9, M10, M11,
-  M12, M13, M14; C3, C4, C10; R3/R4.
-- **Next parallel batch**: M2 (the progress fragment, now unblocked by
-  M1), M7 (the borrow checker), C1 (the reference lowering, the long
-  pole), C5 (match at statement level), C11 (the conformance suite),
-  R5 (the FFI boundary), R6 (the benchmark suite), T1-T6, X2-X7.
+### X2 - The item ledger schema
+
+Every inventory row is an item; the ledger is this document plus the
+landing log. An item's status is one of:
+
+| Status | Meaning | Where it lives |
+|---|---|---|
+| open | not started | the inventory table |
+| in-progress | a lane holds it (one lane per item) | the resume block |
+| landed | merged with its gates green | `docs/BUILD-FIRST-LEDGER.md` (the entry names the id) |
+| blocked | cannot start; the reason is a dependency, never a date | the inventory row's "Depends on" or the resume block |
+
+The ledger entry is the commit's ledger section: the slice, the evidence
+(the gates that ran), the lesson. An item is never marked landed from
+memory - only from a pushed commit.
+
+### X3 - The gate matrix per lane
+
+| Lane | Before merging |
+|---|---|
+| L-store, L-actor, L-ocap, L-memory, L-borrow | `lake build Morph` exit 0, 0 sorries, `lake build morph`, native, corpus |
+| L-codegen, L-corpus, L-stdlib | `lake build morph`, native, corpus, `gen.py --check` |
+| L-runtime | `cargo test -p morph-runtime`, the codegen differential |
+| L-dx, L-docs | the build of what changed; `scripts/check-gates.sh` for links |
+
+The full gates are cheap enough to run per merge; a lane that skips one
+records why in its ledger entry.
+
+### X4 - The merge queue and the conflict protocol
+
+One lane merges at a time into `main`; before merging the lane rebases on
+the current `main` and reruns its gate matrix. A red gate ejects the lane
+back to its worktree - never a fixup commit on `main`. Two lanes that need
+one file: the file moves to a single lane, or the lanes split it further
+(the lane matrix is the authority). Concurrent agents' uncommitted files
+are never committed or reverted by someone else's merge.
+
+### X5 - The subagent dispatch protocol
+
+A dispatch carries: the item id and its exact scope, the files the child
+owns, the files it must not touch, the gates it must run, and the return
+contract - a short report with the commit hash, the gate results, and the
+next slice, never a transcript. The parent keeps the ledger; the child
+keeps its worktree.
+
+### X6 - The telemetry
+
+Measured, not assumed, in §5's scale model: items landed per week, gate
+pass rate (merges with all gates green over merges), the open `sorry`
+count (must stay 0), and the blocked count (each block explained). A red
+week is a week with zero landed items and a blocked count that no
+dependency graph explains.
+
+### X7 - The handoff protocol
+
+A handoff is the resume block (§7) plus the tail of the ledger: what
+landed, what is next, what is blocked and on what. It is written before
+the context is lost - at the end of a session, before a restart, or when
+a task is parked - and it is the first thing the next session reads.
+
+## 7. The resume block (kept current)
+
+- **Last landed item**: the X protocols (X2-X7, this section). Before
+  them: R6 (the benchmark suite), C11 (the conformance suite), M2
+  (progress on the store step), M1 (the D4 witness over the store), and
+  earlier M4, M5, M9, M10, M11, M12, M13, M14; C3, C4, C10; R3/R4.
+- **Next parallel batch**: M7 (the borrow checker), C1 (the reference
+  lowering, the long pole), C5 (match at statement level), R5 (the FFI
+  boundary - its file has concurrent work), T1-T6.
 - **The long pole**: C1 (the reference lowering) - start it first.
 - **Blocked on nothing**: the whole inventory above; the time-gated list is
   in §0.
