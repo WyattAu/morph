@@ -287,37 +287,166 @@ def ffiRegister (ctx : FFIContext) (binding : FFIBinding) : FFIContext :=
 def ffiLookup (ctx : FFIContext) (name : String) : Option FFIBinding :=
   ctx.find? (fun b => b.name == name)
 
-/-- Marshal Morph values to C-compatible representations.
-    Returns `none` if the value cannot be marshaled for the given type.
+/-! ## The ABI byte encoding
 
-    Marshaling rules:
-    - `.intType` -> 64-bit signed integer
-    - `.boolType` -> 8-bit unsigned integer (0 or 1)
-    - `.stringType` -> null-terminated char pointer
-    - `.pointerType` -> raw pointer (block + offset)
-    - `.unitType` -> void (no marshaling needed) -/
+`marshal`/`unmarshal` are the model of the C ABI crossing: eight
+little-endian two's-complement bytes for an integer, one byte for a
+boolean, the UTF-8 bytes plus a NUL for a string, two 8-byte fields for a
+pointer, and no bytes for unit. The lemmas below prove the byte-level
+encodings correct (the digit reassembly, the signed i64 round trip); the
+tests at the bottom of this section pin the `ByteArray` carrier on
+concrete values of every type.
+-/
+
+/-- A little-endian byte list as a natural (Horner). -/
+def bytesNat : List UInt8 → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * bytesNat bs
+
+/-- `k` little-endian bytes of `u`. -/
+def natBytes (u : Nat) : Nat → List UInt8
+  | 0 => []
+  | k + 1 => UInt8.ofNat (u % 256) :: natBytes (u / 256) k
+
+/-- The carry step of the little-endian encoding. -/
+theorem mod_step (u d : Nat) (hd : 0 < d) :
+    u % 256 + 256 * (u / 256 % d) = u % (256 * d) := by
+  have hsum : 256 * (u / 256 % d) + u % 256 < 256 * d := by
+    have hx : u / 256 % d < d := Nat.mod_lt _ hd
+    have h1 : 256 * (u / 256 % d) + 256 ≤ 256 * d := by
+      have hle : u / 256 % d + 1 ≤ d := hx
+      calc 256 * (u / 256 % d) + 256
+          = 256 * (u / 256 % d + 1) := by rw [Nat.mul_add, Nat.mul_one]
+        _ ≤ 256 * d := Nat.mul_le_mul_left _ hle
+    have h2 : u % 256 < 256 := Nat.mod_lt _ (by decide)
+    omega
+  have hu : u = 256 * (u / 256) + u % 256 := by
+    have := Nat.div_add_mod u 256
+    omega
+  have h : (256 * (u / 256) + u % 256) % (256 * d) =
+      256 * (u / 256 % d) + u % 256 := by
+    have h1 : (256 * (u / 256)) % (256 * d) = 256 * (u / 256 % d) :=
+      Nat.mul_mod_mul_left 256 (u / 256) d
+    have h2 : (u % 256) % (256 * d) = u % 256 :=
+      Nat.mod_eq_of_lt (by omega)
+    rw [Nat.add_mod, h1, h2, Nat.mod_eq_of_lt hsum]
+  calc u % 256 + 256 * (u / 256 % d)
+      = 256 * (u / 256 % d) + u % 256 := Nat.add_comm ..
+    _ = (256 * (u / 256) + u % 256) % (256 * d) := h.symm
+    _ = u % (256 * d) := by rw [← hu]
+
+/-- The digit reassembly: `k` bytes read back as `u % 256^k`. -/
+theorem bytesNat_natBytes (u : Nat) :
+    ∀ k, bytesNat (natBytes u k) = u % 256 ^ k
+  | 0 => by simp [natBytes, bytesNat, Nat.mod_one]
+  | k + 1 => by
+    have ih := bytesNat_natBytes (u / 256) k
+    have hb : (UInt8.ofNat (u % 256)).toNat = u % 256 := by
+      rw [UInt8.toNat_ofNat']
+      have h8 : (2 : Nat) ^ 8 = 256 := rfl
+      rw [h8, Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide : 0 < 256))]
+    simp only [natBytes, bytesNat]
+    rw [hb, ih, Nat.pow_succ']
+    exact mod_step u (256 ^ k) (Nat.pow_pos (by decide : 0 < 256))
+
+/-- The 64-bit two's-complement value of an integer. -/
+def intToNat (n : Int) : Nat := (n % (2 ^ 64 : Int)).toNat
+
+/-- The signed reading of a 64-bit two's-complement value. -/
+def natToInt (u : Nat) : Int :=
+  if u < 2 ^ 63 then (u : Int) else (u : Int) - 2 ^ 64
+
+/-- The signed reading inverts the encoding over the i64 range. -/
+theorem natToInt_intToNat {n : Int} (hlo : -(2 ^ 63 : Int) ≤ n)
+    (hhi : n < 2 ^ 63) : natToInt (intToNat n) = n := by
+  have hpos : (0 : Int) < 2 ^ 64 := by decide
+  have hmod_lo : 0 ≤ n % 2 ^ 64 := Int.emod_nonneg n (by decide)
+  have hmod_hi : n % 2 ^ 64 < 2 ^ 64 := Int.emod_lt_of_pos n hpos
+  have hsplit : n % 2 ^ 64 + 2 ^ 64 * (n / 2 ^ 64) = n := Int.emod_add_ediv n (2 ^ 64)
+  have hcast : ((intToNat n : Nat) : Int) = n % 2 ^ 64 := by
+    unfold intToNat
+    exact Int.toNat_of_nonneg hmod_lo
+  unfold natToInt
+  by_cases hlt : intToNat n < 2 ^ 63
+  · rw [if_pos hlt]
+    omega
+  · rw [if_neg hlt]
+    omega
+
+/-- The unsigned round trip: a value below `2^64` re-encodes to itself. -/
+theorem intToNat_natToInt {u : Nat} (h : u < 2 ^ 64) : intToNat (natToInt u) = u := by
+  unfold natToInt
+  by_cases hlt : u < 2 ^ 63
+  · rw [if_pos hlt]
+    unfold intToNat
+    have hmod : ((u : Int) % 2 ^ 64) = (u : Int) :=
+      Int.emod_eq_of_lt (by omega) (by omega)
+    rw [hmod, Int.toNat_natCast]
+  · rw [if_neg hlt]
+    unfold intToNat
+    have hpos : (0 : Int) < 2 ^ 64 := by decide
+    have hmod_lo : 0 ≤ ((u : Int) - 2 ^ 64) % 2 ^ 64 :=
+      Int.emod_nonneg _ (by decide)
+    have hmod_hi : ((u : Int) - 2 ^ 64) % 2 ^ 64 < 2 ^ 64 :=
+      Int.emod_lt_of_pos _ hpos
+    have hsplit := Int.emod_add_ediv ((u : Int) - 2 ^ 64) (2 ^ 64)
+    have hq : ((u : Int) - 2 ^ 64) / 2 ^ 64 = -1 := by omega
+    have hmod : ((u : Int) - 2 ^ 64) % 2 ^ 64 = (u : Int) := by
+      rw [hq] at hsplit
+      omega
+    rw [hmod, Int.toNat_natCast]
+
+/-- The byte list of an integer: eight little-endian bytes. -/
+def intBytes (n : Int) : List UInt8 := natBytes (intToNat n) 8
+
+/-- The integer of eight little-endian bytes. -/
+def bytesInt (bs : List UInt8) : Int := natToInt (bytesNat bs)
+
+/-- The integer byte round trip over the i64 range. -/
+theorem bytesInt_intBytes {n : Int} (hlo : -(2 ^ 63 : Int) ≤ n)
+    (hhi : n < 2 ^ 63) : bytesInt (intBytes n) = n := by
+  unfold bytesInt intBytes
+  rw [bytesNat_natBytes]
+  have h256 : (256 : Nat) ^ 8 = 2 ^ 64 := by decide
+  rw [h256, Nat.mod_eq_of_lt]
+  · exact natToInt_intToNat hlo hhi
+  · unfold intToNat
+    have := Int.emod_lt_of_pos n (show (0 : Int) < 2 ^ 64 by decide)
+    omega
+
+/-- Marshal Morph values to C-compatible byte representations (the ABI).
+
+    - `.intType` -> eight little-endian two's-complement bytes
+    - `.boolType` -> one byte (0 or 1)
+    - `.stringType` -> the UTF-8 bytes plus the NUL terminator
+    - `.pointerType` -> the block id and offset as two 8-byte fields
+    - `.unitType` -> no bytes -/
 def marshal (v : Value) (ty : Typ) : Option ByteArray :=
   match v, ty with
-  | .int _, .intType =>
-    some (ByteArray.empty)
-  | .bool _, .boolType =>
-    some (ByteArray.empty)
-  | .string s, .stringType =>
-    let utf8 := s.toUTF8
-    some (utf8.push 0)
-  | .pointer _, .pointerType =>
-    some (ByteArray.empty)
-  | .unit, .unitType =>
-    some ByteArray.empty
+  | .int n, .intType => some (ByteArray.mk (intBytes n).toArray)
+  | .bool b, .boolType => some (ByteArray.mk #[if b then 1 else 0])
+  | .string s, .stringType => some (s.toUTF8.push 0)
+  | .pointer p, .pointerType =>
+      some (ByteArray.mk (natBytes p.block.id 8 ++ intBytes p.offset).toArray)
+  | .unit, .unitType => some ByteArray.empty
   | _, _ => none
 
 /-- Unmarshal C-compatible representations back to Morph values. -/
-def unmarshal (_bytes : ByteArray) (ty : Typ) : Option Value :=
+def unmarshal (bytes : ByteArray) (ty : Typ) : Option Value :=
   match ty with
-  | .intType => some (.int 0)
-  | .boolType => some (.bool false)
-  | .stringType => some (.string "")
-  | .pointerType => some (.pointer { block := ⟨0⟩, offset := 0, provenance := none })
+  | .intType => some (.int (bytesInt bytes.toList))
+  | .boolType =>
+      match bytes.toList with
+      | [] => some (.bool false)
+      | b :: _ => some (.bool (b != 0))
+  | .stringType =>
+      match String.fromUTF8? (ByteArray.mk (bytes.toList.takeWhile (· ≠ 0)).toArray) with
+      | some s => some (.string s)
+      | none => none
+  | .pointerType =>
+      some (.pointer { block := ⟨bytesNat (bytes.toList.take 8)⟩,
+                       offset := bytesInt (bytes.toList.drop 8),
+                       provenance := none })
   | .unitType => some .unit
   | _ => none
 

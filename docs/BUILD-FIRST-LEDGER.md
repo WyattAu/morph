@@ -1312,6 +1312,22 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Three new `fmt` goldens (the de Bruijn binder form in and out, the `#n`
   atom).
 
+## Landed: the ABI marshal/unmarshal (R5, 2026-12-10)
+
+- `Morph/Runtime.lean`: the byte encoding is completed — integers are
+  eight little-endian two's-complement bytes, booleans one byte, strings
+  UTF-8 plus NUL, pointers a block id and an `Int` offset as two 8-byte
+  fields, unit no bytes; `unmarshal` decodes instead of ignoring its
+  input.
+- The proved core: `bytesNat_natBytes` (the digit reassembly, via the
+  carry step `mod_step`), `natToInt_intToNat` and `intToNat_natToInt`
+  (the signed i64 reading both ways), and `bytesInt_intBytes` (the
+  integer byte round trip over the i64 range).
+- `Morph/Tests/RuntimeABI.lean`: the executable pins at the i64
+  boundaries and every marshaled type end to end (the `ByteArray`
+  carrier is opaque to the kernel, so the value-level round trips are
+  `native_decide` pins while the byte-level ones are theorems).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
