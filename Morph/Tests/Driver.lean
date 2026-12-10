@@ -304,6 +304,7 @@ example : usage =
     "  build --codegen=cranelift <file>  emit a CLIF artifact for the file\n" ++
     "  fmt <file>    format the statement program in a file\n" ++
     "  doc <file>    render the file's /// docs as Markdown\n" ++
+    "  repl          read expressions on stdin, evaluate each (blank line or EOF exits)\n" ++
     "  test <file|dir>  run .hum test files through the HIR interpreter\n" ++
     "  version       print the Morph version\n" := by
   native_decide
@@ -384,6 +385,19 @@ example : formatProgram "ptr(3)" == .value "ptr(3)" := by native_decide
 -- Golden: `fmt` fails exactly like `run` on unparseable input.
 example : formatProgram "1 +" == .parseFailed "line 1, col 1: failed to parse" := by
   native_decide
+
+/-! ## The REPL (T3's minimal core)
+
+The loop itself is IO (Main.lean); the pinned part is the pipeline a line
+runs through: `runSource` — the same `eval` pipeline, so a REPL line and
+`morph eval` agree. -/
+
+example : runSource "1 + 2" == .value "3" := by native_decide
+
+example : runSource "1 +" == .parseFailed "line 1, col 1: failed to parse" := by
+  native_decide
+
+example : runSource "1 + true" == .stuck := by native_decide
 
 -- Golden: `///` lines are skipped by the parser, so documented files run.
 example : runProgram "/// Add one.\nlet y = 5;\ny" "" == .value "5" := by

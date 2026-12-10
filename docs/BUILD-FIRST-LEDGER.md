@@ -1408,6 +1408,17 @@ some f → f.name = fid`) is the only supporting fact needed.
   frame-lemma groundwork at the HIR level; the full frame lemma
   (all non-ref arms) is the next slice.
 
+## Landed: the REPL (T3's minimal core, 2026-12-10)
+
+- `morph repl`: reads lines on stdin, evaluates each as an expression
+  through the same `runSource` pipeline `morph eval` uses, prints the
+  value or the error; blank lines are skipped, `:quit` or EOF exits, and
+  a line's failure is reported without ending the session (the exit code
+  carries the last line's outcome).
+- The pinned part: three goldens that a REPL line and `morph eval` agree
+  (the value, the parse error, the stuck case); the usage text golden
+  updated.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

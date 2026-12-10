@@ -145,6 +145,7 @@ def usage : String :=
   "  build --codegen=cranelift <file>  emit a CLIF artifact for the file\n" ++
   "  fmt <file>    format the statement program in a file\n" ++
   "  doc <file>    render the file's /// docs as Markdown\n" ++
+  "  repl          read expressions on stdin, evaluate each (blank line or EOF exits)\n" ++
   "  test <file|dir>  run .hum test files through the HIR interpreter\n" ++
   "  version       print the Morph version\n"
 

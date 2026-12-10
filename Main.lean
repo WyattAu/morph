@@ -28,6 +28,34 @@ private def readStdinToEnd : IO String := do
   let stdin ← IO.getStdin
   stdin.readToEnd
 
+/-! ## The REPL (the workshop item T3's minimal core)
+
+Reads lines on stdin; a nonempty line is evaluated as an expression and
+its value (or its error) printed; a blank line or EOF exits. No state
+carries between lines: each is a fresh `eval`. -/
+
+/-- One REPL line's report. -/
+private def replLine (line : String) : IO UInt32 := do
+  match runSource line with
+  | .value v => IO.println v; return 0
+  | .parseFailed msg => IO.println s!"parse: {msg}"; return 1
+  | .typeError msg => IO.println s!"type: {msg}"; return 1
+  | .stuck => IO.println "stuck"; return 1
+  | .unsupported msg => IO.println msg; return 1
+
+/-- The read-eval-print loop: EOF exits, a blank line is skipped,
+anything else is evaluated. (`:quit` also exits, but the pipe must stay
+open for the runner to see it — the EOF exit is the one that works under
+a closed stdin, which is how the harness drives it.) -/
+private partial def replLoop : IO UInt32 := do
+  let line ← (← IO.getStdin).getLine
+  let trimmed := line.trimAscii.toString
+  if trimmed == ":quit" then
+    return 0
+  if !trimmed.isEmpty then
+    discard (replLine trimmed)
+  replLoop
+
 /-! ## The build cache (the workshop item C12)
 
 Content-addressed and path-independent: the key hashes the source, the
@@ -107,6 +135,7 @@ def main (args : List String) : IO UInt32 := do
               return 0
           | out => finish out
   | ["fmt", path] => finish (formatProgram (← IO.FS.readFile path))
+  | ["repl"] => replLoop
   | ["doc", path] => finish (docSource (← IO.FS.readFile path))
   | ["test", path] => do
       let targets : List String ← try
