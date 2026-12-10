@@ -134,4 +134,62 @@ theorem evalInstrStore_heapSafe (m : Memory) (env : MIR.Env) (i : MIR.Instr)
     | allocClosure dst fn captures => simp [touchesStore] at h
     | callClosure dst clo args => simp [touchesStore] at h
 
+/-- A store step keeps the cursor invariant and only attenuates rights:
+allocation mints above the cursor, the checked write and free keep the ids,
+and the other arms leave the store alone. -/
+theorem evalInstrStore_rights (m : Memory) (env : MIR.Env) (i : MIR.Instr)
+    (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ env' m', evalInstrStore m env i = some (env', m') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  by_cases h : touchesStore i = false
+  · intro env' m' he
+    rw [evalInstrStore_pure h] at he
+    obtain ⟨env0, _, hpair⟩ := Option.map_eq_some_iff.mp he
+    obtain ⟨rfl, rfl⟩ := hpair
+    exact ⟨hfresh, Morph.StoreEval.RightsMono.refl m⟩
+  · cases i with
+    | load dst loc cap =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      split at he
+      · split at he
+        · simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨-, rfl⟩ := he
+          exact ⟨hfresh, Morph.StoreEval.RightsMono.refl m⟩
+        · cases he
+      · cases he
+    | store loc src cap =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact ⟨Morph.StoreEval.IdsFresh_writeByte m _ _ _ hfresh,
+          Morph.StoreEval.RightsMono.writeByte m _ _ _⟩
+      · cases he
+    | alloc dst cap τ =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      simp only [Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨-, rfl⟩ := he
+      exact ⟨Morph.StoreEval.IdsFresh_allocate m _ _ hfresh,
+        Morph.StoreEval.RightsMono.allocate m _ _ hfresh⟩
+    | free loc =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      split at he
+      · simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact ⟨Morph.StoreEval.IdsFresh_free m _ hfresh,
+          Morph.StoreEval.RightsMono.free m _⟩
+      · cases he
+    | const dst v => simp [touchesStore] at h
+    | copy dst src => simp [touchesStore] at h
+    | unop dst op src τ => simp [touchesStore] at h
+    | binop dst op l r τ => simp [touchesStore] at h
+    | call dst fn args => simp [touchesStore] at h
+    | phi dst pred src => simp [touchesStore] at h
+    | allocClosure dst fn captures => simp [touchesStore] at h
+    | callClosure dst clo args => simp [touchesStore] at h
+
 end Morph.MIRStore

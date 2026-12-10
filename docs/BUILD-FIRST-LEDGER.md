@@ -1370,6 +1370,15 @@ some f → f.name = fid`) is the only supporting fact needed.
 - **`evalInstrStore_heapSafe`**: a step keeps `HeapSafe` (allocation, the
   checked write, and free each by their landed preservation theorem).
 
+## Landed: the MIR step's rights invariant (C1's second slice, extension, 2026-12-10)
+
+- `RightsMono.allocate` (with the cursor invariant: the fresh id shadows
+  no old block), `RightsMono.free`, `RightsMono.writeByte`: the no-escalation
+  relation is preserved by the three store operations.
+- **`evalInstrStore_rights`**: a store-threaded MIR step keeps `IdsFresh`
+  and only attenuates rights — with `evalInstrStore_heapSafe`, the store
+  invariants now hold at the MIR level.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

@@ -989,6 +989,71 @@ theorem castAt_rights {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
     · rw [getBlock?_updateBlock_ne _ _ _ hid]
       exact ⟨b, hb, List.Sublist.refl _⟩
 
+/-- Allocation preserves rights monotonicity (with the cursor invariant:
+the fresh id is above every old one, so no old block is shadowed). -/
+theorem RightsMono.allocate (m : Memory) (size alignment : Nat) (hf : IdsFresh m) :
+    RightsMono m (m.allocate size alignment).1 := by
+  intro id b hb
+  refine ⟨b, ?_, List.Sublist.refl _⟩
+  change Memory.findBlock? ((⟨m.nextBlockId⟩,
+    Block.make ⟨m.nextBlockId⟩ size alignment) :: m.blocks) id = some b
+  rw [findBlock?_cons_ne]
+  · exact hb
+  · intro heq
+    have hid : id.id = m.nextBlockId := by rw [← heq]
+    exact Nat.lt_irrefl _ (hid ▸ hf id b hb)
+
+/-- Freeing preserves rights monotonicity (the freed block keeps its
+rights). -/
+theorem RightsMono.free (m : Memory) (id : Core.BlockId) :
+    RightsMono m (m.free id) := by
+  intro id' b hb
+  unfold Memory.free
+  split
+  · rename_i block hfind
+    by_cases hid : id' = id
+    · rw [hid] at hb ⊢
+      have hbb : b = block := by
+        unfold Memory.getBlock? at hb
+        rw [hfind] at hb
+        exact (Option.some.inj hb).symm
+      rw [hbb]
+      refine ⟨Block.freeBlock block, ?_, ?_⟩
+      · rw [getBlock?_updateBlock_eq]
+        rw [show m.getBlock? id = some block from hfind]
+        rfl
+      · rw [Block.freeBlock_rights]
+        exact List.Sublist.refl _
+    · exact ⟨b, (getBlock?_updateBlock_ne m id id' hid
+        (Block.freeBlock block)).trans hb, List.Sublist.refl _⟩
+  · exact ⟨b, hb, List.Sublist.refl _⟩
+
+/-- Writing preserves rights monotonicity (a write keeps the block's
+rights). -/
+theorem RightsMono.writeByte (m : Memory) (id : Core.BlockId) (off : Nat)
+    (byte : MemByte) : RightsMono m (m.writeByte id off byte) := by
+  intro id' b hb
+  unfold Memory.writeByte
+  split
+  · rename_i block hfind
+    split
+    · rename_i hcond
+      by_cases hid : id' = id
+      · rw [hid] at hb ⊢
+        have hbb : b = block := by
+          rw [hfind] at hb
+          exact (Option.some.inj hb).symm
+        rw [hbb]
+        refine ⟨Block.write block off byte, ?_, ?_⟩
+        · rw [getBlock?_updateBlock_eq, hfind]
+          rfl
+        · rw [Block.write_rights]
+          exact List.Sublist.refl _
+      · exact ⟨b, (getBlock?_updateBlock_ne m id id' hid
+          (Block.write block off byte)).trans hb, List.Sublist.refl _⟩
+    · exact ⟨b, hb, List.Sublist.refl _⟩
+  · exact ⟨b, hb, List.Sublist.refl _⟩
+
 /-- **Rights monotonicity** (ADR-042's no-escalation, proved): a
 `RefStmts` evaluation from a store whose ids are below the cursor keeps
 the cursor invariant and can only attenuate rights. -/
