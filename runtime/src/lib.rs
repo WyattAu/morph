@@ -26,6 +26,8 @@ pub mod mpsc;
 pub mod scheduler;
 /// The store: blocks with rights (the Rust mirror of `Morph.Memory`).
 pub mod store;
+/// The C ABI over the store (ADR-043).
+pub mod store_ffi;
 /// Synchronization primitives.
 pub mod sync;
 /// Core value types and message payloads.

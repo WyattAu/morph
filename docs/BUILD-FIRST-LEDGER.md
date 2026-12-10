@@ -1343,6 +1343,20 @@ some f → f.name = fid`) is the only supporting fact needed.
   rejects recording the codegen boundary (33/33 cases, 24/24 native, the
   formatter 24/24 stable).
 
+## Landed: ADR-043 and the store ABI (C1's first slice, 2026-12-10)
+
+- **ADR-043** (Proposed, dated default 2027-01-31): the reference
+  lowering — references are block ids in the i64 class, the five ref
+  operations are runtime calls over the global store, the CLIF model gains
+  the MIR's memory instructions as call-shaped instructions with a
+  store-threaded step beside the pure one, the typed cell is ADR-042's
+  deferred layout, and the slice order ends in native store programs.
+- `runtime/src/store_ffi.rs`: the C ABI over the R1 store —
+  `morph_ref_create/load/store/free/cast`, refusals as values (`-1`/`1`),
+  the store global behind a mutex (ADR-043 §2). Six tests; 78 + 11 tests
+  pass, clippy clean.
+- `Block::free` now uses `bytes.fill` (the clippy tidy of R1's loop).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

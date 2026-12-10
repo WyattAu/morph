@@ -139,9 +139,7 @@ impl Block {
     /// Marks the block freed and scrubs its bytes to [`MemByte::Undef`].
     pub fn free(&mut self) {
         self.state = BlockState::Freed;
-        for b in &mut self.bytes {
-            *b = MemByte::Undef;
-        }
+        self.bytes.fill(MemByte::Undef);
     }
 
     /// Whether the block's backing is intact: its byte vector is exactly
