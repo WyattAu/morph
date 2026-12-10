@@ -1,0 +1,176 @@
+# The untimed workshop: every piece of work that can start today
+
+> The companion of `docs/ROADMAP-5Y.md`. The roadmap is ordered by time; this
+> file is ordered by *blocking*. **Untimed** means: no dated decision, no
+> external sign-off, no waiting on a future compiler or maintainer - an item
+> here starts from `main` today, with the gates that already exist.
+>
+> Written 2026-12-10 at `0df6ae6`. The inventory is meant to be exhaustive
+> over the current tree; a new item is added when it is discovered, never
+> silently dropped.
+
+---
+
+## 0. What is not in here (the time-gated list)
+
+- The **1.0 sign-off** (the maintainer) and the release dates.
+- The **certification** and the **pilots** (external bodies, real users).
+- Anything whose exit criterion is a **date** rather than an artifact.
+
+Dependencies between work items are NOT time gates: `C1` (the reference
+lowering) is untimed work, and `M6` (the typed store model) depends on it -
+that is a sequence, not a wait.
+
+## 1. The operating model
+
+A **lane** is a workstream that owns a set of files. Lanes run in parallel,
+one worktree each; two lanes never write the same file (the lane matrix,
+§4). Every item carries a size, its lane, its dependencies, and its
+definition of done (§3).
+
+- **Sizing**: S = one sitting; M = one to three days; L = a week;
+  XL = a sprint or more.
+- **Definition of done** (every item): the artifact exists; the relevant
+  gates pass (the full suite for a model change, `native`/`corpus` for a
+  compiler change, the workspace tests for a runtime change); the ledger
+  entry is written; the commit is pushed.
+- **The merge queue**: one lane at a time merges into `main`; every merge
+  runs the full gates; a red gate ejects the lane back to its worktree.
+- **The ledger**: `docs/BUILD-FIRST-LEDGER.md` is the workshop's log. Each
+  merged item is one entry (slice, evidence, lesson).
+- **Telemetry**: items merged per week, gate pass rate, open `sorry` debt
+  (must stay 0), and the count of items blocked on a dependency (the
+  workshop's health signal).
+
+## 2. The inventory
+
+### 2.1 The proof and model surface (M)
+
+| ID | Item | Size | Depends on | Done means |
+|---|---|---|---|---|
+| M1 | The store-threaded `DeadlockWitness` (the D4 design: the store's refusal reasons are more than the actor's) | L | - | the witness type + the stuck bridge on `stepActorStore` |
+| M2 | `stepActorStore` progress: the fragment whose store evaluation cannot refuse, and `actors_progress` on it | XL | M1 | the theorem |
+| M3 | The OCap noninterference's value-taint axis (the low projection composed with `eval_low_agree`) | XL | - | the two-axis theorem |
+| M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
+| M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
+| M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | C1 | the encoding + the roundtrip theorem |
+| M7 | The borrow checker: the algorithm over the HIR and its soundness (`WFBorrow2` as the invariant) | XL | - | the checker + the soundness theorem |
+| M8 | The `Specs/MemoryModel` projection: keep the 27 spec-standalone lemmas, record the 7 bridged ones (ADR-037) | M | - | the projection note + the bridged list |
+| M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
+| M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
+| M11 | The send-form store dispatch's invariant (the operand fragment's store facts) | M | - | the invariant |
+| M12 | The multi-step store invariant: a `List` of steps keeps `HeapSafe` + rights monotone | S | - | the iteration theorem |
+| M13 | The store-free differential: for every expression with `hasRef = false`, `evalStore` = `evalWithFuel` (the frame lemma exercised as a test corpus) | S | - | the pins |
+| M14 | The `RefStmtsStrict` minting bound applied to the NI's premises (the go-live property documented) | S | - | the note |
+
+### 2.2 The compiler surface (C)
+
+| ID | Item | Size | Depends on | Done means |
+|---|---|---|---|---|
+| C1 | **The reference lowering**: the runtime reference representation and the Cranelift arms for `refCreate/refLoad/refStore/refFree/refCast` | XL | - | the store programs agree natively |
+| C2 | The typed ABI lowering (sizes from `Typ`, alignment, the value encoding) | XL | C1, M6 | the typed programs agree |
+| C3 | The parser: the paren-comma multi-actual call form | S | - | the case in the corpus |
+| C4 | Unary minus | S | - | the case in the corpus |
+| C5 | `match` at statement level | L | - | the case in the corpus |
+| C6 | Closures in argument position | L | - | the case |
+| C7 | Nested calls in argument position | M | - | the case |
+| C8 | The stdlib builtins: `len`, slices, string search, conversions | L | - | each with its runtime symbol and its corpus case |
+| C9 | The diagnostics: spans and messages for the common errors | M | - | the error corpus |
+| C10 | The differential corpus generator and the per-feature cases | M | - | every feature has a case |
+| C11 | The conformance suite v1 (the corpus as a public artifact) | M | C10 | the suite |
+| C12 | The incremental compilation cache | L | - | the warm/cold build times |
+| C13 | Float and pointer source syntax | L | - | the cases |
+
+### 2.3 The runtime surface (R)
+
+| ID | Item | Size | Depends on | Done means |
+|---|---|---|---|---|
+| R1 | The store representation in Rust (blocks with rights) | L | - | the type + the tests |
+| R2 | The actor step over the store | L | R1, C1 | the integration test |
+| R3 | The scheduler fairness tests and the stress harness | M | - | the harness |
+| R4 | The MPSC and deque property tests | M | - | the tests |
+| R5 | The FFI boundary: `marshal`/`unmarshal` completed and matched by the model | M | - | the tests |
+| R6 | The benchmark suite (the compiler, the runtime, the proofs' build) | M | - | the report |
+
+### 2.4 The tooling surface (T)
+
+| ID | Item | Size | Depends on | Done means |
+|---|---|---|---|---|
+| T1 | The LSP MVP: diagnostics, hover, go-to-definition | XL | - | the editor demo |
+| T2 | The formatter | L | - | the stable output |
+| T3 | The debugger (DAP or the minimal trace) | XL | - | the demo |
+| T4 | The profiler | L | - | the report |
+| T5 | The docs site (the API and the language guide) | M | - | the site builds |
+| T6 | The benchmark dashboard | S | R6 | the page |
+
+### 2.5 The workshop surface (X)
+
+| ID | Item | Size | Done means |
+|---|---|---|---|
+| X1 | The lane matrix and the file-ownership map (this document, kept current) | S | the matrix in §4 |
+| X2 | The work-item ledger schema (id, lane, size, deps, done) | S | the template |
+| X3 | The gate matrix per lane (which gates a lane runs before merging) | S | the matrix |
+| X4 | The merge queue and the conflict protocol | S | the protocol |
+| X5 | The subagent dispatch protocol (context, return contract) | S | the protocol |
+| X6 | The telemetry dashboard (items/week, gate pass rate, blocked count) | S | the page |
+| X7 | The handoff protocol (the plan ledger, the resume block) | S | the template |
+
+## 3. The dependency graph
+
+```
+C1 ──> C2 ──> M6
+M6 ──> (the typed OCap NI restatement)
+M1 ──> M2
+M4, M5, M7, M8, M9, M10, M11, M12, M13, M14 ──> independent
+C3, C4, C5, C6, C7, C8, C9, C10, C12, C13 ──> independent (C10 feeds C11)
+R1 ──> R2 (with C1)
+R3, R4, R5, R6 ──> independent
+T1..T6 ──> independent
+X1..X7 ──> independent (they unblock the rest)
+```
+
+The critical path today is `C1` (the reference lowering): it unblocks the
+typed ABI and the actor/store runtime. Everything else is parallelizable.
+
+## 4. The lane matrix
+
+Each lane owns its files; the matrix exists so two lanes never edit one
+file.
+
+| Lane | Owns | Items |
+|---|---|---|
+| L-store | `Morph/StoreEval.lean` | M5, M10, M13, M14 |
+| L-actor | `Morph/ActorStore.lean`, `Morph/ActorProgress.lean` | M1, M2, M11, M12 |
+| L-ocap | `Morph/Noninterference.lean`, the SecurityOCap spec | M3, M4 |
+| L-memory | `Morph/Memory.lean`, `Morph/Proofs/Memory/` | M8, M9 |
+| L-borrow | `Morph/Borrows.lean`, `Morph/BorrowHeap.lean` | M7 |
+| L-codegen | `codegen/src/main.rs` | C1, C2, C3-C7, C12, C13 |
+| L-runtime | `runtime/src/` | R1-R6 |
+| L-corpus | `tests/codegen/`, `tests/` | C10, C11 |
+| L-stdlib | the stdlib modules + the runtime symbols | C8 |
+| L-dx | the editor/formatter/debugger crates | T1-T4 |
+| L-docs | `docs/`, `LONGTERM_ROADMAP.md`, the site | T5, T6, X1-X7 |
+
+A lane = a workstream, not an agent: one agent can run several lanes
+sequentially, and several agents can share a lane only by splitting its
+files further.
+
+## 5. The scale model
+
+The workshop's throughput is measured, not assumed:
+
+- **Size points**: S = 1, M = 3, L = 6, XL = 12. The inventory above is
+  roughly 150 points.
+- **A lane's velocity**: the points merged per week, tracked in the
+  telemetry.
+- **The floor**: a week with zero merged items is a red week; the blocked
+  count must be explained.
+- **The first 90 days**: X1-X7 (the workshop's own tools), then the
+  independent M and C items with the highest evidence-per-point: M4, M5,
+  M7, M8, C3, C4, C10, R3, R4.
+- **The long pole**: C1. It should start in the first week and run in its
+  own lane until the store programs agree natively.
+
+The workshop is "massive" when the lane count is bounded by the file
+ownership, not by the agent count: add lanes by splitting surfaces (e.g.,
+the stdlib into one lane per module), and keep every merge gated.
