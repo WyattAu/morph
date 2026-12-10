@@ -28,6 +28,55 @@ private def readStdinToEnd : IO String := do
   let stdin ← IO.getStdin
   stdin.readToEnd
 
+/-! ## The build cache (the workshop item C12)
+
+Content-addressed and path-independent: the key hashes the source, the
+compiler version, and the running binary's own stamp (so a rebuilt compiler
+never hits an old entry), and a hit must match the stored source
+byte-for-byte — the hash selects, the comparison decides. The cache lives
+in `.morph-cache` beside the input and is silently skipped on any IO error:
+it is an optimization, never a correctness dependency. -/
+
+/-- The running compiler's fingerprint (size and mtime of the binary). -/
+private def compilerStamp : IO String := do
+  try
+    let path ← IO.appPath
+    let md ← path.metadata
+    return s!"{md.byteSize}-{md.modified.sec}-{md.modified.nsec}"
+  catch _ => return "unknown"
+
+/-- The cache directory: `.morph-cache` beside the input. -/
+private def cacheDirOf (path : String) : String :=
+  match (path.splitOn "/").dropLast with
+  | [] => ".morph-cache"
+  | dirs => String.intercalate "/" dirs ++ "/.morph-cache"
+
+/-- The cache key of a source. -/
+private def cacheKey (stamp src : String) : String :=
+  toString (hash (src ++ Morph.versionString ++ stamp))
+
+/-- A cached artifact, when the stored source is byte-identical. -/
+private def cachedArtifact (path src : String) : IO (Option String) := do
+  let stamp ← compilerStamp
+  let dir := cacheDirOf path
+  let key := cacheKey stamp src
+  try
+    if (← IO.FS.readFile (dir ++ "/" ++ key ++ ".src")) == src then
+      return some (← IO.FS.readFile (dir ++ "/" ++ key ++ ".clif"))
+    else return none
+  catch _ => return none
+
+/-- Record a successful build. Failures are ignored. -/
+private def storeArtifact (path src text : String) : IO Unit := do
+  let stamp ← compilerStamp
+  let dir := cacheDirOf path
+  let key := cacheKey stamp src
+  try
+    IO.FS.createDirAll dir
+    IO.FS.writeFile (dir ++ "/" ++ key ++ ".clif") text
+    IO.FS.writeFile (dir ++ "/" ++ key ++ ".src") src
+  catch _ => pure ()
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["eval", src] => finish (runSource src)
@@ -42,13 +91,21 @@ def main (args : List String) : IO UInt32 := do
         if src.contains "read()" then readStdinToEnd else pure ""
       finish (runProgram src input)
   | ["build", "--codegen=cranelift", path] =>
-      match buildClif (← IO.FS.readFile path) with
-      | .value text =>
-          let out := clifArtifactPath path
+      let src ← IO.FS.readFile path
+      let out := clifArtifactPath path
+      match (← cachedArtifact path src) with
+      | some text =>
           IO.FS.writeFile out text
-          IO.println s!"wrote {out}"
+          IO.println s!"wrote {out} (cached)"
           return 0
-      | out => finish out
+      | none =>
+          match buildClif src with
+          | .value text =>
+              IO.FS.writeFile out text
+              storeArtifact path src text
+              IO.println s!"wrote {out}"
+              return 0
+          | out => finish out
   | ["fmt", path] => finish (formatProgram (← IO.FS.readFile path))
   | ["doc", path] => finish (docSource (← IO.FS.readFile path))
   | ["test", path] => do

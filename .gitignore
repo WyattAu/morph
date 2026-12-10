@@ -228,3 +228,4 @@ tests/codegen/corpus/*.runner.c
 tests/codegen/corpus/*-native
 tests/codegen/conformance.json
 .reports/bench/
+.morph-cache/

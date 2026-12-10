@@ -1242,6 +1242,17 @@ some f → f.name = fid`) is the only supporting fact needed.
   (gitignored). Numbers are machine-specific; the point is the trend
   across commits.
 
+## Landed: the incremental build cache (C12, 2026-12-10)
+
+- `Main.lean`: the `build --codegen=cranelift` path is content-addressed
+  and path-independent — the key hashes the source, the compiler version,
+  and the running binary's own stamp (a rebuilt compiler never hits an old
+  entry), and a hit must match the stored source byte-for-byte (the hash
+  selects, the comparison decides). The cache lives in `.morph-cache`
+  beside the input (gitignored) and is silently skipped on any IO error.
+- A corpus-sized run: cold 412 ms, warm 315 ms over 24 builds; the warm
+  artifact is byte-identical.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
