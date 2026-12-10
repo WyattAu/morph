@@ -1085,6 +1085,14 @@ some f → f.name = fid`) is the only supporting fact needed.
 - `stepActorStore_stuck_eq`: a stuck outcome is the system and the store
   verbatim — the D4 bridge's foundation on the store-threaded pump.
 
+## Landed: the store's exact id set (M5's first half, 2026-12-10)
+
+- `getBlock?_some_of_mem`: a listed block is resolvable.
+- `IdsBelow_getBlock?_some`: every id below the cursor resolves.
+- **`getBlock?_iff_of_invariants`**: under both cursor invariants a block
+  resolves at an id exactly when the id is below the cursor — the two
+  invariants are complementary halves of one exact-set statement.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

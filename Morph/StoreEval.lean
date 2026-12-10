@@ -710,6 +710,37 @@ theorem mem_of_getBlock? {m : Memory} {id : Core.BlockId} {b : Block}
   subst hqb
   exact List.mem_of_find?_eq_some hq
 
+/-- A listed block is resolvable. -/
+theorem getBlock?_some_of_mem {bs : List (Core.BlockId × Block)} {id : Core.BlockId}
+    {b : Block} (h : (id, b) ∈ bs) : ∃ b', Memory.findBlock? bs id = some b' := by
+  cases hq : bs.find? (fun p => p.1 == id) with
+  | none =>
+      rw [List.find?_eq_none] at hq
+      have hz := hq (id, b) h
+      simp at hz
+  | some q =>
+      refine ⟨q.2, ?_⟩
+      unfold Memory.findBlock?
+      rw [hq]
+      rfl
+
+/-- `IdsBelow` in resolving form: every id below the cursor resolves. -/
+theorem IdsBelow_getBlock?_some {m : Memory} (h : IdsBelow m) {id : Nat}
+    (hid : id < m.nextBlockId) : ∃ b, m.getBlock? ⟨id⟩ = some b := by
+  obtain ⟨b, hb⟩ := h id hid
+  exact getBlock?_some_of_mem hb
+
+/-- **The store's exact id set**: under both cursor invariants a block
+resolves at an id exactly when the id is below the cursor. -/
+theorem getBlock?_iff_of_invariants {m : Memory} (h1 : IdsBelow m) (h2 : IdsFresh m)
+    {id : Core.BlockId} :
+    (∃ b, m.getBlock? id = some b) ↔ id.id < m.nextBlockId := by
+  constructor
+  · rintro ⟨b, hb⟩
+    exact h2 id b hb
+  · intro h
+    exact IdsBelow_getBlock?_some h1 h
+
 /-- `HeapSafe`'s freshness clause is the cursor invariant. -/
 theorem IdsFresh_of_heapSafe {m : Memory} (h : Memory.HeapSafe m) : IdsFresh m := by
   obtain ⟨-, -, hi⟩ := h
