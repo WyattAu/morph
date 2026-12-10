@@ -1116,6 +1116,19 @@ some f → f.name = fid`) is the only supporting fact needed.
   `evalStore_det` (two results of one evaluation are equal): the
   determinism step of the two-run proofs, named.
 
+## Landed: the store as an access graph (M4, ADR-041 step 2, 2026-12-10)
+
+- `Morph/Specs/SecurityOCap/StoreGraph.lean`: the OCap spec's
+  `AccessGraph` instantiated over the store — nodes are the context root
+  plus every listed block, edges are one root edge per allocated block.
+- `storeGraph_edges_valid`/`storeGraph_well_formed`: the instantiation is a
+  well-formed graph.
+- **`allowed_root_iff`**: `Allowed` at the root is exactly the store's
+  allocation predicate on a listed id; with
+  `allowed_root_getBlock?`/`allowed_root_of_getBlock?` it is exactly the
+  rights predicate on a resolved block.
+- `storeGraph_connectivity`: the spec's enforcement theorem transferred.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
