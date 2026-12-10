@@ -1162,6 +1162,17 @@ some f → f.name = fid`) is the only supporting fact needed.
   sequence keeps `HeapSafe` (the single-step `evalStore_heapSafe`
   lifted).
 
+## Landed: the go-live property (M14, 2026-12-10)
+
+- `RefStmtsStrict.toNI`: the strict fragment is an instance of the NI
+  fragment (a strict program never consults the context for authority).
+- `OCapBisim.of_agree` (factored out of `evalStore_ocap_ni`'s proof):
+  agreement on `S` at fresh cursors gives the observation relation.
+- **`evalStore_ocap_ni_strict`**: for a closed strict program every
+  context premise is vacuous, so noninterference applies to any attacker
+  set below the cursor, and the minting bound attributes every returned
+  location to the minting side (`next0 ≤ id`) or to the attacker set.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

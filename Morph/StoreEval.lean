@@ -1149,6 +1149,21 @@ inductive RefStmtsNI : Expr → Prop where
   | refCast (a : Expr) (cap : Morph.Core.Capability) :
       RefStmtsNI a → RefStmtsNI (.refCast a cap)
 
+/-- The strict fragment is an instance of the NI fragment: a strict
+program is one whose context is never consulted for authority, so the
+noninterference theorem's context premises are vacuous for it and its
+minted locations are the only ones it can name. -/
+theorem RefStmtsStrict.toNI : ∀ {e : Expr}, RefStmtsStrict e → RefStmtsNI e
+  | _, .lam n body => .lam n body
+  | _, .none_ => .none_
+  | _, .lit v hv => .lit v hv
+  | _, .refCreate a cap t ha => .refCreate a cap t ha.toNI
+  | _, .refLoad a ha => .refLoad a ha.toNI
+  | _, .refStore a v t ha hv => .refStore a v t ha.toNI hv.toNI
+  | _, .refFree a ha => .refFree a ha.toNI
+  | _, .refCast a cap ha => .refCast a cap ha.toNI
+
+
 /-- Agreement of two stores on a set of block ids. -/
 def AgreeOn (A : Core.BlockId → Prop) (m1 m2 : Memory) : Prop :=
   ∀ id, A id → m1.getBlock? id = m2.getBlock? id
@@ -1193,6 +1208,27 @@ theorem ne_of_S_of_minted {S : Core.BlockId → Prop} {next0 : Nat}
   intro h
   rw [h] at hid
   exact absurd (hS _ hid) (Nat.not_lt.mpr ht)
+
+/-- Agreement on `S` at fresh cursors gives the observation relation at
+the cursor: nothing exists at or above it, so the two stores agree there
+trivially. -/
+theorem OCapBisim.of_agree {S : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h1 : IdsFresh m1) (h2 : IdsFresh m2)
+    (hnext : m1.nextBlockId = m2.nextBlockId) (hagree : AgreeOn S m1 m2) :
+    OCapBisim m1.nextBlockId S m1 m2 := by
+  refine ⟨hnext, Nat.le_refl _, ?_⟩
+  intro id hidA
+  rcases hidA with hid | hid
+  · have hz1 : m1.getBlock? id = none := by
+      cases hb1 : m1.getBlock? id with
+      | none => rfl
+      | some b => exact absurd (h1 id b hb1) (Nat.not_lt.mpr hid)
+    have hz2 : m2.getBlock? id = none := by
+      cases hb2 : m2.getBlock? id with
+      | none => rfl
+      | some b => exact absurd (h2 id b hb2) (Nat.not_lt.mpr (by rw [← hnext]; exact hid))
+    rw [hz1, hz2]
+  · exact hagree id hid
 
 /-- The read agrees whenever the block does. -/
 theorem readByte_agree {m1 m2 : Memory} {id : Core.BlockId} {off : Nat}
@@ -1700,23 +1736,39 @@ theorem evalStore_ocap_ni (fuel : Nat) (S : Core.BlockId → Prop)
     (v1 m1' v2 m2') (he1 : evalStore fuel m1 ctx e = some (v1, m1'))
     (he2 : evalStore fuel m2 ctx e = some (v2, m2')) :
     v1 = v2 ∧ AgreeOn S m1' m2' := by
-  have hb : OCapBisim m1.nextBlockId S m1 m2 := by
-    refine ⟨hnext, Nat.le_refl _, ?_⟩
-    intro id hidA
-    rcases hidA with hid | hid
-    · have hz1 : m1.getBlock? id = none := by
-        cases hb1 : m1.getBlock? id with
-        | none => rfl
-        | some b => exact absurd (h1 id b hb1) (Nat.not_lt.mpr hid)
-      have hz2 : m2.getBlock? id = none := by
-        cases hb2 : m2.getBlock? id with
-        | none => rfl
-        | some b => exact absurd (h2 id b hb2) (Nat.not_lt.mpr (by rw [← hnext]; exact hid))
-      rw [hz1, hz2]
-    · exact hagree id hid
+  have hb := OCapBisim.of_agree h1 h2 hnext hagree
   obtain ⟨hv, hb', -⟩ := evalStore_ocap_ni_aux m1.nextBlockId S hS fuel
     m1 m2 ctx e hs hbv hfv hb v1 m1' v2 m2' he1 he2
   exact ⟨hv, fun id hid => hb'.2.2 id (Or.inr hid)⟩
+
+/-- **Go-live** (M14): for a closed strict program every context premise of
+the noninterference theorem is vacuous (the empty context hands out no
+authority), so it applies to any attacker set below the cursor — and the
+minting bound attributes every returned location to the minting side (at or
+above the initial cursor) or to the attacker set. -/
+theorem evalStore_ocap_ni_strict (fuel : Nat) (S : Core.BlockId → Prop)
+    (m1 m2 : Memory) (e : Expr) (hs : RefStmtsStrict e)
+    (h1 : IdsFresh m1) (h2 : IdsFresh m2)
+    (hnext : m1.nextBlockId = m2.nextBlockId)
+    (hS : ∀ id, S id → id.id < m1.nextBlockId)
+    (hagree : AgreeOn S m1 m2)
+    (v1 m1' v2 m2') (he1 : evalStore fuel m1 Context.empty e = some (v1, m1'))
+    (he2 : evalStore fuel m2 Context.empty e = some (v2, m2')) :
+    v1 = v2 ∧ AgreeOn S m1' m2' ∧
+      (∀ id, v1 = .lit (.loc id) → m1.nextBlockId ≤ id ∨ S ⟨id⟩) := by
+  have hb := OCapBisim.of_agree h1 h2 hnext hagree
+  obtain ⟨hv, hb', hloc⟩ := evalStore_ocap_ni_aux m1.nextBlockId S hS fuel
+    m1 m2 Context.empty e hs.toNI
+    (fun n val hv => by
+      have hz : Context.empty.getBv? n = none := rfl
+      rw [hz] at hv
+      cases hv)
+    (fun name val hv => by
+      have hz : Context.empty.getFv? name = none := rfl
+      rw [hz] at hv
+      cases hv)
+    hb v1 m1' v2 m2' he1 he2
+  exact ⟨hv, fun id hid => hb'.2.2 id (Or.inr hid), hloc⟩
 
 /-! ## The frame lemma's pins (the store-free differential)
 
