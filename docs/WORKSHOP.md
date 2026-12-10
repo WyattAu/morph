@@ -177,10 +177,14 @@ the stdlib into one lane per module), and keep every merge gated.
 
 ## 6. The resume block (kept current)
 
-- **Last landed item**: M5, both halves (`eb19ae5` exact id set,
-  `d67287e` the update's id-map invariance). The store's canonical form is
-  complete.
-- **Next parallel batch**: M4, M7, M8, M10, M13, C3, C4, C10, R3, R4.
+- **Last landed item**: M1 (the D4 witness over the store: the witness is
+  indexed by the store, with `SendRefusalStore` and
+  `actors_progress_store`). Earlier in the batch: M4, M5, M9, M10, M11,
+  M12, M13, M14; C3, C4, C10; R3/R4.
+- **Next parallel batch**: M2 (the progress fragment, now unblocked by
+  M1), M7 (the borrow checker), C1 (the reference lowering, the long
+  pole), C5 (match at statement level), C11 (the conformance suite),
+  R5 (the FFI boundary), R6 (the benchmark suite), T1-T6, X2-X7.
 - **The long pole**: C1 (the reference lowering) - start it first.
 - **Blocked on nothing**: the whole inventory above; the time-gated list is
   in §0.

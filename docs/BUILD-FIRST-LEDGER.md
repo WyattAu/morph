@@ -1210,6 +1210,18 @@ some f → f.name = fid`) is the only supporting fact needed.
   and self-steal refusal.
 - `cargo test -p morph-runtime`: 64 unit + 11 integration tests pass.
 
+## Landed: the D4 witness over the store (M1, 2026-12-10)
+
+- The design gap resolved: the witness is indexed by the store and its
+  refusals are the store-aware ones.
+- `SendRefusalStore`: the send form with a refused store dispatch (an
+  operand's evaluation or typing, or the capacity gate).
+- `DeadlockWitnessStore`: the scheduled actor, its context, the store,
+  and either a failed `evalStore` or a refused send.
+- **`actors_progress_store`**: a stuck store step is witnessed (no
+  `WFActors` needed), and `systemDeadlocked_witnessed_store` is the
+  D3/D4 bridge over the store.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

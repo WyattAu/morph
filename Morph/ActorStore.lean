@@ -733,4 +733,121 @@ theorem stepActorStore_stuck_eq (system : ActorSystem) (fuel turn : Nat)
               | none => rfl
               | some ss => obtain ⟨system', store'⟩ := ss; simp only [hsd] at h; simp at h
 
+/-! ## The D4 witness over the store -/
+
+/-- The send-dispatch refusal over the store (ADR-036/ADR-039): the state
+is the send head-pattern and the store-aware dispatch refused — an
+operand failed to evaluate or type, or the capacity gate refused the
+append. -/
+def SendRefusalStore (fuel : Nat) (ctx : Morph.Executable.Context)
+    (system : ActorSystem) (i : Nat) (actor : Actor) (mailbox : List Expr)
+    (store : Memory) : Prop :=
+  ∃ te me, actor.state = .app (.fvar "send") [te, me] ∧
+    sendDispatchStore fuel ctx system i actor mailbox te me store = none
+
+/-- A stuck store step is witnessed by the scheduled actor: it exists in
+the pool at the round-robin position, and its step refused — either the
+state expression failed under the store-aware evaluator in the step's
+evaluation context (the delivered message bound as `"msg"` when the
+mailbox is nonempty, the empty context otherwise), or the send-request's
+store dispatch was refused (an operand's evaluation or typing, or the
+capacity gate). This is the store analogue of `DeadlockWitness`: the
+store's refusal reasons are the operand evaluations, so the witness
+carries the store it was observed at. -/
+inductive DeadlockWitnessStore (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory) where
+  | unevaluable (actor : Actor) (atIdx : Nat)
+      (scheduled : system.actors[atIdx]? = some actor)
+      (scheduledIdx : atIdx = turn % system.actors.length)
+      (ctx : Morph.Executable.Context)
+      (hfail : Morph.StoreEval.evalStore fuel store ctx actor.state = none)
+  | refusedSend (actor : Actor) (atIdx : Nat) (mailbox : List Expr)
+      (scheduled : system.actors[atIdx]? = some actor)
+      (scheduledIdx : atIdx = turn % system.actors.length)
+      (ctx : Morph.Executable.Context)
+      (hrefuse : SendRefusalStore fuel ctx system atIdx actor mailbox store)
+
+/-- **A stuck store step is witnessed** (the D4 statement on the
+store-threaded pump): no `WFActors` hypothesis is needed — a stuck step
+names the scheduled actor, its evaluation context, its store, and its
+refusal. -/
+theorem actors_progress_store (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory) :
+    stepActorStore fuel system turn store = (.stuck, system, store) →
+    Nonempty (DeadlockWitnessStore system fuel turn store) := by
+  unfold stepActorStore stepStateStore
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => intro heq; simp at heq
+  | some actor =>
+      dsimp only
+      cases hmb : actor.mailbox with
+      | nil =>
+          simp only [hmb]
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  Morph.Executable.Context.empty actor.state with
+              | some v => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.unevaluable actor (turn % system.actors.length)
+                    hidx rfl Morph.Executable.Context.empty hval⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel Morph.Executable.Context.empty
+                  system (turn % system.actors.length) actor ([] : List Expr)
+                  te me store with
+              | some s' => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.refusedSend actor (turn % system.actors.length)
+                    ([] : List Expr) hidx rfl Morph.Executable.Context.empty
+                    ⟨te, me, sendOperands?_some_form hso, hsd⟩⟩
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  { Morph.Executable.Context.empty with
+                    fvs := [("msg", msg)] } actor.state with
+              | some v => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.unevaluable actor (turn % system.actors.length)
+                    hidx rfl
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] } hval⟩
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel
+                  { Morph.Executable.Context.empty with
+                    fvs := [("msg", msg)] }
+                  system (turn % system.actors.length) actor tail te me store with
+              | some s' => intro heq; simp at heq
+              | none =>
+                  intro heq
+                  exact ⟨.refusedSend actor (turn % system.actors.length)
+                    tail hidx rfl
+                    { Morph.Executable.Context.empty with
+                      fvs := [("msg", msg)] }
+                    ⟨te, me, sendOperands?_some_form hso, hsd⟩⟩
+
+/-- A deadlocked store system, the pump property. -/
+def SystemDeadlockedStore (fuel : Nat) (system : ActorSystem)
+    (store : Memory) : Prop :=
+  ∀ turn : Nat, (stepActorStore fuel system turn store).1 = .stuck
+
+/-- **The D3/D4 bridge over the store**: a deadlocked store system is
+witnessed at every position — the store analogue of
+`systemDeadlocked_witnessed`. -/
+theorem systemDeadlocked_witnessed_store (fuel : Nat) (system : ActorSystem)
+    (store : Memory) (h : SystemDeadlockedStore fuel system store)
+    (turn : Nat) : Nonempty (DeadlockWitnessStore system fuel turn store) :=
+  actors_progress_store system fuel turn store
+    (stepActorStore_stuck_eq system fuel turn store (h turn))
+
 end Morph.ActorStore
