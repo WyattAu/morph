@@ -174,3 +174,16 @@ The workshop's throughput is measured, not assumed:
 The workshop is "massive" when the lane count is bounded by the file
 ownership, not by the agent count: add lanes by splitting surfaces (e.g.,
 the stdlib into one lane per module), and keep every merge gated.
+
+## 6. The resume block (kept current)
+
+- **Last landed item**: M5, both halves (`eb19ae5` exact id set,
+  `d67287e` the update's id-map invariance). The store's canonical form is
+  complete.
+- **Next parallel batch**: M4, M7, M8, M10, M13, C3, C4, C10, R3, R4.
+- **The long pole**: C1 (the reference lowering) - start it first.
+- **Blocked on nothing**: the whole inventory above; the time-gated list is
+  in §0.
+- To resume: read this file, `docs/BUILD-FIRST-LEDGER.md`'s tail, and
+  `git log --oneline -5`; pick the first item of the batch whose lane is
+  free.
