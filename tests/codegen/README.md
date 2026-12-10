@@ -12,6 +12,9 @@ tests/codegen/check.sh [morph_bin]        # Lean side only, no cargo needed
 tests/codegen/native.sh                   # Lean -> native differential (needs cc)
 ```
 
+`conformance.sh [report.json]` runs the same Lean-side checks and writes the
+machine-readable conformance report (the corpus as a public artifact, C11).
+
 `native.sh` is the value differential: for each accepted program it runs
 `morph build`, then `morph-clif` on the artifact, then the linked executable, and
 compares its stdout to the recorded Lean value. Those two numbers coming from

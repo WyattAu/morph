@@ -11,13 +11,17 @@ Two jobs:
            corpus file is attributed to a feature, and that every feature
            in `features.tsv` has at least one case.
 
-Usage: gen.py [--check] [--bin PATH]
+Usage: gen.py [--check] [--bin PATH] [--report PATH]
+
+`--report PATH` writes the machine-readable conformance report (the
+corpus as a public artifact, workshop item C11).
 
 The binary defaults to `.lake/build/bin/morph`; `check.sh`/`native.sh`
 remain the full gates (this script does not compile or run artifacts).
 """
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -73,10 +77,13 @@ def main():
     ap.add_argument("--check", action="store_true",
                     help="verify instead of rewriting")
     ap.add_argument("--bin", default=str(HERE.parent.parent / ".lake" / "build" / "bin" / "morph"))
+    ap.add_argument("--report", default=None,
+                    help="write the conformance report as JSON to this path")
     args = ap.parse_args()
 
     binary = args.bin
     bad = 0
+    cases = []
 
     # 1. the accepted corpus: `morph run` must print the recorded value
     rows, comments = read_tsv(MANIFEST)
@@ -88,6 +95,7 @@ def main():
             bad += 1
             print(f"MISMATCH corpus/{f}: run printed {got!r}, want {decode(want)!r}")
         new_rows.append((f, want if ok else got.replace("\n", "\\n")))
+        cases.append({"file": f"corpus/{f}", "kind": "accept", "ok": ok})
     if not args.check and new_rows != rows:
         write_tsv(MANIFEST, new_rows, comments)
 
@@ -101,6 +109,7 @@ def main():
             bad += 1
             print(f"MISMATCH rejects/{f}: exit {code}, stderr {got!r}, want {want!r}")
         new_rows.append((f, want if ok else got))
+        cases.append({"file": f"rejects/{f}", "kind": "reject", "ok": ok})
     if not args.check and new_rows != rows:
         write_tsv(REJECTS, new_rows, comments)
 
@@ -123,6 +132,31 @@ def main():
             print(f"EMPTY feature {feat}: no case")
 
     total = len(read_tsv(MANIFEST)[0]) + len(read_tsv(REJECTS)[0])
+
+    if args.report:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True,
+            text=True, check=False,
+        ).stdout.strip()
+        attributed = {}
+        for feat, files in sorted(by_feature.items()):
+            attributed[feat] = files
+        report = {
+            "format": "morph.conformance/1",
+            "commit": commit,
+            "binary": str(binary),
+            "totals": {
+                "accept": len(read_tsv(MANIFEST)[0]),
+                "reject": len(read_tsv(REJECTS)[0]),
+                "features": len(by_feature),
+                "mismatches": bad,
+            },
+            "features": attributed,
+            "cases": cases,
+        }
+        Path(args.report).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        print(f"report written to {args.report}")
+
     if args.check:
         if bad:
             print(f"{bad} mismatch(es) over {total} cases")
