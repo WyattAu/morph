@@ -345,6 +345,33 @@ theorem sendDispatchStore_success (fuel : Nat) (ctx : Morph.Executable.Context)
           | _ => simp only [h1] at h; cases h
       | _ => simp only [h1] at h; cases h
 
+/-- **The dispatch keeps the store invariants** (M11): with fragment
+operands, a successful send dispatch returns a `HeapSafe` store that keeps
+the cursor invariant and only attenuates rights — the operand fragment's
+store facts. -/
+theorem sendDispatchStore_store (fuel : Nat) (ctx : Morph.Executable.Context)
+    (system : ActorSystem) (i : Nat) (actor : Actor) (mailbox : List Expr)
+    (te me : Expr) (store : Memory) (system' : ActorSystem) (store' : Memory)
+    (hsafe : Memory.HeapSafe store) (hfresh : Morph.StoreEval.IdsFresh store)
+    (hte : Morph.StoreEval.RefStmts te) (hme : Morph.StoreEval.RefStmts me)
+    (h : sendDispatchStore fuel ctx system i actor mailbox te me store =
+      some (system', store')) :
+    Memory.HeapSafe store' ∧ Morph.StoreEval.IdsFresh store' ∧
+      Morph.StoreEval.RightsMono store store' := by
+  obtain ⟨t, m, store1, store2, h1, h2, _, hstore⟩ :=
+    sendDispatchStore_success fuel ctx system i actor mailbox te me store
+      system' store' h
+  subst hstore
+  obtain ⟨hf1, hr1⟩ :=
+    Morph.StoreEval.evalStore_rights_mono fuel store ctx te hte hfresh _ store1 h1
+  obtain ⟨hf2, hr2⟩ :=
+    Morph.StoreEval.evalStore_rights_mono fuel store1 ctx me hme hf1 _ store' h2
+  have hs1 :=
+    Morph.Proofs.Memory.evalStore_heapSafe fuel store ctx te hte hsafe _ store1 h1
+  have hs2 :=
+    Morph.Proofs.Memory.evalStore_heapSafe fuel store1 ctx me hme hs1 _ store' h2
+  exact ⟨hs2, hf2, Morph.StoreEval.RightsMono.trans hr1 hr2⟩
+
 /-- **`WFActors` preservation** on the store-threaded step: a step keeps
 the ids distinct (the set update keeps the id map, `trySend` keeps it). -/
 theorem stepActorStore_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)

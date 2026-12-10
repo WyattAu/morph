@@ -1181,6 +1181,13 @@ some f → f.name = fid`) is the only supporting fact needed.
   distinct ids. With `heapAlloc_view`/`heapFree_view` every `Heap`
   operation now tracks `Memory`.
 
+## Landed: the send dispatch's store invariant (M11, 2026-12-10)
+
+- **`sendDispatchStore_store`**: with fragment operands, a successful send
+  dispatch returns a `HeapSafe` store that keeps the cursor invariant and
+  only attenuates rights — the operand fragment's store facts, composed
+  from the two operand evaluations.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
