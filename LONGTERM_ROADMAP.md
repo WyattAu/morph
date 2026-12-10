@@ -8,6 +8,9 @@
 > **ecosystem & adoption**. A verified language nobody uses is a thesis; a
 > popular language nobody verified is just another language.
 >
+> The sprint-level execution view of the next five years is
+> `docs/ROADMAP-5Y.md` (20 quarterly sprints with their workflows).
+>
 > Lean 4 v4.27.0 | Lake 5.0.0 | mathlib4 + batteries + aesop
 
 ---
