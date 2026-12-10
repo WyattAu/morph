@@ -64,6 +64,10 @@ sound and the corpus records it as such.
 
 1. Add the file under `corpus/` or `rejects/`.
 2. Measure the expectation (`morph run`, or the exact `build` stderr) rather than
-   guessing it.
-3. Add the row. A mismatch fails the run; if a behavior change is intended, say
-   why in the commit message.
+   guessing it - or let `gen.py` measure it: add the row with any placeholder and
+   run `tests/codegen/gen.py` (refresh mode).
+3. Attribute the case to a feature in `features.tsv`.
+4. Run `tests/codegen/gen.py --check`: it verifies every recorded column against
+   the binary, that every corpus file is attributed, and that every feature has a
+   case. A mismatch fails the run; if a behavior change is intended, say why in
+   the commit message.

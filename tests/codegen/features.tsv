@@ -1,0 +1,29 @@
+# Stage B codegen feature map (workshop item C10).
+# Columns: feature<TAB>comma-separated corpus files exercising it.
+# Every corpus file must be attributed here and every feature must have a case;
+# `gen.py --check` enforces both.
+literal	literal.hum
+arithmetic-add	mul_add.hum
+arithmetic-sub	sub.hum
+arithmetic-mul	mul_add.hum,precedence.hum
+precedence	precedence.hum
+grouping	parens.hum
+negative-result	negative.hum
+wide-int	large.hum
+let-chain	chain.hum
+negative-chain	negative_chain.hum
+if-true	if_true.hum
+if-false	if_false.hum
+if-nested	if_nested.hum
+if-return	if_return.hum
+bool-value	boolean_value.hum
+user-call	calls_add.hum
+print-int	print_call.hum
+print-bool	print_bool.hum
+print-str	print_str.hum
+read	read.hum
+int-to-str	str.hum
+str-concat	concat.hum
+str-len	len.hum
+paren-call	paren_call.hum
+unary-minus	unary_minus.hum

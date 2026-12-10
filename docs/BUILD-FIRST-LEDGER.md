@@ -1188,6 +1188,18 @@ some f → f.name = fid`) is the only supporting fact needed.
   only attenuates rights — the operand fragment's store facts, composed
   from the two operand evaluations.
 
+## Landed: the differential corpus generator (C10, 2026-12-10)
+
+- `tests/codegen/gen.py`: refresh mode rewrites the measured columns of
+  `manifest.tsv` (the `morph run` value) and `rejects.tsv` (the exact
+  `morph build` stderr) from the binary — an expectation is never
+  hand-guessed; check mode verifies the recorded columns, that every
+  corpus file is attributed to a feature, and that every feature has a
+  case.
+- `tests/codegen/features.tsv`: the feature map (25 features over the 24
+  accepted cases).
+- `gen.py --check`: 31/31 cases agree, 25 features covered.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
