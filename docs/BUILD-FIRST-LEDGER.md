@@ -1396,6 +1396,18 @@ some f → f.name = fid`) is the only supporting fact needed.
 - The render/parse round trip needs nothing new: store calls are ordinary
   `Instr.call`s, covered by `parseInstr_toksInstr` (pinned).
 
+## Landed: the store-aware HIR interpreter (C1's fourth slice, 2026-12-10)
+
+- `Morph/Frontend/HIRStore.lean`: the surface half of ADR-043 —
+  `refHIROf` (the five ref forms, given a HIR home: the five
+  `toHIRAt` refusals become `RefHIR` constructors over the lowered
+  operands), `SEnv` (the HIR environment plus the store), and
+  `evalHIRStore` (the HIR evaluator with the store threaded, every arm
+  mirroring `evalHIR`).
+- `evalHIRStore_leaf`: the leaves agree verbatim (lit, var, lam) — the
+  frame-lemma groundwork at the HIR level; the full frame lemma
+  (all non-ref arms) is the next slice.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
