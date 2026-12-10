@@ -202,7 +202,7 @@ theorem stepActorStore_eq_pure (fuel : Nat) (system : ActorSystem) (turn : Nat)
 /-- The store-threaded step preserves mailbox boundedness (ADR-035) on
 store-free states: the bridge composes with
 `stepActor_preserves_bounded`. -/
-theorem stepActorStore_preserves_bounded (system : ActorSystem) (fuel turn : Nat)
+theorem stepActorStore_preserves_bounded_of_pure (system : ActorSystem) (fuel turn : Nat)
     (store : Memory) (heap : Heap) (stack : Stack)
     (h : MailboxBounded system) (hnd : WFActors system)
     (hpure : ∀ a ∈ system.actors, Morph.StoreEval.hasRef a.state = false) :
@@ -345,10 +345,88 @@ theorem sendDispatchStore_success (fuel : Nat) (ctx : Morph.Executable.Context)
           | _ => simp only [h1] at h; cases h
       | _ => simp only [h1] at h; cases h
 
-/-- **`stepActorStore` preserves the mailbox discipline** (the D3 replay
-for the store fragment): every resulting mailbox is an original one, its
-tail, or one with a sent message appended — the store threads along and
-changes none of it. -/
+/-- **`WFActors` preservation** on the store-threaded step: a step keeps
+the ids distinct (the set update keeps the id map, `trySend` keeps it). -/
+theorem stepActorStore_preserves_WFActors (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory) (h : WFActors system) :
+    WFActors (stepActorStore fuel system turn store).2.1 := by
+  unfold stepActorStore stepStateStore WFActors
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none => exact h
+  | some actor =>
+      dsimp only
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+      cases hmb : actor.mailbox with
+      | nil =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  Morph.Executable.Context.empty actor.state with
+              | some vm =>
+                  obtain ⟨v, store1⟩ := vm
+                  dsimp only
+                  rw [ids_map_set_eq system.actors
+                    { actor with state := v, mailbox := ([] : List Expr) }
+                    (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel Morph.Executable.Context.empty system
+                  (turn % system.actors.length) actor ([] : List Expr) te me store with
+              | some ss =>
+                  obtain ⟨system', store'⟩ := ss
+                  dsimp only
+                  obtain ⟨t, m, store1, store2, hv1, hv2, hts, hstore⟩ :=
+                    sendDispatchStore_success fuel Morph.Executable.Context.empty
+                      system (turn % system.actors.length) actor ([] : List Expr)
+                      te me store system' store' hsd
+                  rw [← trySend_success_ids _ _ _ _ hts,
+                    ids_map_set_eq system.actors
+                      { actor with mailbox := ([] : List Expr) }
+                      (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  actor.state with
+              | some vm =>
+                  obtain ⟨v, store1⟩ := vm
+                  dsimp only
+                  rw [ids_map_set_eq system.actors
+                    { actor with state := v, mailbox := tail }
+                    (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  system (turn % system.actors.length) actor tail te me store with
+              | some ss =>
+                  obtain ⟨system', store'⟩ := ss
+                  dsimp only
+                  obtain ⟨t, m, store1, store2, hv1, hv2, hts, hstore⟩ :=
+                    sendDispatchStore_success fuel
+                      { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                      system (turn % system.actors.length) actor tail te me store
+                      system' store' hsd
+                  rw [← trySend_success_ids _ _ _ _ hts,
+                    ids_map_set_eq system.actors
+                      { actor with mailbox := tail }
+                      (turn % system.actors.length) hi (by rw [hget])]
+                  exact h
+              | none => exact h
+
 theorem stepActorStore_preserves_mailboxes (system : ActorSystem) (fuel turn : Nat)
     (store : Memory) :
     ∀ a ∈ (stepActorStore fuel system turn store).2.1.actors,
@@ -467,5 +545,118 @@ theorem stepActorStore_preserves_mailboxes (system : ActorSystem) (fuel turn : N
                   dsimp only
                   intro a ha
                   exact ⟨a, ha, rfl, Or.inl rfl⟩
+
+/-- **`MailboxBounded` preservation on the store-threaded step**
+(ADR-035): the kept mailbox is the actor's own or its tail (a shrink), the
+send's append goes through the capacity gate, and the refusals return the
+input verbatim. The store threads along. -/
+theorem stepActorStore_preserves_bounded (system : ActorSystem) (fuel turn : Nat)
+    (store : Memory) (h : MailboxBounded system)
+    (hnd : WFActors system) :
+    MailboxBounded (stepActorStore fuel system turn store).2.1 := by
+  unfold stepActorStore stepStateStore MailboxBounded
+  cases hidx : system.actors[turn % system.actors.length]? with
+  | none =>
+      intro a ha
+      exact h a ha
+  | some actor =>
+      dsimp only
+      obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+      have hmem : actor ∈ system.actors := by
+        obtain ⟨_, hget⟩ := List.getElem?_eq_some_iff.mp hidx
+        exact hget ▸ List.getElem_mem hi
+      cases hmb : actor.mailbox with
+      | nil =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  Morph.Executable.Context.empty actor.state with
+              | some vm =>
+                  obtain ⟨v, store1⟩ := vm
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · have h' := h actor hmem
+                    rw [hmb] at h'
+                    exact h'
+                  · exact h a ha'
+              | none =>
+                  intro a ha
+                  exact h a ha
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel Morph.Executable.Context.empty system
+                  (turn % system.actors.length) actor ([] : List Expr) te me store with
+              | some ss =>
+                  obtain ⟨system', store'⟩ := ss
+                  dsimp only
+                  have hset := setMailbox_bounded system
+                    (turn % system.actors.length) actor ([] : List Expr)
+                    (by simp) h
+                  have hsetnd := setIds_nodup system
+                    (turn % system.actors.length)
+                    { actor with mailbox := ([] : List Expr) } hi
+                    (by rw [hget]) hnd
+                  obtain ⟨t, m, store1, store2, hv1, hv2, hts, hstore⟩ :=
+                    sendDispatchStore_success fuel Morph.Executable.Context.empty
+                      system (turn % system.actors.length) actor ([] : List Expr)
+                      te me store system' store' hsd
+                  exact trySend_success_bounded _ _ _ hsetnd hset _ hts
+              | none =>
+                  intro a ha
+                  exact h a ha
+      | cons msg tail =>
+          dsimp only
+          cases hso : sendOperands? actor.state with
+          | none =>
+              dsimp only
+              cases hval : Morph.StoreEval.evalStore fuel store
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  actor.state with
+              | some vm =>
+                  obtain ⟨v, store1⟩ := vm
+                  dsimp only
+                  intro a ha
+                  rcases mem_set_eq_or_mem ha with rfl | ha'
+                  · have h1 : actor.mailbox.length ≤ actor.cap := h actor hmem
+                    rw [hmb] at h1
+                    simp at h1
+                    show tail.length ≤ actor.cap
+                    omega
+                  · exact h a ha'
+              | none =>
+                  intro a ha
+                  exact h a ha
+          | some p =>
+              obtain ⟨te, me⟩ := p
+              dsimp only
+              cases hsd : sendDispatchStore fuel
+                  { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                  system (turn % system.actors.length) actor tail te me store with
+              | some ss =>
+                  obtain ⟨system', store'⟩ := ss
+                  dsimp only
+                  have h1 : actor.mailbox.length ≤ actor.cap := h actor hmem
+                  rw [hmb] at h1
+                  simp at h1
+                  have hmb' : tail.length ≤ actor.cap := by omega
+                  have hset := setMailbox_bounded system
+                    (turn % system.actors.length) actor tail hmb' h
+                  have hsetnd := setIds_nodup system
+                    (turn % system.actors.length)
+                    { actor with mailbox := tail } hi
+                    (by rw [hget]) hnd
+                  obtain ⟨t, m, store1, store2, hv1, hv2, hts, hstore⟩ :=
+                    sendDispatchStore_success fuel
+                      { Morph.Executable.Context.empty with fvs := [("msg", msg)] }
+                      system (turn % system.actors.length) actor tail te me store
+                      system' store' hsd
+                  exact trySend_success_bounded _ _ _ hsetnd hset _ hts
+              | none =>
+                  intro a ha
+                  exact h a ha
 
 end Morph.ActorStore

@@ -1067,6 +1067,19 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: `WFActors` and boundedness on the store-threaded step (2026-12-10)
+
+- `stepActorStore_preserves_WFActors`: the id-uniqueness invariant survives
+  the store-threaded pump (the set update keeps the id map; `trySend`
+  keeps it).
+- **`stepActorStore_preserves_bounded`**: ADR-035's mailbox boundedness
+  preserved directly on the store-threaded step (the capacity gate binds
+  every updated actor under `WFActors`), no longer only through the
+  bridge. The bridge's transfer is kept as
+  `stepActorStore_preserves_bounded_of_pure`.
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
