@@ -321,6 +321,21 @@ theorem evalStore_frame (fuel : Nat) (m : Memory) (ctx : Context)
   | succ fuel =>
       cases e <;> simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
 
+/-- The store-threaded evaluator is a function of its inputs:
+congruence on equal arguments (the bisimulations' determinism step). -/
+theorem evalStore_congr {f1 f2 : Nat} {m1 m2 : Memory} {c1 c2 : Context}
+    {e1 e2 : Expr} (hf : f1 = f2) (hm : m1 = m2) (hc : c1 = c2)
+    (he : e1 = e2) : evalStore f1 m1 c1 e1 = evalStore f2 m2 c2 e2 := by
+  subst hf hm hc he
+  rfl
+
+/-- Determinism, as consumed by the two-run bisimulations: two results of
+one evaluation are equal. -/
+theorem evalStore_det {f : Nat} {m : Memory} {c : Context} {e : Expr}
+    {r1 r2 : Option (Expr × Memory)}
+    (h1 : evalStore f m c e = r1) (h2 : evalStore f m c e = r2) : r1 = r2 :=
+  h1.symm.trans h2
+
 /-! ## The capability facts (the OCap groundwork) -/
 
 /-- **Creation mints a live location**: any location `refCreate` returns
@@ -1087,6 +1102,31 @@ inductive RefStmtsNI : Expr → Prop where
 /-- Agreement of two stores on a set of block ids. -/
 def AgreeOn (A : Core.BlockId → Prop) (m1 m2 : Memory) : Prop :=
   ∀ id, A id → m1.getBlock? id = m2.getBlock? id
+
+/-- Agreement is reflexive. -/
+theorem AgreeOn.refl (A : Core.BlockId → Prop) (m : Memory) : AgreeOn A m m :=
+  fun _ _ => rfl
+
+/-- Agreement is symmetric. -/
+theorem AgreeOn.symm {A : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : AgreeOn A m1 m2) : AgreeOn A m2 m1 :=
+  fun id hid => (h id hid).symm
+
+/-- Agreement is transitive. -/
+theorem AgreeOn.trans {A : Core.BlockId → Prop} {m1 m2 m3 : Memory}
+    (h12 : AgreeOn A m1 m2) (h23 : AgreeOn A m2 m3) : AgreeOn A m1 m3 :=
+  fun id hid => (h12 id hid).trans (h23 id hid)
+
+/-- Agreement on a larger set implies agreement on a smaller one. -/
+theorem AgreeOn.mono {A B : Core.BlockId → Prop} {m1 m2 : Memory}
+    (hsub : ∀ id, B id → A id) (h : AgreeOn A m1 m2) : AgreeOn B m1 m2 :=
+  fun id hid => h id (hsub id hid)
+
+/-- Agreement gives the lookup equality at any agreed id. -/
+theorem AgreeOn.getBlock? {A : Core.BlockId → Prop} {m1 m2 : Memory}
+    (h : AgreeOn A m1 m2) {id : Core.BlockId} (hid : A id) :
+    m1.getBlock? id = m2.getBlock? id :=
+  h id hid
 
 /-- The OCap observation relation: the stores agree wherever the program
 could look — at and above the initial cursor (all that a strict program

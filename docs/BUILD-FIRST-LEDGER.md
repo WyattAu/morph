@@ -1107,6 +1107,15 @@ some f → f.name = fid`) is the only supporting fact needed.
   evaluator with the store threaded unchanged — the ADR-039 bridge's
   regression tests, one per pure arm shape.
 
+## Landed: store determinism and congruence (M10, 2026-12-10)
+
+- `AgreeOn.refl`/`symm`/`trans`/`mono`/`getBlock?`: the agreement relation
+  is an equivalence with monotone scope and yields the lookup equality at
+  any agreed id — the algebra the bisimulations reuse.
+- `evalStore_congr` (equal arguments evaluate equally) and
+  `evalStore_det` (two results of one evaluation are equal): the
+  determinism step of the two-run proofs, named.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
