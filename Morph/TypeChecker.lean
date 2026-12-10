@@ -236,13 +236,234 @@ def typeCheckBlock (bvs : List Typ) (env : TypEnv) (exprs : List Expr) : Bool :=
 
 /-! ## Error Reporting -/
 
-/-- Produce a human-readable type error message when type checking fails. -/
+/-- A compact rendering of an expression for diagnostic text. -/
+def brief (e : Expr) : String :=
+  let s : String := s!"{repr e}"
+  if s.length <= 80 then s else (s.take 77).toString ++ "..."
+
+mutual
+/-- Best-effort explanation of a synthesis failure (the error corpus's
+producer): the deepest failing subexpression and the local reason.
+Falls back to a generic message where the checker's rule has no local
+diagnosis. -/
+def explainType (bvs : List Typ) (env : TypEnv) (e : Expr) : String :=
+  match e with
+  | .bvar n =>
+    if n < bvs.length then s!"no type rule for the bound variable #{n}"
+    else s!"unbound de Bruijn index {n} (the context has {bvs.length} binders)"
+  | .fvar name =>
+    match lookupTyp env name with
+    | none => s!"unbound variable '{name}'"
+    | some _ => s!"no type rule for variable '{name}'"
+  | .lit v => s!"no type rule for the literal {repr v}"
+  | .unop op a =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ =>
+      match op with
+      | .not =>
+        if τ = .boolType then s!"no type rule for {brief e}"
+        else s!"operator not expects a bool, but {brief a} has type {repr τ}"
+      | .notb | .sub =>
+        if τ = .intType then s!"no type rule for {brief e}"
+        else s!"operator {repr op} expects an int, but {brief a} has type {repr τ}"
+      | _ => s!"no type rule for operator {repr op}"
+  | .binop op a b =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some ta =>
+      match inferType bvs env b with
+      | none => explainType bvs env b
+      | some tb =>
+        s!"operator {repr op} cannot combine {repr ta} and {repr tb} ({brief a} and {brief b})"
+  | .app fn args =>
+    match inferType bvs env fn with
+    | none => explainType bvs env fn
+    | some τ =>
+      match τ with
+      | .functionType ps _ =>
+        match explainArgs bvs env args with
+        | some msg => msg
+        | none =>
+          s!"the call does not match the function type {repr τ}: {ps.length} parameter(s), {args.length} argument(s)"
+      | .linearFunctionType ps _ =>
+        match explainArgs bvs env args with
+        | some msg => msg
+        | none =>
+          s!"the call does not match the function type {repr τ}: {ps.length} parameter(s), {args.length} argument(s)"
+      | _ => s!"applying {brief fn}, which has type {repr τ}, not a function"
+  | .lam _ _ =>
+    "a lambda has no synthesized type; it needs an expected function type (annotate the call site)"
+  | .let_ init body =>
+    match inferType bvs env init with
+    | none => explainType bvs env init
+    | some τ1 => explainType (τ1 :: bvs) env body
+  | .ifThenElse c t f =>
+    match inferType bvs env c with
+    | none => explainType bvs env c
+    | some tc =>
+      if tc = .boolType then
+        match inferType bvs env t with
+        | none => explainType bvs env t
+        | some tt =>
+          match inferType bvs env f with
+          | none => explainType bvs env f
+          | some tf =>
+            s!"the branches have different types: {repr tt} and {repr tf}"
+      else s!"the condition must be a bool, but {brief c} has type {repr tc}"
+  | .forLoop start stop body =>
+    match inferType bvs env start with
+    | none => explainType bvs env start
+    | some ts =>
+      if ts = .intType then
+        match inferType bvs env stop with
+        | none => explainType bvs env stop
+        | some te =>
+          if te = .intType then
+            match inferTypes (.intType :: bvs) env body with
+            | some [.unitType] => s!"no type rule for {brief e}"
+            | some _ => "the loop body must be a single unit expression"
+            | none =>
+              match explainArgs (.intType :: bvs) env body with
+              | some msg => msg
+              | none => "the loop body has no type"
+          else s!"the loop bound must be an int, but {brief stop} has type {repr te}"
+      else s!"the loop start must be an int, but {brief start} has type {repr ts}"
+  | .block es =>
+    match explainArgs bvs env es with
+    | some msg => msg
+    | none => "the empty block has no type"
+  | .match_ scrut _ =>
+    match inferType bvs env scrut with
+    | none => explainType bvs env scrut
+    | some _ =>
+      "a match expression has no synthesized type; give it an expected type (an annotation or a checking context)"
+  | .field_ a name =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ =>
+      match τ with
+      | .structType _ fields =>
+        match structFieldType fields name with
+        | some _ => s!"no type rule for {brief e}"
+        | none => s!"the struct {repr τ} has no field '{name}'"
+      | _ => s!"field access on {brief a}, which has type {repr τ}, not a struct"
+  | .pipe a f =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τa =>
+      match inferType bvs env f with
+      | none => explainType bvs env f
+      | some (.functionType [τarg] _) =>
+        if τa = τarg then s!"no type rule for {brief e}"
+        else s!"the piped value has type {repr τa}, but the function takes {repr τarg}"
+      | some τf =>
+        s!"the right side of |> must be a one-argument function, but it has type {repr τf}"
+  | .typeAsc a τ =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ' =>
+      s!"the annotation {repr τ} does not match the expression's type {repr τ'}"
+  | .some_ a =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some _ => s!"no type rule for {brief e}"
+  | .none_ | .ok_ _ | .err_ _ =>
+    "this form has no synthesized type; it needs an expected type (an annotation or a checking context)"
+  | .nullCoalesce a b =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ1 =>
+      match τ1 with
+      | .optionType τa =>
+        match inferType bvs env b with
+        | none => explainType bvs env b
+        | some τ2 =>
+          match τ2 with
+          | .optionType τb =>
+            s!"the ?? operands are options of different types: {repr τa} and {repr τb}"
+          | _ => s!"the right side of ?? must be an option, but it has type {repr τ2}"
+      | _ => s!"the left side of ?? must be an option, but it has type {repr τ1}"
+  | .tuple_ es =>
+    match explainArgs bvs env es with
+    | some msg => msg
+    | none => s!"no type rule for {brief e}"
+  | .arrayLit es =>
+    match explainArgs bvs env es with
+    | some msg => msg
+    | none =>
+      match es with
+      | [] => "an empty array has no element type"
+      | _ => "the array's elements have different types"
+  | .arrayIndex arr idx =>
+    match inferType bvs env arr with
+    | none => explainType bvs env arr
+    | some τ =>
+      match τ with
+      | .arrayType _ _ =>
+        match inferType bvs env idx with
+        | none => explainType bvs env idx
+        | some τi =>
+          s!"the index must be an int, but it has type {repr τi}"
+      | _ => s!"indexing {brief arr}, which has type {repr τ}, not an array"
+  | .refCreate a cap τ =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ' =>
+      s!"the refCreate annotation {repr τ} does not match the value's type {repr τ'}"
+  | .refLoad a =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ =>
+      match τ with
+      | .refType _ _ => s!"no type rule for {brief e}"
+      | _ => s!"refLoad needs a reference, but {brief a} has type {repr τ}"
+  | .refStore a v τ =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τa =>
+      match τa with
+      | .refType cap τ' =>
+        if cap = .val then
+          "refStore needs an exclusive reference, but the capability is 'val'"
+        else if τ' = τ then
+          match inferType bvs env v with
+          | none => explainType bvs env v
+          | some τv =>
+            s!"the stored value has type {repr τv}, but the reference holds {repr τ}"
+        else s!"the reference holds {repr τ'}, but the annotation says {repr τ}"
+      | _ => s!"refStore needs a reference, but {brief a} has type {repr τa}"
+  | .refFree a =>
+    match inferType bvs env a with
+    | none => explainType bvs env a
+    | some τ =>
+      match τ with
+      | .refType cap _ =>
+        if cap = .iso then s!"no type rule for {brief e}"
+        else s!"refFree needs an exclusive ('iso') reference, but the capability is {repr cap}"
+      | _ => s!"refFree needs a reference, but {brief a} has type {repr τ}"
+  | .refCast _ _ =>
+    "a capability cast is store-typed only; it has no type rule"
+  termination_by sizeOf e
+
+/-- The first argument whose type fails to synthesize, explained. -/
+def explainArgs (bvs : List Typ) (env : TypEnv) (args : List Expr) :
+    Option String :=
+  match args with
+  | [] => none
+  | a :: rest =>
+    match inferType bvs env a with
+    | none => some (explainType bvs env a)
+    | some _ => explainArgs bvs env rest
+  termination_by sizeOf args
+end
+
 def formatTypeError (bvs : List Typ) (env : TypEnv) (e : Expr) (expected : Typ) : String :=
   match synthType bvs env e with
   | some actual =>
     s!"Type mismatch: expected {repr expected}, found {repr actual} in {repr e}"
   | none =>
-    s!"Cannot infer type for expression: {repr e}"
+    s!"Type error: {explainType bvs env e}"
 
 /-! ## Utility: Infer Type of List of Expressions -/
 

@@ -612,16 +612,83 @@ section ErrorMessageTests
       "Type mismatch: expected Morph.Core.Typ.boolType, found Morph.Core.Typ.intType in Morph.Syntax.Expr.lit (Morph.Core.Value.int 1)" := by
     native_decide
 
-  -- An unbound name reports the whole expression it could not infer.
+  -- An unbound name is named, not dumped as an AST.
   example : formatTypeError [] [] (.fvar "zzz") .intType =
-      "Cannot infer type for expression: Morph.Syntax.Expr.fvar \"zzz\"" := by
+      "Type error: unbound variable 'zzz'" := by
     native_decide
 
-  -- The multi-line `repr` continuation (two-space indent) is pinned too:
-  -- a pretty-printing change must update this golden deliberately.
+  -- An operator mismatch reports both operand types and both operands.
   example : formatTypeError [] []
       (.binop .add (.lit (.int 1)) (.lit (.bool true))) .intType =
-      "Cannot infer type for expression: Morph.Syntax.Expr.binop\n  (Morph.Core.Operator.add)\n  (Morph.Syntax.Expr.lit (Morph.Core.Value.int 1))\n  (Morph.Syntax.Expr.lit (Morph.Core.Value.bool true))" := by
+      "Type error: operator Morph.Core.Operator.add cannot combine Morph.Core.Typ.intType and Morph.Core.Typ.boolType (Morph.Syntax.Expr.lit (Morph.Core.Value.int 1) and Morph.Syntax.Expr.lit (Morph.Core.Value.bool true))" := by
+    native_decide
+
+  -- The failing operand is the one explained.
+  example : formatTypeError [] []
+      (.binop .add (.fvar "x") (.lit (.int 1))) .intType =
+      "Type error: unbound variable 'x'" := by
+    native_decide
+
+  -- A non-bool condition names the condition and its type.
+  example : formatTypeError [] []
+      (.ifThenElse (.lit (.int 1)) (.lit (.int 2)) (.lit (.int 3))) .intType =
+      "Type error: the condition must be a bool, but Morph.Syntax.Expr.lit (Morph.Core.Value.int 1) has type Morph.Core.Typ.intType" := by
+    native_decide
+
+  -- Mismatched branches report both branch types.
+  example : formatTypeError [] []
+      (.ifThenElse (.lit (.bool true)) (.lit (.int 1)) (.lit (.bool false))) .intType =
+      "Type error: the branches have different types: Morph.Core.Typ.intType and Morph.Core.Typ.boolType" := by
+    native_decide
+
+  -- Applying a non-function names it.
+  example : formatTypeError [] []
+      (.app (.lit (.int 1)) [.lit (.int 2)]) .intType =
+      "Type error: applying Morph.Syntax.Expr.lit (Morph.Core.Value.int 1), which has type Morph.Core.Typ.intType, not a function" := by
+    native_decide
+
+  -- A lambda in argument position needs an expected type.
+  example : formatTypeError [] []
+      (.app (.lam 1 (.bvar 0)) [.lit (.int 2)]) .intType =
+      "Type error: a lambda has no synthesized type; it needs an expected function type (annotate the call site)" := by
+    native_decide
+
+  -- A heterogeneous array is not typed element-by-element.
+  example : formatTypeError [] []
+      (.arrayLit [.lit (.int 1), .lit (.bool true)]) .intType =
+      "Type error: the array's elements have different types" := by
+    native_decide
+
+  -- Indexing / field access on a non-container.
+  example : formatTypeError [] []
+      (.arrayIndex (.lit (.int 1)) (.lit (.int 0))) .intType =
+      "Type error: indexing Morph.Syntax.Expr.lit (Morph.Core.Value.int 1), which has type Morph.Core.Typ.intType, not an array" := by
+    native_decide
+
+  example : formatTypeError [] []
+      (.field_ (.lit (.int 1)) "f") .intType =
+      "Type error: field access on Morph.Syntax.Expr.lit (Morph.Core.Value.int 1), which has type Morph.Core.Typ.intType, not a struct" := by
+    native_decide
+
+  -- Store forms: the reference check names the offending expression.
+  example : formatTypeError [] []
+      (.refLoad (.lit (.int 1))) .intType =
+      "Type error: refLoad needs a reference, but Morph.Syntax.Expr.lit (Morph.Core.Value.int 1) has type Morph.Core.Typ.intType" := by
+    native_decide
+
+  -- A match has no synthesis rule: the message says it needs an expected type.
+  example : formatTypeError [] [] (.match_ (.lit (.int 1)) []) .intType =
+      "Type error: a match expression has no synthesized type; give it an expected type (an annotation or a checking context)" := by
+    native_decide
+
+  -- An out-of-range de Bruijn index names the index and the context size.
+  example : formatTypeError [] [] (.bvar 3) .intType =
+      "Type error: unbound de Bruijn index 3 (the context has 0 binders)" := by
+    native_decide
+
+  -- The empty block has no type.
+  example : formatTypeError [] [] (.block []) .intType =
+      "Type error: the empty block has no type" := by
     native_decide
 
 end ErrorMessageTests

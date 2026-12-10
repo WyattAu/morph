@@ -318,12 +318,12 @@ example : report .stuck = "stuck: evaluation got stuck or exhausted its fuel" :=
 -- Golden: `check` surfaces the type error verbatim (the top-level
 -- expectation is `unitType` -- see `checkSource`).
 example : checkSource "1 + true" == .typeError
-    "Cannot infer type for expression: Morph.Syntax.Expr.binop\n  (Morph.Core.Operator.add)\n  (Morph.Syntax.Expr.lit (Morph.Core.Value.int 1))\n  (Morph.Syntax.Expr.lit (Morph.Core.Value.bool true))" := by
+    "Type error: operator Morph.Core.Operator.add cannot combine Morph.Core.Typ.intType and Morph.Core.Typ.boolType (Morph.Syntax.Expr.lit (Morph.Core.Value.int 1) and Morph.Syntax.Expr.lit (Morph.Core.Value.bool true))" := by
   native_decide
 
 -- Golden: an unbound name is a type error under `check` (stuck under `eval`).
 example : checkSource "noSuchVariable + 1" == .typeError
-    "Cannot infer type for expression: Morph.Syntax.Expr.binop\n  (Morph.Core.Operator.add)\n  (Morph.Syntax.Expr.fvar \"noSuchVariable\")\n  (Morph.Syntax.Expr.lit (Morph.Core.Value.int 1))" := by
+    "Type error: unbound variable 'noSuchVariable'" := by
   native_decide
 
 -- Golden: `--hir` on a program outside the fragment reports exactly this.

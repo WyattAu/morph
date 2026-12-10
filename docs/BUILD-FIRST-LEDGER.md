@@ -1260,6 +1260,21 @@ some f → f.name = fid`) is the only supporting fact needed.
   dashboard page (`.reports/bench/report.html`) — a table with bars scaled
   to the slowest benchmark, no external assets.
 
+## Landed: the diagnostics explainer and the error corpus (C9, 2026-12-10)
+
+- `TypeChecker.explainType`/`explainArgs`: a best-effort explanation of a
+  synthesis failure — the deepest failing subexpression and the local
+  reason (unbound variable or de Bruijn index, operator operand types,
+  non-bool condition, mismatched branches, applying a non-function, the
+  lambda-needs-a-type case, heterogeneous arrays, non-array indexing,
+  non-struct field access, the store forms, `match`'s missing rule, the
+  empty block) — with an honest generic fallback.
+- `formatTypeError` now reports `Type error: <explanation>` instead of the
+  bare AST dump; `morph check` surfaces it verbatim.
+- The error corpus: 15 golden message tests in `Morph/Tests/Typing.lean`
+  plus the updated `Morph/Tests/Driver.lean` goldens, pinned with
+  `native_decide` so any message change is deliberate.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
