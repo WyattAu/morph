@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Reference -- Morph</title>
+  <meta name="description" content="Morph API reference: every Lean module of the specification, the compiler, and the runtime, with its purpose.">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>M</text></svg>">
+</head>
+<body>
+  <header>
+    <nav>
+      <a href="../index.html" class="logo">Morph</a>
+      <div class="nav-links">
+        <a href="../index.html#overview">Overview</a>
+        <a href="../index.html#verification">Verification</a>
+        <a href="specs.html">Specification</a>
+        <a href="tools.html">Tools</a>
+        <a href="index.html">Docs</a>
+        <a href="../index.html#getting-started">Getting Started</a>
+        <a href="https://github.com/WyattAu/morph" class="nav-cta">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section>
+      <p style="margin-bottom:0.25rem"><a href="index.html">&larr; Documentation</a></p>
+      <h1>API Reference</h1>
+      <p class="tagline">Every Lean module of the specification, the compiler, and the runtime</p>
+      <p class="description">Generated from the module documentation of the source tree by <code>scripts/gen-site-api.py</code>; the module page is its first doc block. Run <code>scripts/build-site.sh</code> to regenerate.</p>
+    </section>
+    <section>
+      <h2>Modules</h2>
+      <p style="margin-bottom:1rem;font-size:0.9rem;color:var(--text-dim)">319 modules. Grouped by area; tests last.</p>
+      <h3>Core <span style="color:var(--text-dim);font-weight:normal">(42)</span></h3>
+      <ul class="doc-links">
+        <li><code>Morph.ActorProgress</code> &mdash; Actor progress: the D3 statement, made real (S16 pulled forward): `docs/STAGED-SCOPE.md` §4 sketches `actors_progress` — a well-formed actor</li>
+        <li><code>Morph.ActorStore</code> &mdash; The store-threaded actor step (ADR-037's integration): The actor step's evaluation arms run against the store authority</li>
+        <li><code>Morph.BorrowHeap</code> &mdash; D2 bridge: borrow provenances to heaps (S7): The S7 mandate: build the D2 bridge — a `heapOf` projection from</li>
+        <li><code>Morph.Borrows</code> &mdash; The borrow judgment (ADR-013, stage 1): An Oxide-shaped formulation of borrow checking as a substructural typing</li>
+        <li><code>Morph.ClifBlocks</code> &mdash; Stage C item C4a: the CLIF block model: `docs/STAGEC-SCOPE.md` §4.3. `Morph/ClifTarget.lean` is Stage B's target: one</li>
+        <li><code>Morph.ClifCfgCorrect</code> &mdash; Stage C item C4b: the phi ↔ block-argument half: The encoder (`Morph/ClifCfgEncode.lean`) turns MIR's merge — one `phi` per</li>
+        <li><code>Morph.ClifCfgEncode</code> &mdash; Stage C items C4b/C5: encoding a MIR CFG into the CLIF block model: `docs/STAGEC-SCOPE.md` §4.3. `Morph/ClifLower.lean`'s `blockEncode` turns one</li>
+        <li><code>Morph.ClifCfgSimulate</code> &mdash; Stage C item C4b: the simulation half: `docs/STAGEC-SCOPE.md` §5.1. `Morph/ClifCfgCorrect.lean` proves that binding a</li>
+        <li><code>Morph.ClifCorrect</code> &mdash; Stage B item B4: the program-level composition: `Morph/ClifSimulate.lean` proves the CLIF half — an encodable straight-line body</li>
+        <li><code>Morph.ClifEmit</code> &mdash; Emitting the CLIF artifact (stage B item B6): `lowerProgram` produces a function with **one** block whose body begins with</li>
+        <li><code>Morph.ClifLower</code> &mdash; Stage B items B2/B3: the MIR→CLIF encoder and per-operator agreement: `docs/STAGEB-SCOPE.md` §3. The encoder is **partial on purpose**: it returns</li>
+        <li><code>Morph.ClifRender</code> &mdash; Stage B item B5: the printed form and its inverse: `docs/STAGEB-SCOPE.md` §5, item B5. Two layers, deliberately separated.</li>
+        <li><code>Morph.ClifSimulate</code> &mdash; Stage B item B4: simulation of a typed MIR trace by the CLIF model: `docs/STAGEB-SCOPE.md` §3–4. `agree_*` in `Morph/ClifLower.lean` proves one</li>
+        <li><code>Morph.ClifTarget</code> &mdash; Stage B target model: the CLIF subset the encoder emits: `docs/STAGEB-SCOPE.md` §4.1. This is the *target* semantics for Stage B, not a</li>
+        <li><code>Morph.Core</code> &mdash; Core</li>
+        <li><code>Morph.Driver</code> &mdash; The Morph driver: The first end-to-end implementation on top of the verified pipeline: source</li>
+        <li><code>Morph.Executable</code> &mdash; Executable Reference Interpreter: Big-step call-by-value evaluator for the Morph surface syntax.</li>
+        <li><code>Morph.HIR</code> &mdash; High-Level Intermediate Representation (HIR): HIR serves as an intermediate representation between the surface syntax and lower-level IRs.</li>
+        <li><code>Morph.HIRFunc</code> &mdash; HIR functions and the call-fragment lowering (Stage C item C8, HIR side): Loop 186. The MIR half of single-level calls already executes</li>
+        <li><code>Morph.HIRToMIR</code> &mdash; HIR → MIR lowering, straight-line fragment (loops 95–96, Era 2 Sprint 11): Stage A of the verified compiler: lower straight-line HIR (literals,</li>
+        <li><code>Morph.HIRToMIRBranch</code> &mdash; Stage C: the `if` fragment and its CFG lowering: `docs/STAGEC-SCOPE.md` items C2a/C2b. Two pieces:</li>
+        <li><code>Morph.HIRToMIRCore</code> &mdash; Straight-line `compile_correct` bridge, stage A (loops 139+): Expression-level bridge between `HIRToMIR.lowerExpr` and the two</li>
+        <li><code>Morph.HIRToMIRCorrect</code> &mdash; Straight-line `compile_correct` bridge (loops 139-142): Umbrella module. The bridge is split so that work on the totality section</li>
+        <li><code>Morph.HIRToMIRLower</code> &mdash; Stage C lowering: `Lowered`, `lowerStmtsCFG`, `lowerProgramCFG`: Home of the CFG lowering definitions, moved verbatim from</li>
+        <li><code>Morph.HIRToMIRTotal</code> &mdash; HIRToMIRTotal</li>
+        <li><code>Morph.HeapView</code> &mdash; The heap view: `Runtime.Heap` as a view of `Memory`: ADR-037 declares `Memory.lean` the authoritative store. `Runtime.Heap`</li>
+        <li><code>Morph.Interp</code> &mdash; The statement interpreter: Loop 74. The expression evaluator (`Morph.Executable`) is total and</li>
+        <li><code>Morph.Lowering</code> &mdash; Lowering the pure-arithmetic subset to MIR (ADR-011 stage 1, partial): `lower` compiles a closed pure-arithmetic expression (integer literals,</li>
+        <li><code>Morph.LoweringLemmas</code> &mdash; Foundational lemmas for lowering correctness (ADR-011 stage 1): Self-contained supporting lemmas for the `lowering_correct` theorem</li>
+        <li><code>Morph.MIR</code> &mdash; Mid-Level Intermediate Representation (MIR): Target-independent MIR per ADR-011 §1: a control-flow graph of basic blocks</li>
+        <li><code>Morph.MIRExecLemmas</code> &mdash; MIR execution composition (Era 2, Stage A1 groundwork — loop 133): Unfrozen per `docs/ERA2-UNFREEZE.md`. The straight-line `compile_correct`</li>
+        <li><code>Morph.Memory</code> &mdash; Memory Model: This module implements a block-offset memory model inspired by CompCert,</li>
+        <li><code>Morph.Noninterference</code> &mdash; Noninterference: the evaluator-agreement engine (the D5 groundwork): `docs/STAGED-SCOPE.md` §2's D5 sketches the taint-noninterference and</li>
+        <li><code>Morph.Proofs</code> &mdash; Proofs</li>
+        <li><code>Morph.Runtime</code> &mdash; Morph Runtime System: The runtime system provides:</li>
+        <li><code>Morph.Semantics</code> &mdash; Small-Step Operational Semantics (de Bruijn): Defines the `Step : Store → Expr → Store → Expr → Prop` relation and the `IsValue : Expr → Prop` predicate</li>
+        <li><code>Morph.Stdlib</code> &mdash; Morph Standard Library: Provides core library types and utilities:</li>
+        <li><code>Morph.Store</code> &mdash; Typed Store for Operational Semantics: This module defines the store (heap) model for Morph's operational semantics.</li>
+        <li><code>Morph.StoreEval</code> &mdash; The store-aware evaluator (ADR-039's landing head): ADR-039: `evalWithFuel` stays pure; a store-aware evaluator lives beside</li>
+        <li><code>Morph.Syntax</code> &mdash; Surface Syntax (de Bruijn Indices): using de Bruijn indices for bound variable representation.</li>
+        <li><code>Morph.TypeChecker</code> &mdash; Type Checker — Certified Executable Extraction: Extracts the type-checking algorithm from the formal `HasType` specification</li>
+        <li><code>Morph.Version</code> &mdash; The Morph version (loop 92): Semantic versioning for the language (LONGTERM_ROADMAP: adopt SemVer, publish</li>
+      </ul>
+      <h3>Frontend <span style="color:var(--text-dim);font-weight:normal">(8)</span></h3>
+      <ul class="doc-links">
+        <li><code>Morph.Frontend.Dialect</code> &mdash; Executable min-to-hum projection (loop 79): The translation table (`Morph.Specs.SyntaxTranslation`: `fix`→`match`,</li>
+        <li><code>Morph.Frontend.DocComment</code> &mdash; Documentation comments (loop 90): The language spec (`spec/language/lexical_structure_syntax_spec.md` §1.3)</li>
+        <li><code>Morph.Frontend.HIREval</code> &mdash; HIR evaluation + lowering preservation (loop 84): Loop 82 lowered the HIR-representable fragment but left preservation as</li>
+        <li><code>Morph.Frontend.HIRInterp</code> &mdash; The HIR statement interpreter: Loop 87. Expression evaluation over HIR (`Morph.Frontend.HIREval.evalHIR`)</li>
+        <li><code>Morph.Frontend.HIRLower</code> &mdash; HIR lowering — `Syntax.Expr` to `HIR.Expr` (loops 82–84): The roadmap (§6.1) names HIR lowering as the remaining frontend step</li>
+        <li><code>Morph.Frontend.Lexer</code> &mdash; Lexer</li>
+        <li><code>Morph.Frontend.NameResolution</code> &mdash; Name Resolution — its own pass (loop 82): The parser used to own resolution inline (`resolveIdent` + a `scope`</li>
+        <li><code>Morph.Frontend.Parser</code> &mdash; Parser</li>
+      </ul>
+      <h3>Proofs <span style="color:var(--text-dim);font-weight:normal">(30)</span></h3>
+      <ul class="doc-links">
+        <li><code>Morph.Proofs.BorrowHeap.Agreement</code> &mdash; D2 agreement: `WFBorrow` implies `HeapSafe` (S8): The cheapest real Stage-D theorem: a borrow-checked provenance set</li>
+        <li><code>Morph.Proofs.Branch.ArmBroke</code> &mdash; Stage C arm execution on `break`: `lowerStmtsCFG_arm_broke`: Third proof leaf out of the `HIRToMIRBranch` monolith: the arm-`break`</li>
+        <li><code>Morph.Proofs.Branch.ArmContinued</code> &mdash; Stage C arm execution on `continue`: `lowerStmtsCFG_arm_continued`: Fourth proof leaf out of the `HIRToMIRBranch` monolith: the arm-`continue`</li>
+        <li><code>Morph.Proofs.Branch.ArmTotal</code> &mdash; Stage C arm worker: `lowerStmtsCFG_arm_total` and its executor groundwork: Second proof leaf out of the `HIRToMIRBranch` monolith: the fallthrough arm</li>
+        <li><code>Morph.Proofs.Branch.Assembly</code> &mdash; Proof crate `Assembly` (L0 leaf): block-assembly nodup and membership: Estate-style leaf: depends on `Core`/`Total` only, never on</li>
+        <li><code>Morph.Proofs.Branch.BindArm</code> &mdash; Stage C binding arms: `lowerStmtsCFG_bindArm_total` and its groundwork: Seventh proof leaf out of the `HIRToMIRBranch` monolith: the C2c</li>
+        <li><code>Morph.Proofs.Branch.Equations</code> &mdash; Proof crate `Equations` (L0 leaf): one rewrite equation per runner constructor: Estate-style leaf: depends on `Morph.HIRToMIRLower` (the definitions) and</li>
+        <li><code>Morph.Proofs.Branch.Evidence</code> &mdash; Stage C evidence: end-to-end program pins (C7 spine): Terminal leaf: `def` + `example` pairs that apply `lowerProgramCFG_correct`</li>
+        <li><code>Morph.Proofs.Branch.Fragments</code> &mdash; Proof crate `Fragments` (L0 leaf): the Stage C statement grammars: Estate-style leaf: depends on `Core`/`Total` only, never on</li>
+        <li><code>Morph.Proofs.Branch.Fuel</code> &mdash; Proof crate `Fuel` (L0 leaf): one computable block budget: Estate-style leaf: depends on `Core`/`Total` only, never on</li>
+        <li><code>Morph.Proofs.Branch.IfTotal</code> &mdash; Stage C binding-arm `if`: `lowerStmtsCFG_bindArm_if_total`: Thirteenth proof leaf out of the `HIRToMIRBranch` monolith: the</li>
+        <li><code>Morph.Proofs.Branch.Infra</code> &mdash; Stage C infrastructure: growth, freshness, and executor equations: First proof leaf out of the `HIRToMIRBranch` monolith: the C3 groundwork</li>
+        <li><code>Morph.Proofs.Branch.LoopAlloc</code> &mdash; Proof crate `LoopAlloc` (L0 leaf): loop-carried register allocation: Estate-style leaf: depends on `Core`/`Total` only, never on</li>
+        <li><code>Morph.Proofs.Branch.LoopBodyRun</code> &mdash; Stage C loop-body execution: `lowerStmtsCFG_loopBody_run`: Fifth proof leaf out of the `HIRToMIRBranch` monolith: the C7 spine</li>
+        <li><code>Morph.Proofs.Branch.LoopLookup</code> &mdash; Stage C loop-body lookup preservation: the `LoopBodyLookupAux` section: Eighth proof leaf out of the `HIRToMIRBranch` monolith: the</li>
+        <li><code>Morph.Proofs.Branch.Merge</code> &mdash; Proof crate `Merge` (L0 leaf): arm-merge allocation helpers: Estate-style leaf: depends on `Core`/`Total` only, never on</li>
+        <li><code>Morph.Proofs.Branch.Oracle</code> &mdash; Stage C oracle facts: `runHIRWhile` cases, lookup preservation, eval literals: Sixth proof leaf out of the `HIRToMIRBranch` monolith: the interpreter-side</li>
+        <li><code>Morph.Proofs.Branch.Spine</code> &mdash; Stage C spine: `spine_P` through `header_loop_correct`: Ninth proof leaf out of the `HIRToMIRBranch` monolith: `spine_P`,</li>
+        <li><code>Morph.Proofs.Branch.TopLevel</code> &mdash; Stage C capstone: closed wrappers and the program corollaries: Fourteenth proof leaf out of the `HIRToMIRBranch` monolith: the closed</li>
+        <li><code>Morph.Proofs.Branch.Total</code> &mdash; Stage C body worker: `lowerStmtsCFG_total`: Twelfth proof leaf out of the `HIRToMIRBranch` monolith: the body</li>
+        <li><code>Morph.Proofs.Branch.WhileLoop</code> &mdash; Stage C loop execution core: `whileLoop_correct`: Eleventh proof leaf out of the `HIRToMIRBranch` monolith: the loop</li>
+        <li><code>Morph.Proofs.Call.AppUnfold</code> &mdash; HIR application, unfolded (Stage C item C8, HIR-side groundwork): Loop 186. The future C8c generalization must relate two different</li>
+        <li><code>Morph.Proofs.Call.Correct</code> &mdash; Call-fragment correctness (Stage C item C8c, HIR→MIR bridge): Loop 187. The agreement the stage statements need when they are restated</li>
+        <li><code>Morph.Proofs.Call.Evidence</code> &mdash; Call-fragment evidence (Stage C item C8, end-to-end pin): Loop 186. One concrete two-function program through the whole C8 slice,</li>
+        <li><code>Morph.Proofs.Memory.Safety</code> &mdash; D1 preservation (S6): `HeapSafe` is preserved by allocation and freeing unconditionally, and</li>
+        <li><code>Morph.Proofs.TypeSoundness</code> &mdash; TypeSoundness</li>
+        <li><code>Morph.Proofs.TypeSoundness.ExprDepth</code> &mdash; ExprDepth</li>
+        <li><code>Morph.Proofs.TypeSoundness.Preservation</code> &mdash; Preservation</li>
+        <li><code>Morph.Proofs.TypeSoundness.Progress</code> &mdash; Progress Theorem: Every well-typed closed term is either a value or can take a step.</li>
+        <li><code>Morph.Proofs.TypeSoundness.Soundness</code> &mdash; Type Safety (Soundness): Type Safety is the combination of progress and preservation:</li>
+      </ul>
+      <h3>Specs <span style="color:var(--text-dim);font-weight:normal">(209)</span></h3>
+      <ul class="doc-links">
+        <li><code>Morph.Specs.ASTGraph.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ASTGraph.Lemmas</code> &mdash; ASTGraph: real well-formedness, reachability, and acyclicity: Research loop 33. Target: `Morph/Specs/ASTGraph/`.</li>
+        <li><code>Morph.Specs.ASTGraph.Spec</code> &mdash; Specification: AST Graph: This specification formalizes the AST (Abstract Syntax Tree) graph structure,</li>
+        <li><code>Morph.Specs.AbiAlignmentAlgebra.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.AbiAlignmentAlgebra.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.AbiAlignmentAlgebra.Spec</code> &mdash; Specification: Alignment Algebra (ABI Layout): This specification formalizes the **Data Layout Engine** using **Alignment Algebra**, providing mathematical foundation for binary compatibility with C ABI.</li>
+        <li><code>Morph.Specs.AbiDataRefinement.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.AbiDataRefinement.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.AbiDataRefinement.Spec</code> &mdash; Specification: ABI Data Refinement: see Known Issues)</li>
+        <li><code>Morph.Specs.ActorDeadlock.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ActorDeadlock.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.ActorDeadlock.Spec</code> &mdash; Actor Deadlock Freedom (ADR-017, research loop 3): SG-004 asked for a deadlock-freedom proof for the actor system. The existing</li>
+        <li><code>Morph.Specs.ArcAffineIntegration.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ArcAffineIntegration.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.ArcAffineIntegration.Spec</code> &mdash; Specification: ARC with Affine Types Integration: This specification formalizes the integration of ARC (Atomic Reference Counting)</li>
+        <li><code>Morph.Specs.AuthIdentity.Examples</code> &mdash; Authentication and Identity Kernel — examples (E-1361–E-1370): Status: In Progress (loop 104, batch CC first cycle).</li>
+        <li><code>Morph.Specs.AuthIdentity.Lemmas</code> &mdash; Authentication and Identity Kernel — lemmas (E-1361–E-1370): Status: In Progress (loop 104, batch CC first cycle).</li>
+        <li><code>Morph.Specs.AuthIdentity.Spec</code> &mdash; Authentication and Identity Kernel — specification (E-1361–E-1370): Status: In Progress (loop 104, batch CC first cycle).</li>
+        <li><code>Morph.Specs.BackendTiling.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.BackendTiling.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.BackendTiling.Spec</code> &mdash; Specification: Backend Tiling: This specification formalizes the backend tiling optimization for</li>
+        <li><code>Morph.Specs.BatchBCD.Lemmas</code> &mdash; Frontier Kernels — lemmas (E-28–E-37): Status: In Progress (loop 106, second-ten first cycle).</li>
+        <li><code>Morph.Specs.BatchBCD.Spec</code> &mdash; Frontier Kernels — Batch B remainder, Batch C, Batch D start (E-28–E-37): Status: In Progress (loop 106, second-ten first cycle).</li>
+        <li><code>Morph.Specs.BatchDEF.Examples</code> &mdash; Frontier Kernels — examples (E-38–E-47): Status: first cycle complete (loop 107).</li>
+        <li><code>Morph.Specs.BatchDEF.Lemmas</code> &mdash; Frontier Kernels — lemmas (E-38–E-47): Status: In Progress (loop 107, third-ten first cycle).</li>
+        <li><code>Morph.Specs.BatchDEF.Spec</code> &mdash; Frontier Kernels — Batch D remainder, Batch E, Batch F start (E-38–E-47): Status: In Progress (loop 107, third-ten first cycle).</li>
+        <li><code>Morph.Specs.BatchFGH.Examples</code> &mdash; Frontier Kernels — examples (E-48–E-57): Status: first cycle complete (loop 108).</li>
+        <li><code>Morph.Specs.BatchFGH.Lemmas</code> &mdash; Frontier Kernels — lemmas (E-48–E-57): Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms: every</li>
+        <li><code>Morph.Specs.BatchFGH.Spec</code> &mdash; Frontier Kernels — Batch F remainder, Batch G, Batch H start (E-48–E-57): Status: In Progress (loop 108, first-ten second cycle).</li>
+        <li><code>Morph.Specs.BatchHIJ.Examples</code> &mdash; Frontier Kernels — examples (E-58–E-67): Status: first cycle complete (loop 109).</li>
+        <li><code>Morph.Specs.BatchHIJ.Lemmas</code> &mdash; Frontier Kernels — lemmas (E-58–E-67): Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms: every</li>
+        <li><code>Morph.Specs.BatchHIJ.Spec</code> &mdash; Frontier Kernels — Batch H remainder, Batch I, Batch J start (E-58–E-67): Status: In Progress (loop 109, third ten-row cycle).</li>
+        <li><code>Morph.Specs.BatchP1.Examples</code> &mdash; Feasible-50 kernels — P1 examples: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Specs.BatchP1.Lemmas</code> &mdash; Feasible-50 kernels — P1 lemmas: Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms.</li>
+        <li><code>Morph.Specs.BatchP1.Spec</code> &mdash; Feasible-50 kernels — P1 verification + types (loop 110): Executable cores for the first ten feasible rows (E4 triage, Batch P1):</li>
+        <li><code>Morph.Specs.BatchP2.Examples</code> &mdash; Feasible-50 kernels — P2 examples: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Specs.BatchP2.Lemmas</code> &mdash; Feasible-50 kernels — P2 lemmas: Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms.</li>
+        <li><code>Morph.Specs.BatchP2.Spec</code> &mdash; Feasible-50 kernels — P2 concurrency (loop 110): Executable cores for the second ten feasible rows (E4 triage, Batch P2):</li>
+        <li><code>Morph.Specs.BatchP3.Examples</code> &mdash; Feasible-50 kernels — P3 examples: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Specs.BatchP3.Lemmas</code> &mdash; Feasible-50 kernels — P3 lemmas: Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms.</li>
+        <li><code>Morph.Specs.BatchP3.Spec</code> &mdash; Feasible-50 kernels — P3 models + storage (loop 110): Executable cores for the third ten feasible rows (E4 triage, Batch P3):</li>
+        <li><code>Morph.Specs.BatchP4.Examples</code> &mdash; Feasible-50 kernels — P4 examples: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Specs.BatchP4.Lemmas</code> &mdash; Feasible-50 kernels — P4 lemmas: Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms.</li>
+        <li><code>Morph.Specs.BatchP4.Spec</code> &mdash; Feasible-50 kernels — P4 wire/session (loop 110): Executable cores for the fourth ten feasible rows (E4 triage, Batch P4):</li>
+        <li><code>Morph.Specs.BatchP5.Examples</code> &mdash; Feasible-50 kernels — P5 examples: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Specs.BatchP5.Lemmas</code> &mdash; Feasible-50 kernels — P5 lemmas: Proofs for the ten cores of `Spec.lean`. Sorry-free, no axioms.</li>
+        <li><code>Morph.Specs.BatchP5.Spec</code> &mdash; Feasible-50 kernels — P5 everyday product (loop 110): Executable cores for the fifth ten feasible rows (E4 triage, Batch P5):</li>
+        <li><code>Morph.Specs.BuildLattice.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.BuildLattice.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.BuildLattice.Spec</code> &mdash; Spec</li>
+        <li><code>Morph.Specs.CommonTypes</code> &mdash; Common Types for Morph Specifications: These types provide a foundation for memory management, concurrency, and</li>
+        <li><code>Morph.Specs.ConcurrencyProcessAlgebra.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ConcurrencyProcessAlgebra.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.ConcurrencyProcessAlgebra.Spec</code> &mdash; Specification: Concurrency &amp; Process Algebra: This specification formalizes the Morph Runtime as a system of parallel processes communicating over channels (Mailboxes) using the π-calculus.</li>
+        <li><code>Morph.Specs.DependencySat.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.DependencySat.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.DependencySat.Spec</code> &mdash; Spec</li>
+        <li><code>Morph.Specs.DialectProjection.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.DialectProjection.Lemmas</code> &mdash; DialectProjection: consolidated with the validated translation: Research loop 17. Target: `Morph/Specs/DialectProjection/`.</li>
+        <li><code>Morph.Specs.DialectProjection.Spec</code> &mdash; Dialect Projection Specification: Multi-stage compilation dialect system for Morph.</li>
+        <li><code>Morph.Specs.DialectSemantics.Examples</code> &mdash; Worked examples: translation validation, discharged: Each example *computes* the validation obligation for a concrete program: the</li>
+        <li><code>Morph.Specs.DialectSemantics.Lemmas</code> &mdash; Translation validation for cross-dialect translation: Discharges SG-001. Each theorem is an Alive2-style obligation: a *single*</li>
+        <li><code>Morph.Specs.DialectSemantics.Spec</code> &mdash; Dialect Semantics: translation validation for cross-dialect translation: Research loop 7, discharging SG-001 ("Formal semantics for cross-dialect</li>
+        <li><code>Morph.Specs.DualOptimization.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.DualOptimization.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.DualOptimization.Spec</code> &mdash; Dual Optimization Specification: Optimization theory for the Morph compiler pipeline.</li>
+        <li><code>Morph.Specs.Earliest.Examples</code> &mdash; Earliest Frontier Kernels — examples (E-03, E-06, E-10, E-21–E-27): Status: first cycle complete (loop 105).</li>
+        <li><code>Morph.Specs.Earliest.Lemmas</code> &mdash; Earliest Frontier Kernels — lemmas (E-03, E-06, E-10, E-21–E-27): Status: first cycle complete (loop 105).</li>
+        <li><code>Morph.Specs.Earliest.Spec</code> &mdash; Earliest Frontier Kernels — specification (E-03, E-06, E-10, E-21–E-27): Status: first cycle complete (loop 105).</li>
+        <li><code>Morph.Specs.EffectAlgebra.Examples</code> &mdash; Worked examples: one model per effect class: The point of the algebraic treatment is that `IO`, `Net` and `Time` differ only</li>
+        <li><code>Morph.Specs.EffectAlgebra.Lemmas</code> &mdash; The algebra of Morph's effect set: Theorems about the free-model monad. See `Spec.lean` for the research basis</li>
+        <li><code>Morph.Specs.EffectAlgebra.Spec</code> &mdash; Effect Algebra: Morph's effect set as an algebraic theory: Research loop 6. `Morph/Specs/MonadicEffect/Spec.lean` declares a *syntax* for</li>
+        <li><code>Morph.Specs.EverydayUI.Examples</code> &mdash; Everyday UI Kernel — examples (E-1351–E-1360): Status: In Progress (loop 103).</li>
+        <li><code>Morph.Specs.EverydayUI.Lemmas</code> &mdash; Everyday UI Kernel — lemmas (E-1351–E-1360): Status: In Progress (loop 103).</li>
+        <li><code>Morph.Specs.EverydayUI.Spec</code> &mdash; Everyday UI Kernel — specification (E-1351–E-1360): Status: In Progress (loop 103, batch CB first cycle).</li>
+        <li><code>Morph.Specs.ExecutionMachine.Examples</code> &mdash; Worked examples: the machine, computed: `step` is a total function, so every state has a next state and the machine can</li>
+        <li><code>Morph.Specs.ExecutionMachine.Lemmas</code> &mdash; ExecutionMachine: determinism + fuel + final-state lemmas (Loop 60): Research basis: Felleisen–Friedman CEK machine (left-to-right call-by-value</li>
+        <li><code>Morph.Specs.ExecutionMachine.Spec</code> &mdash; A CEK Execution Model: Research loop 10. Target: `Morph/Specs/ExecutionModel/`.</li>
+        <li><code>Morph.Specs.ExecutionModel.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ExecutionModel.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.ExecutionModel.Spec</code> &mdash; Execution Model Specification: Operational semantics for the Morph language.</li>
+        <li><code>Morph.Specs.Financial.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.Financial.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.Financial.Spec</code> &mdash; Financial Domain Specification: Financial domain types for the Morph language.</li>
+        <li><code>Morph.Specs.GLOSSARY</code> &mdash; GLOSSARY</li>
+        <li><code>Morph.Specs.GLOSSARY.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.GLOSSARY.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.GLOSSARY.Spec</code> &mdash; Specification: GLOSSARY: This module defines terminology and foundational concepts used throughout the Morph project. It provides a formal specification of key terms, their relationships, and properties that serve as a semantic foundation for all other specification modules.</li>
+        <li><code>Morph.Specs.InfrastructureSafetyContracts.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.InfrastructureSafetyContracts.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.InfrastructureSafetyContracts.Spec</code> &mdash; Infrastructure Safety Contracts: Formal specification of safety contracts for infrastructure-level operations:</li>
+        <li><code>Morph.Specs.LayeredConcurrency.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.LayeredConcurrency.Lemmas</code> &mdash; LayeredConcurrency: the layer operations, real: Research loop 27. Target: `Morph/Specs/LayeredConcurrency/`.</li>
+        <li><code>Morph.Specs.LayeredConcurrency.Spec</code> &mdash; Specification: Layered Concurrency Architecture: This specification formalizes the Layered Concurrency Architecture for Morph.</li>
+        <li><code>Morph.Specs.LexicalStructureSyntax.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.LexicalStructureSyntax.Lemmas</code> &mdash; Lexical structure: the invariants the two rules must satisfy: Research loop 16. Target: `Morph/Specs/LexicalStructureSyntax/`.</li>
+        <li><code>Morph.Specs.LexicalStructureSyntax.Spec</code> &mdash; Lexical Structure and Syntax Specification: Token classification, lexical analysis, and syntax structure</li>
+        <li><code>Morph.Specs.LicenseDeonticLogic.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.LicenseDeonticLogic.Lemmas</code> &mdash; LicenseDeonticLogic: the deontic theorems, stated and proved: Research loop 24. Target: `Morph/Specs/LicenseDeonticLogic/`.</li>
+        <li><code>Morph.Specs.LicenseDeonticLogic.Spec</code> &mdash; Specification: Deontic Logic Specification (Licensing): None identified.</li>
+        <li><code>Morph.Specs.Licensing.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.Licensing.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.Licensing.Spec</code> &mdash; Licensing Specification: Formal model of open-source license compatibility for the Morph ecosystem:</li>
+        <li><code>Morph.Specs.LinkerLogic.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.LinkerLogic.Lemmas</code> &mdash; LinkerLogic: the cycle check does not check cycles: Research loop 18. Target: `Morph/Specs/LinkerLogic/`.</li>
+        <li><code>Morph.Specs.LinkerLogic.Spec</code> &mdash; Linker Logic Specification: Formal specification of the Morph linker behavior:</li>
+        <li><code>Morph.Specs.MachineRelation.Examples</code> &mdash; Worked examples: the two β-rules compute the same term: `Morph/Semantics.lean`'s `app_lam` uses `substAll args.reverse body`; the CEK</li>
+        <li><code>Morph.Specs.MachineRelation.Lemmas</code> &mdash; The shipped β-rule at one argument: Research loop 47. The ledger's last adoption note read: *the shipped β-rule</li>
+        <li><code>Morph.Specs.MachineRelation.Spec</code> &mdash; Machine ↔ relation: the two β-rules are the same substitution: Research loop 10, completion. The named missing theorem was `machine_iff_step`:</li>
+        <li><code>Morph.Specs.Maths.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.Maths.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.Maths.Spec</code> &mdash; Mathematical Foundations Specification: Mathematical foundations used throughout the Morph project.</li>
+        <li><code>Morph.Specs.MemoryAcyclicity.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.MemoryAcyclicity.Lemmas</code> &mdash; MemoryAcyclicity: the cycle characterisation, proved: Research loop 21. Target: `Morph/Specs/MemoryAcyclicity/`.</li>
+        <li><code>Morph.Specs.MemoryAcyclicity.Spec</code> &mdash; Specification: Memory Acyclicity: This specification formalizes memory acyclicity properties for Morph.</li>
+        <li><code>Morph.Specs.MemoryAffineLogic.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.MemoryAffineLogic.Lemmas</code> &mdash; MemoryAffineLogic: the context algebra, proved — and a false law, refuted: Research loop 22. Target: `Morph/Specs/MemoryAffineLogic/`.</li>
+        <li><code>Morph.Specs.MemoryAffineLogic.Spec</code> &mdash; Specification: Memory Affine Logic: None at this time.</li>
+        <li><code>Morph.Specs.MemoryBounds.Examples</code> &mdash; Worked examples: the bounds, computed: Loop 68. The allocation bound and the quiescence headline, on concrete</li>
+        <li><code>Morph.Specs.MemoryBounds.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.MemoryBounds.Spec</code> &mdash; Memory Bounds (ADR-016, research loop 2): Formal bounds on heap growth for Morph's no-GC memory model: affine</li>
+        <li><code>Morph.Specs.MemoryModel.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.MemoryModel.Lemmas</code> &mdash; MemoryModel: real safety properties: Research loop 14. Target: `Morph/Specs/MemoryModel/`.</li>
+        <li><code>Morph.Specs.MemoryModel.Spec</code> &mdash; Specification: Memory Model: None at this time.</li>
+        <li><code>Morph.Specs.ModuleExistential.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ModuleExistential.Lemmas</code> &mdash; ModuleExistential: the seven claims, proved: Research loop 29. Target: `Morph/Specs/ModuleExistential/`.</li>
+        <li><code>Morph.Specs.ModuleExistential.Spec</code> &mdash; Specification: Module Existential: This module formalizes module existential types, privacy, encapsulation,</li>
+        <li><code>Morph.Specs.ModuleSystem.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ModuleSystem.Lemmas</code> &mdash; ModuleSystem: the link table actually links: Research loop 18. Target: `Morph/Specs/ModuleSystem/`.</li>
+        <li><code>Morph.Specs.ModuleSystem.Spec</code> &mdash; Specification: Module System: This module formalizes the module system for Morph language, including</li>
+        <li><code>Morph.Specs.MonadicEffect.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.MonadicEffect.Lemmas</code> &mdash; MonadicEffect: consolidated with the effect algebra: Research loop 17. Target: `Morph/Specs/MonadicEffect/`.</li>
+        <li><code>Morph.Specs.MonadicEffect.Spec</code> &mdash; Monadic Effect Specification: Effect handler semantics for the Morph language.</li>
+        <li><code>Morph.Specs.MorphLanguage.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.MorphLanguage.Lemmas</code> &mdash; MorphLanguage: real edits, and what the spec's theorems actually said: Research loop 13. Target: `Morph/Specs/MorphLanguage/`.</li>
+        <li><code>Morph.Specs.MorphLanguage.Spec</code> &mdash; Specification: Morph Language: This specification formalizes the Morph language specification: the edit</li>
+        <li><code>Morph.Specs.OperatorNullCoalescing.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.OperatorNullCoalescing.Lemmas</code> &mdash; Null coalescing: the chain resolves to the first non-null value: Research loop 15. Target: `Morph/Specs/OperatorNullCoalescing/`.</li>
+        <li><code>Morph.Specs.OperatorNullCoalescing.Spec</code> &mdash; Null Coalescing Operator Specification: Defines the null coalescing operator (`??`) for the Morph language,</li>
+        <li><code>Morph.Specs.README.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.README.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.README.Spec</code> &mdash; README Specification: This module serves as the specification entry point for the Morph project.</li>
+        <li><code>Morph.Specs.RegistryConsensus.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.RegistryConsensus.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.RegistryConsensus.Spec</code> &mdash; Registry Consensus Specification: Consensus protocols, quorum requirements, and registry</li>
+        <li><code>Morph.Specs.SchedulerRandomizedStealing.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.SchedulerRandomizedStealing.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.SchedulerRandomizedStealing.Spec</code> &mdash; Specification: Scheduler Randomized Stealing: This specification formalizes the Randomized Work-Stealing Scheduler for Morph runtime,</li>
+        <li><code>Morph.Specs.SchedulingModes.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.SchedulingModes.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.SchedulingModes.Spec</code> &mdash; Scheduling Modes Specification: This module formalizes scheduling modes for Morph runtime, defining deterministic and</li>
+        <li><code>Morph.Specs.ScopingLambdaCalculus.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.ScopingLambdaCalculus.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.ScopingLambdaCalculus.Spec</code> &mdash; Scoping Lambda Calculus Specification: Variable binding, scope resolution, alpha-equivalence,</li>
+        <li><code>Morph.Specs.SecurityFlow.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.SecurityFlow.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.SecurityFlow.Spec</code> &mdash; Specification: Security Flow: This specification formalizes the Security Flow for the Morph framework, providing mathematical foundation for type-based information flow with security lattices.</li>
+        <li><code>Morph.Specs.SecurityOCap.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.SecurityOCap.Lemmas</code> &mdash; SecurityOCap: reachability, authority, and four claims: Research loop 31. Target: `Morph/Specs/SecurityOCap/`.</li>
+        <li><code>Morph.Specs.SecurityOCap.Spec</code> &mdash; Specification: Object-Capability Model (OCap): This specification formalizes the Access Control System using Object-Capability Model (OCap).</li>
+        <li><code>Morph.Specs.SecurityOCap.StoreGraph</code> &mdash; The store as an access graph (ADR-041 step 2): The OCap spec's `AccessGraph` instantiated over the store authority:</li>
+        <li><code>Morph.Specs.SimultaneousSubst.Examples</code> &mdash; Worked examples: the lifting law, computed</li>
+        <li><code>Morph.Specs.SimultaneousSubst.Lemmas</code> &mdash; Simultaneous = sequential, for every number of arguments: Research loop 49. `Morph/Specs/SimultaneousSubst/Spec.lean` proved the lifting</li>
+        <li><code>Morph.Specs.SimultaneousSubst.Spec</code> &mdash; Simultaneous and sequential substitution are the same function: Research loop 11 (the continuation of loop 10).</li>
+        <li><code>Morph.Specs.StealingFairness.Examples</code> &mdash; Worked examples: the Chase–Lev discipline, computed: The point of the loop is that the scheduler's correctness lives in *which end*</li>
+        <li><code>Morph.Specs.StealingFairness.Lemmas</code> &mdash; Conservation, no duplication, termination</li>
+        <li><code>Morph.Specs.StealingFairness.Spec</code> &mdash; Work-Stealing Fairness: conservation, no duplication, and termination: Research loop 8. Target: `Morph/Specs/SchedulerRandomizedStealing/`.</li>
+        <li><code>Morph.Specs.StorageDAWG.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.StorageDAWG.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.StorageDAWG.Spec</code> &mdash; Storage DAWG Specification: Directed Acyclic Word Graph (DAWG) structures for compact</li>
+        <li><code>Morph.Specs.StrictStateUnidirectional.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.StrictStateUnidirectional.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.StrictStateUnidirectional.Spec</code> &mdash; Strict State Unidirectional Specification: Strict state machines with unidirectional transitions and</li>
+        <li><code>Morph.Specs.SubstTheory.Examples</code> &mdash; Worked examples: substitution computes β-reduction: The no-capture theorem is only worth having if substitution computes what it is</li>
+        <li><code>Morph.Specs.SubstTheory.Lemmas</code> &mdash; The substitution equational theory: The theorems here are the POPLmark "equational theory" obligations for Morph's</li>
+        <li><code>Morph.Specs.SubstTheory.Spec</code> &mdash; The Substitution Equational Theory (ADR-020, research loop 5): Morph's syntax has a hand-written capture-avoiding substitution</li>
+        <li><code>Morph.Specs.Subtyping.Examples</code> &mdash; Worked examples: subtyping, decided</li>
+        <li><code>Morph.Specs.Subtyping.Lemmas</code> &mdash; Subtyping lemmas: exactness, variance, and the missing function rule: Research loop 50 (continuation of loop 12, SG-005).</li>
+        <li><code>Morph.Specs.Subtyping.Spec</code> &mdash; Subtyping: a decidable, meaningful relation: Research loop 12, discharging **SG-005** ("Decidability proof for subtyping").</li>
+        <li><code>Morph.Specs.SyntaxTranslation.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.SyntaxTranslation.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.SyntaxTranslation.Spec</code> &mdash; Spec</li>
+        <li><code>Morph.Specs.TaintFlow.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.TaintFlow.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.TaintFlow.Spec</code> &mdash; Taint Tracking Across Dialect Boundaries (ADR-019, research loop 4): SG-003 asked for taint tracking *across dialect boundaries*: what happens to a</li>
+        <li><code>Morph.Specs.TerminologyStandardization.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.TerminologyStandardization.Lemmas</code> &mdash; TerminologyStandardization: five claims, and three refutations: Research loop 30. Target: `Morph/Specs/TerminologyStandardization/`.</li>
+        <li><code>Morph.Specs.TerminologyStandardization.Spec</code> &mdash; Specification: Terminology Standardization: None identified.</li>
+        <li><code>Morph.Specs.TotalLexer.Examples</code> &mdash; Worked examples: the lexer, computed: `nextToken` returns a pair, so every example below has an answer — including on</li>
+        <li><code>Morph.Specs.TotalLexer.Lemmas</code> &mdash; Totality and maximal munch for the lexer</li>
+        <li><code>Morph.Specs.TotalLexer.Spec</code> &mdash; A Total Lexer: Research loop 9. Target: `Morph/Frontend/Lexer.lean` and</li>
+        <li><code>Morph.Specs.TypeSystem</code> &mdash; TypeSystem</li>
+        <li><code>Morph.Specs.TypeSystem.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.TypeSystem.InferenceSound</code> &mdash; Inference Soundness (research program P13, CakeML frontend-2 discipline): The executable checker `inferType`/`inferTypes` (defined in the executable</li>
+        <li><code>Morph.Specs.TypeSystem.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.TypeSystem.Spec</code> &mdash; Type System Specification (de Bruijn): This module formalizes the type system for the Morph language specification</li>
+        <li><code>Morph.Specs.TypeSystem.StoreTyping</code> &mdash; Store-Aware Typing and Memory Safety (Phase 1d): `HasType ctx Γ e τ` (ADR-010) types the *program*: it says nothing about the</li>
+        <li><code>Morph.Specs.TypeUnification.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.TypeUnification.Lemmas</code> &mdash; Unification soundness (loop 101): `unifyF` is Robinson's algorithm in fuel-recursion form, over the fragment of</li>
+        <li><code>Morph.Specs.TypeUnification.Spec</code> &mdash; Type Unification: the occurs-checked first-order core (loop 101): Research basis: Robinson (1965), the original unification algorithm;</li>
+        <li><code>Morph.Specs.UnidirectionalDataFlow.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.UnidirectionalDataFlow.Lemmas</code> &mdash; Unidirectional Data Flow: proofs: Research loop 48. `Morph/Specs/UnidirectionalDataFlow/Spec.lean` used to be an</li>
+        <li><code>Morph.Specs.UnidirectionalDataFlow.Spec</code> &mdash; Specification: Unidirectional Data Flow (UDF): The UDF specification constrains a data-flow graph so that information moves in</li>
+        <li><code>Morph.Specs.UnitGroupTheory.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.UnitGroupTheory.Lemmas</code> &mdash; UnitGroupTheory: the dimension algebra, proved: Research loop 24. Target: `Morph/Specs/UnitGroupTheory/`.</li>
+        <li><code>Morph.Specs.UnitGroupTheory.Spec</code> &mdash; Specification: Dimensional Algebra Specification (Unit Theory): None identified.</li>
+        <li><code>Morph.Specs.VersionCompatibility.Examples</code> &mdash; Examples</li>
+        <li><code>Morph.Specs.VersionCompatibility.Lemmas</code> &mdash; Lemmas</li>
+        <li><code>Morph.Specs.VersionCompatibility.Spec</code> &mdash; Specification: Version Compatibility: This specification formalizes version compatibility framework for Morph specification ecosystem.</li>
+      </ul>
+      <h3>Tests <span style="color:var(--text-dim);font-weight:normal">(30)</span></h3>
+      <ul class="doc-links">
+        <li><code>Morph.Tests.AST</code> &mdash; Module: Tests.AST: Comprehensive tests for AST (Abstract Syntax Tree) structures in Morph verification system.</li>
+        <li><code>Morph.Tests.AuthIdentity</code> &mdash; Authentication and identity kernel — validation (E-1361–E-1370): Status: In Progress (loop 104).</li>
+        <li><code>Morph.Tests.BatchDEF</code> &mdash; Frontier Kernels — validation (E-38–E-47): Status: first cycle complete (loop 107).</li>
+        <li><code>Morph.Tests.BatchFGH</code> &mdash; Frontier Kernels — validation (E-48–E-57): Status: first cycle complete (loop 108).</li>
+        <li><code>Morph.Tests.BatchHIJ</code> &mdash; Frontier Kernels — validation (E-58–E-67): Status: first cycle complete (loop 109).</li>
+        <li><code>Morph.Tests.BatchP1</code> &mdash; Feasible-50 kernels — P1 validation: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Tests.BatchP2</code> &mdash; Feasible-50 kernels — P2 validation: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Tests.BatchP3</code> &mdash; Feasible-50 kernels — P3 validation: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Tests.BatchP4</code> &mdash; Feasible-50 kernels — P4 validation: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Tests.BatchP5</code> &mdash; Feasible-50 kernels — P5 validation: Status: first cycle complete (loop 110).</li>
+        <li><code>Morph.Tests.BorrowHeap</code> &mdash; D2 bridge pins (S7): Success case plus refusal/divergence cases, mirroring the C8 pins.</li>
+        <li><code>Morph.Tests.Borrows</code> &mdash; Tests for the borrow judgment (ADR-013, stage 1): Concrete instances exercising `Morph.Borrows`:</li>
+        <li><code>Morph.Tests.ClifCall</code> &mdash; Tests for Stage C item C8: calls stop at the encoder, run in the models: `Morph.MIR` executes single-level calls (`execFuncCall`, pinned in</li>
+        <li><code>Morph.Tests.Core</code> &mdash; Module: Tests.Core: Comprehensive foundation tests for core types and structures in Morph verification system.</li>
+        <li><code>Morph.Tests.Dialect</code> &mdash; Dialect projection tests (loop 79): The executable counterpart of the translation table</li>
+        <li><code>Morph.Tests.Driver</code> &mdash; Driver tests: End-to-end checks of the pipeline the `morph` executable runs: source text in,</li>
+        <li><code>Morph.Tests.Earliest</code> &mdash; Earliest frontier kernels — validation (E-03, E-06, E-10, E-21–E-27): Status: first cycle complete (loop 105).</li>
+        <li><code>Morph.Tests.EverydayUI</code> &mdash; Everyday UI kernel — validation (E-1351–E-1360): Status: In Progress (loop 103).</li>
+        <li><code>Morph.Tests.Executable</code> &mdash; Tests: Executable Reference Interpreter</li>
+        <li><code>Morph.Tests.HIRLower</code> &mdash; HIR lowering tests (loop 82): Executable counterpart of the lowering contract</li>
+        <li><code>Morph.Tests.HIRToMIR</code> &mdash; Tests for HIR→MIR lowering (Sprints 11/13): Concrete instances exercising the straight-line lowering and its</li>
+        <li><code>Morph.Tests.Lexer</code> &mdash; Module: Tests.Lexer: The lexer's four recursive functions (`advanceWhile`, `skipWhitespaceAndComments`,</li>
+        <li><code>Morph.Tests.Lowering</code> &mdash; Tests for the lowering foundations (ADR-011 stage 1): Concrete instances of the write-avoidance lemma and the oracle-alignment</li>
+        <li><code>Morph.Tests.MIR</code> &mdash; Tests for the MIR data types (ADR-011 §1): Concrete instances exercising the well-formedness checks and the pure</li>
+        <li><code>Morph.Tests.Memory</code> &mdash; Module: Tests.Memory: Tests for the Morph memory model covering MemByte, Block, Memory,</li>
+        <li><code>Morph.Tests.NameResolution</code> &mdash; Name resolution tests (loop 82): The executable counterpart of the extracted pass</li>
+        <li><code>Morph.Tests.Property</code> &mdash; Arbitrary Instances for Property-Based Testing: We provide `Arbitrary` and `Shrinkable` instances for Morph core types</li>
+        <li><code>Morph.Tests.Semantics</code> &mdash; Module: Tests.Semantics: Comprehensive semantics tests for Morph verification system.</li>
+        <li><code>Morph.Tests.StoreTyping</code> &mdash; Tests for the store-typing layer (Phase 1d): Concrete instantiations of `HasTypeS` / `StoreInv` and the memory-safety</li>
+        <li><code>Morph.Tests.Typing</code> &mdash; Typing</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Morph -- Formal Specification for an Agentic Programming Language</p>
+    <p>
+      <a href="https://github.com/WyattAu/morph">Source</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/WyattAu/morph/blob/main/LICENSE">License (Apache-2.0)</a>
+    </p>
+  </footer>
+</body>
+</html>

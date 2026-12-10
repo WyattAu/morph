@@ -1275,6 +1275,18 @@ some f → f.name = fid`) is the only supporting fact needed.
   plus the updated `Morph/Tests/Driver.lean` goldens, pinned with
   `native_decide` so any message change is deliberate.
 
+## Landed: the docs site (T5, 2026-12-10)
+
+- `site/docs/language.html`: the language guide — values and types,
+  expressions and statements, the store and capabilities, the runtime, and
+  what is verified.
+- `site/docs/api.html`: the API reference, generated from every Lean
+  module's first doc block by `scripts/gen-site-api.py` (319 modules,
+  grouped by area, tests last).
+- `scripts/build-site.sh` + `scripts/check-site-links.py`: the site build —
+  regenerate the API page and prove every internal link resolves (73 links
+  across 8 pages), so the Pages deploy of `site/` is consistent.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

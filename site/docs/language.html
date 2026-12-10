@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Language Guide -- Morph</title>
+  <meta name="description" content="The Morph language guide: values and types, expressions and statements, the store and capabilities, the runtime, and what is verified.">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>M</text></svg>">
+</head>
+<body>
+  <header>
+    <nav>
+      <a href="../index.html" class="logo">Morph</a>
+      <div class="nav-links">
+        <a href="../index.html#overview">Overview</a>
+        <a href="../index.html#verification">Verification</a>
+        <a href="specs.html">Specification</a>
+        <a href="tools.html">Tools</a>
+        <a href="index.html">Docs</a>
+        <a href="../index.html#getting-started">Getting Started</a>
+        <a href="https://github.com/WyattAu/morph" class="nav-cta">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section>
+      <p style="margin-bottom:0.25rem"><a href="index.html">&larr; Documentation</a></p>
+      <h1>Language Guide</h1>
+      <p class="tagline">The surface, the semantics, and what the machine checks</p>
+      <p class="description">Morph is a small, strict, agent-shaped language. This guide walks the surface that exists in the tree today; the exhaustive module reference is the <a href="api.html">API page</a>.</p>
+    </section>
+
+    <section>
+      <h2>Values and types</h2>
+      <ul class="doc-links">
+        <li><code>int</code> -- arbitrary-precision integers in the model (i64 at the native ABI)</li>
+        <li><code>bool</code>, <code>string</code>, <code>unit</code>, <code>pointer</code>, <code>float</code></li>
+        <li><code>option t</code>, <code>result ok err</code>, <code>tuple [a, b]</code>, <code>array t n</code></li>
+        <li><code>fn (a, b) -&gt; c</code> and the linear function type of the capability system</li>
+        <li><code>ref cap t</code> -- a reference to a stored value, carrying its capability</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Expressions</h2>
+      <p>Literals (<code>42</code>, <code>true</code>, <code>"text"</code>, <code>()</code>), the arithmetic/comparison/bitwise operators, <code>let x = e in body</code>, <code>if c then t else f</code>, <code>match</code>, <code>fn</code> lambdas, arrays and indexing <code>a[i]</code>, field access <code>a.f</code>, the pipe <code>a |&gt; f</code>, and null-coalescing <code>a ?? b</code>.</p>
+      <p>Application is space-separated (<code>add 2 3</code>); the parenthesised comma form <code>f(a, b)</code> is the same call, and a parenthesised group is one actual unless it contains a comma. Unary minus lowers to <code>0 - e</code>.</p>
+    </section>
+
+    <section>
+      <h2>Statements</h2>
+      <p><code>let</code> declarations, assignment, <code>if</code>/<code>while</code>, <code>for x in a..b { ... }</code>, <code>return</code>, <code>break</code>/<code>continue</code>, and <code>match</code> statements. A program's value is its last expression statement.</p>
+    </section>
+
+    <section>
+      <h2>The store and capabilities</h2>
+      <p>Memory is a block-offset store (<code>Morph.Memory</code>) where every block carries an id, a size, a state, and its list of rights. The reference forms are the only store-touching expressions:</p>
+      <ul class="doc-links">
+        <li><code>refCreate e cap t</code> -- allocates a block; the allocating actor owns full rights</li>
+        <li><code>refLoad r</code> / <code>refStore r v t</code> -- a read needs the shared or exclusive right, a write the exclusive one</li>
+        <li><code>refFree r</code> -- needs the exclusive right; the block is scrubbed and marked freed</li>
+        <li><code>refCast r cap</code> -- attenuates the block's rights, never escalates them</li>
+      </ul>
+      <p>The no-escalation invariant (rights only shrink under a run) and the object-capability noninterference theorem are machine-checked over this store.</p>
+    </section>
+
+    <section>
+      <h2>The runtime</h2>
+      <p>Actors each hold a state expression, a mailbox, and a capability bound. The delivery pump evaluates the mailbox head in the actor's context, binds it as <code>msg</code>, and runs the state step; a <code>send</code> request is gated by the target's mailbox capacity. A stuck step is always witnessed (a failed evaluation or a refused send), and a system whose states cannot refuse always steps.</p>
+    </section>
+
+    <section>
+      <h2>What is verified</h2>
+      <ul class="doc-links">
+        <li>Type soundness of the specification's declarative system, and the executable checker's soundness against it</li>
+        <li>Memory safety: <code>HeapSafe</code> is preserved by fragment runs; the store's cursor invariants and rights monotonicity</li>
+        <li>Object-capability noninterference (ADR-041): a program names only what it mints or what the context hands it</li>
+        <li>Actor progress and deadlock witnesses (D3/D4), on the pure and the store-threaded step</li>
+        <li>The HIR-to-MIR call-fragment correctness theorem, and the CLIF simulation for the encodable subset</li>
+      </ul>
+      <p>The trusted edge is the instruction selection: the differential corpus (<code>tests/codegen</code>) compares the verified interpreter's values against natively compiled programs byte-for-byte.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Morph -- Formal Specification for an Agentic Programming Language</p>
+    <p>
+      <a href="https://github.com/WyattAu/morph">Source</a>
+      <span class="sep">|</span>
+      <a href="https://github.com/WyattAu/morph/blob/main/LICENSE">License (Apache-2.0)</a>
+    </p>
+  </footer>
+</body>
+</html>
