@@ -1173,6 +1173,14 @@ some f → f.name = fid`) is the only supporting fact needed.
   set below the cursor, and the minting bound attributes every returned
   location to the minting side (`next0 ≤ id`) or to the attacker set.
 
+## Landed: the heap lookup view lemma (M9, 2026-12-10)
+
+- **`heapLookup_view`**: under `HeapView h m`, a heap lookup resolves the
+  same id in the store authority with the same size and the
+  alive/allocated correspondence — the found block is THE block, by
+  distinct ids. With `heapAlloc_view`/`heapFree_view` every `Heap`
+  operation now tracks `Memory`.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

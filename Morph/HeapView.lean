@@ -262,4 +262,31 @@ theorem heapFree_view (h : Heap) (m : Memory) (id : Core.BlockId)
           exact hbq
         · exact hbq
 
+/-- **Lookup agrees**: under the view a heap lookup resolves the same id
+in the memory, with the same size and the alive/allocated correspondence
+(the found block is THE block, by distinct ids). -/
+theorem heapLookup_view (h : Heap) (m : Memory) (id : Core.BlockId)
+    (hv : HeapView h m) {hb : HeapBlock} (hl : heapLookup h id = some hb) :
+    ∃ b, m.getBlock? id = some b ∧ hb.size = b.size ∧
+      (hb.alive = true ↔ b.state = BlockState.allocated) := by
+  obtain ⟨hlen, hmem, hnd, hbound⟩ := hv
+  unfold heapLookup at hl
+  obtain ⟨q, hq, hqs⟩ := Option.map_eq_some_iff.mp hl
+  obtain ⟨qid, qb⟩ := q
+  simp only at hqs
+  have hqmem : (qid, qb) ∈ h := List.mem_of_find?_eq_some hq
+  have hqbeq : (qid == id) = true := by
+    have := List.find?_some hq
+    simpa using this
+  have hqid : qid = id := beq_iff_eq.mp hqbeq
+  obtain ⟨b, hb, hsize, halive⟩ := hmem (qid, qb) hqmem
+  rw [hqid] at hb
+  subst hqs
+  obtain ⟨b', hb'⟩ := findBlock?_isSome_of_mem hb
+  have hb'mem : (id, b') ∈ m.blocks := mem_of_findBlock? hb'
+  have huniq : (id, b) = (id, b') := eq_of_mem_of_id_eq hnd hb hb'mem rfl
+  have hbb : b = b' := congrArg Prod.snd huniq
+  rw [hbb] at hsize halive
+  exact ⟨b', by unfold Memory.getBlock?; exact hb', hsize, halive⟩
+
 end Morph.HeapView
