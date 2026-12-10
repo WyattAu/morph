@@ -1299,6 +1299,19 @@ some f → f.name = fid`) is the only supporting fact needed.
   attenuation, the safety invariant); `cargo test -p morph-runtime` is 72
   unit + 11 integration tests, clippy clean.
 
+## Landed: the formatter's round trip (T2, 2026-12-10)
+
+- The parser accepts the formatter's canonical output: `#n` is the raw de
+  Bruijn index and `fn n -> body` is the binder-count lambda, so
+  `fmt`'s printed program parses back to the same tree.
+- The renderer terminates `return`/`break`/`continue` with their `;` and
+  `joinStmts` drops the separator after them (the parser requires it);
+  `renderCode` uses the same joiner.
+- `tests/format-roundtrip.sh`: for every corpus program, `fmt` is
+  idempotent and preserves the interpreter's value — 24/24 stable.
+- Three new `fmt` goldens (the de Bruijn binder form in and out, the `#n`
+  atom).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

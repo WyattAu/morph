@@ -276,35 +276,41 @@ def stmtStr (spaced : Bool) : Stmt → String
   | .varDecl name _ e =>
     "let " ++ idStr name ++ " = " ++ exprStr spaced e
   | .assign name e => idStr name ++ " = " ++ exprStr spaced e
-  | .returnStmt e => "return " ++ exprStr spaced e
-  | .break => "break"
-  | .continue => "continue"
+  -- `return`/`break`/`continue` terminate themselves (the parser requires
+  -- the `;`), so they render it; `joinStmts` then drops the separator.
+  | .returnStmt e => "return " ++ exprStr spaced e ++ ";"
+  | .break => "break;"
+  | .continue => "continue;"
   | .whileLoop c body =>
-    "while " ++ exprStr spaced c ++ " { " ++ stmtListStr spaced body ++ " }"
+    "while " ++ exprStr spaced c ++ " { " ++ joinStmts "; " spaced body ++ " }"
   | .doWhile c body =>
-    "do { " ++ stmtListStr spaced body ++ " } while " ++ exprStr spaced c
+    "do { " ++ joinStmts "; " spaced body ++ " } while " ++ exprStr spaced c
   | .ifStmt c th el =>
-    "if " ++ exprStr spaced c ++ " { " ++ stmtListStr spaced th ++ " }" ++
+    "if " ++ exprStr spaced c ++ " { " ++ joinStmts "; " spaced th ++ " }" ++
       match el with
       | [] => ""
-      | _ => " else { " ++ stmtListStr spaced el ++ " }"
+      | _ => " else { " ++ joinStmts "; " spaced el ++ " }"
   -- loop 78d: the statement form inverts without parens around the scrutinee
   -- (the expression form needs them so the scrutinee stops before `{`).
   | .matchStmt scrut arms =>
     "match " ++ exprStr spaced scrut ++ " { " ++ stmtArmListStr spaced arms ++ " }"
   | .nop => ""
 
-def stmtListStr (spaced : Bool) : List Stmt → String
+/-- Join rendered statements: a statement that already terminates itself
+(a trailing `;`) is followed by a space, the others by `sep`. -/
+def joinStmts (sep : String) (spaced : Bool) : List Stmt → String
   | [] => ""
   | [s] => stmtStr spaced s
-  | s :: t :: rest => stmtStr spaced s ++ "; " ++ stmtListStr spaced (t :: rest)
+  | s :: t :: rest =>
+    let r := stmtStr spaced s
+    r ++ (if r.endsWith ";" then " " else sep) ++ joinStmts sep spaced (t :: rest)
 
 /-- Render statement-match arms (loop 78d): `case` introducer, `;`-joined
 statement bodies. -/
 def stmtArmListStr (spaced : Bool) : List (Pattern × List Stmt) → String
   | [] => ""
   | (pat, body) :: rest =>
-    "case " ++ patStr pat ++ " => " ++ stmtListStr spaced body ++
+    "case " ++ patStr pat ++ " => " ++ joinStmts "; " spaced body ++
       match rest with
       | [] => ""
       | _ :: _ => " | " ++ stmtArmListStr spaced rest
@@ -330,7 +336,7 @@ def isTransientDialect (d : Dialect) : Bool :=
     to return `""` for every program. -/
 def renderCode (ast : Morph.Syntax.Program) (dialect : Dialect) : String :=
   let spaced := dialect == Dialect.hum
-  joinSep (if spaced then ";\n" else ";") (ast.stmts.map (stmtStr spaced))
+  joinStmts (if spaced then ";\n" else ";") spaced ast.stmts
 
 /-!
 ## Error Handling

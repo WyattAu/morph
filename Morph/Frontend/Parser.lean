@@ -448,6 +448,17 @@ private def parseAtomPrimary (fuel : Nat) (scope : List String) (p : Parser) :
                   | none => none
               | none => none
         | none => none
+      -- The canonical de Bruijn form the formatter emits: `#n`.
+      | .operator "#" =>
+        match peek2 p with
+        | some t2 =>
+          match t2.kind with
+          | .intLiteral =>
+            match t2.lexeme.toNat? with
+            | some n => some (.bvar n, advance (advance p))
+            | none => none
+          | _ => none
+        | none => none
       | .delimiter "[" => parseArrayLit fuel scope (advance p)
       | .keyword "if" => parseIfExpr fuel scope p
       | .keyword "match" => parseMatchExpr fuel scope p
@@ -744,6 +755,21 @@ private def parseFnParams (fuel : Nat) (params : List String)
         match parseExprFuel fuel (params ++ scope) p with
         | none => none
         | some (body, p) => some (.lam params.length body, p)
+      -- The canonical binder-count form the formatter emits:
+      -- `fn 2 -> body`, the body's `#n` indices absolute already.
+      | .intLiteral =>
+        let p := advance p
+        match t.lexeme.toNat? with
+        | none => none
+        | some n =>
+          match peek p with
+          | some t2 =>
+            if t2.kind == .operator "->" then
+              match parseExprFuel fuel scope (advance p) with
+              | none => none
+              | some (body, p') => some (.lam n body, p')
+            else none
+          | none => none
       | _ => none
     | none => none
 

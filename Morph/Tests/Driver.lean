@@ -350,6 +350,19 @@ example : formatProgram "while (true) { y = 1; }" ==
     .value "while true { y = 1 }" := by
   native_decide
 
+-- The canonical de Bruijn binder form round-trips: `fn a b -> a + b`
+-- prints `fn 2 -> (#1 + #0)`, and that printed form parses back to the
+-- same tree (so `fmt` is stable on it).
+example : formatProgram "fn a b -> a + b" == .value "fn 2 -> (#1 + #0)" := by
+  native_decide
+
+example : formatProgram "fn 2 -> (#1 + #0)" == .value "fn 2 -> (#1 + #0)" := by
+  native_decide
+
+-- The `#n` atom is the raw de Bruijn index, in and out of a binder.
+example : formatProgram "fn x -> x" == .value "fn 1 -> #0" := by
+  native_decide
+
 -- Golden: `fmt` fails exactly like `run` on unparseable input.
 example : formatProgram "1 +" == .parseFailed "line 1, col 1: failed to parse" := by
   native_decide
