@@ -55,7 +55,7 @@
   (parser gap, tracked; do not rely on it).
 - **Values**: i64 integers (decimal), booleans (`true`/`false`),
   strings (UTF-8, NUL-terminated at the ABI, runtime-owned buffers,
-  `i64` handle registers). Unary minus refuses (`toUnOp neg = none`).
+  `i64` handle registers). Unary minus lowers to `0 - e` in the HIR (landed post-freeze as C4; it stays outside the frozen surface).
 - **Runtime ABI** (frozen symbol set): `morph_print_i64`,
   `morph_print_bool` (i8), `morph_print_str`, `morph_read_line`,
   `morph_int_to_string`, `morph_str_concat`. Buffers are
@@ -78,7 +78,8 @@
   included) and evaluator-level `HeapSafe` preservation. Lands after
   the freeze, in 1.x).
 - `match`, closures in argument position, nested calls in any
-  argument position, unary minus, float/pointer source syntax.
+  argument position, float/pointer source syntax (unary minus landed
+  post-freeze and stays out of the frozen surface).
 - The paren-comma multi-actual call form (parser gap — fix lands
   with the 1.x frontend pass).
 - stdlib growth beyond the builtin set above (len, slices, …).

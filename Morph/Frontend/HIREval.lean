@@ -1193,21 +1193,50 @@ theorem evalHIR_single_succ (fuel : Nat)
     simp only [evalHIR]
     exact hrel.2.2 x w heval
   | unop op a ha =>
-    have hsub : ∃ (a' : HIR.Expr), toHIRAt d a = some a' ∧
-        (.unop op a' : HIR.Expr) = e' := by
-      cases h1 : toHIRAt d a with
-      | none =>
-        simp only [toHIRAt, h1, Option.map] at hlower
-        cases hlower
-      | some a' =>
-        simp only [toHIRAt, h1, Option.map] at hlower
-        exact ⟨a', rfl, Option.some.inj hlower⟩
-    obtain ⟨a', ha', rfl⟩ := hsub
-    simp only [evalWithFuel] at heval
-    obtain ⟨va, hva, hop⟩ := bind_some_eq heval
-    obtain ⟨u, rfl⟩ := fo_eval_is_lit fuel ctx a va ha hlit hva
-    have h_ih := ih_single d ctx henv a a' u ha ha' hrel hlit hva
-    simp [evalHIR, h_ih, hop]
+    by_cases hsub : op = .sub
+    · -- Unary minus lowers to `0 - a`, a binary subtraction.
+      subst hsub
+      have hsub' : ∃ (a' : HIR.Expr), toHIRAt d a = some a' ∧
+          (.binop .sub (.lit (.int 0)) a' : HIR.Expr) = e' := by
+        cases h1 : toHIRAt d a with
+        | none =>
+          simp only [toHIRAt, h1, Option.map] at hlower
+          cases hlower
+        | some a' =>
+          simp only [toHIRAt, h1, Option.map] at hlower
+          rw [Morph.Frontend.HIRLower.desugarUnop_sub] at hlower
+          exact ⟨a', rfl, Option.some.inj hlower⟩
+      obtain ⟨a', ha', rfl⟩ := hsub'
+      simp only [evalWithFuel] at heval
+      obtain ⟨va, hva, hop⟩ := bind_some_eq heval
+      obtain ⟨u, rfl⟩ := fo_eval_is_lit fuel ctx a va ha hlit hva
+      have h_ih := ih_single d ctx henv a a' u ha ha' hrel hlit hva
+      -- `evalUnop .sub` succeeds only on integers, and there it is `0 - n`.
+      obtain ⟨n, rfl⟩ : ∃ n, u = Value.int n := by
+        cases u with
+        | int n => exact ⟨n, rfl⟩
+        | _ => simp [Morph.Executable.evalUnop] at hop
+      simp [Morph.Executable.evalUnop] at hop
+      cases fuel with
+      | zero => simp [evalHIR] at h_ih
+      | succ fuel =>
+        simp [evalHIR, h_ih, Morph.Executable.evalBinop, hop]
+    · have hsub' : ∃ (a' : HIR.Expr), toHIRAt d a = some a' ∧
+          (.unop op a' : HIR.Expr) = e' := by
+        cases h1 : toHIRAt d a with
+        | none =>
+          simp only [toHIRAt, h1, Option.map] at hlower
+          cases hlower
+        | some a' =>
+          simp only [toHIRAt, h1, Option.map] at hlower
+          rw [Morph.Frontend.HIRLower.desugarUnop_of_ne hsub] at hlower
+          exact ⟨a', rfl, Option.some.inj hlower⟩
+      obtain ⟨a', ha', rfl⟩ := hsub'
+      simp only [evalWithFuel] at heval
+      obtain ⟨va, hva, hop⟩ := bind_some_eq heval
+      obtain ⟨u, rfl⟩ := fo_eval_is_lit fuel ctx a va ha hlit hva
+      have h_ih := ih_single d ctx henv a a' u ha ha' hrel hlit hva
+      simp [evalHIR, h_ih, hop]
   | binop op a b ha hb =>
     have hsub : ∃ (a' b' : HIR.Expr), toHIRAt d a = some a' ∧
         toHIRAt d b = some b' ∧ (.binop op a' b' : HIR.Expr) = e' := by

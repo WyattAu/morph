@@ -1140,6 +1140,17 @@ some f → f.name = fid`) is the only supporting fact needed.
 - The parser's fuel-monotonicity proofs are unchanged and still pass: the
   expansion only rewrites the accumulator of the same recursive call.
 
+## Landed: unary minus in the compiler (C4, 2026-12-10)
+
+- `HIRLower.desugarUnop`: unary minus lowers to `0 - e` in the HIR (the
+  backend has no unary negation instruction; `0 - n = -n` on integers),
+  with `desugarUnop_sub`/`desugarUnop_of_ne`.
+- `HIREval.evalHIR_preservation`: the unop case split on `op = .sub`; the
+  desugared branch is proved by `evalUnop .sub = evalBinop .sub 0` on
+  integers (and both refuse off integers).
+- `unary_minus.hum` moved from the rejects to the corpus: `-7` agrees
+  natively (24/24) and in the corpus (31/31).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

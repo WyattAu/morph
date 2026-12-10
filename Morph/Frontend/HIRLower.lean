@@ -84,6 +84,23 @@ def toHIRPatAt (d : Nat) : Syntax.Pattern → Option HIR.Pattern
 /-- `toHIRPatAt` at the top level. -/
 def toHIRPat : Syntax.Pattern → Option HIR.Pattern := toHIRPatAt 0
 
+/-- Unary operators at HIR: unary minus desugars to `0 - e` — the backend
+has no unary negation instruction, and `0 - n = -n` on integers. -/
+def desugarUnop (op : Morph.Core.Operator) (e : HIR.Expr) : HIR.Expr :=
+  match op with
+  | .sub => .binop .sub (.lit (.int 0)) e
+  | _ => .unop op e
+
+/-- The desugaring at unary minus. -/
+theorem desugarUnop_sub (e : HIR.Expr) :
+    desugarUnop .sub e = .binop .sub (.lit (.int 0)) e := rfl
+
+/-- The desugaring is the plain unop away from unary minus. -/
+theorem desugarUnop_of_ne {op : Morph.Core.Operator} (h : op ≠ .sub)
+    (e : HIR.Expr) :
+    desugarUnop op e = .unop op e := by
+  cases op <;> simp_all [desugarUnop]
+
 mutual
 
 /-- Lower a surface expression at binder depth `d` to HIR;
@@ -92,7 +109,7 @@ def toHIRAt (d : Nat) : Syntax.Expr → Option HIR.Expr
   | .bvar n => some (.var (if n < d then ⟨d - 1 - n, "bv"⟩ else ⟨n - d, "ctx"⟩))
   | .fvar x => some (.var ⟨0, "free:" ++ x⟩)
   | .lit v => some (.lit v)
-  | .unop op e => toHIRAt d e |>.map (.unop op ·)
+  | .unop op e => toHIRAt d e |>.map (desugarUnop op ·)
   | .binop op a b =>
     match toHIRAt d a, toHIRAt d b with
     | some a', some b' => some (.binop op a' b')
