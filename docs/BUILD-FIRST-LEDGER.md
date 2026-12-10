@@ -1357,6 +1357,19 @@ some f → f.name = fid`) is the only supporting fact needed.
   pass, clippy clean.
 - `Block::free` now uses `bytes.fill` (the clippy tidy of R1's loop).
 
+## Landed: the store-threaded MIR step (C1's second slice, 2026-12-10)
+
+- `Morph/MIRStore.lean`: `layoutOf` (the word layout ADR-043 shares),
+  `touchesStore`, and `evalInstrStore` — the MIR step over the `Memory`
+  authority (allocation at the cursor, load/store through the checked
+  accessors, free scrubbing; every other instruction the pure step with
+  the store threaded).
+- **`evalInstrStore_pure`**: off the memory instructions the store step is
+  `MIR.evalInstr` with the store unchanged — every pure theorem keeps its
+  scope.
+- **`evalInstrStore_heapSafe`**: a step keeps `HeapSafe` (allocation, the
+  checked write, and free each by their landed preservation theorem).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
