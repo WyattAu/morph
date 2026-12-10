@@ -1232,6 +1232,16 @@ some f → f.name = fid`) is the only supporting fact needed.
   that fragment always steps (the empty pool included) — no stuck step
   can exist, so the D4 witness is necessarily absent.
 
+## Landed: the benchmark suite (R6, 2026-12-10)
+
+- `scripts/bench.sh`: five benchmarks over the three surfaces — the
+  proofs' build (`lake build Morph` incremental, the CLI), the compiler
+  (`morph run` and `morph build --codegen=cranelift` over the whole
+  corpus), and the runtime test suite — each the median of N runs
+  (default 3) written as a markdown report to `.reports/bench/report.md`
+  (gitignored). Numbers are machine-specific; the point is the trend
+  across commits.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
