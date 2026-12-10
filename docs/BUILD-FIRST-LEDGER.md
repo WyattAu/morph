@@ -1053,6 +1053,20 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
   30/30 corpus.
 
+## Landed: the mailbox layer on the store-threaded step (2026-12-10)
+
+- `sendDispatchStore_success`: a send success over the store is a gated
+  `trySend` on the consuming set with the store threaded (the operands
+  evaluated store-aware, the append landed).
+- **`stepActorStore_preserves_mailboxes`**: the D3 mailbox discipline
+  replayed for the store-threaded pump — every resulting mailbox is an
+  original one, its tail, or one with a sent message appended; the store
+  threads along and changes none of it. The proof reuses the pure-side
+  system lemmas (`mem_set_eq_or_mem`, `trySend_success_mailboxes`) and
+  differs only in the evaluation case splits.
+- Gates: Morph library 503 jobs exit 0, 0 sorries, 22/22 native,
+  30/30 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
