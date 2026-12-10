@@ -24,6 +24,8 @@ pub mod memory;
 pub mod mpsc;
 /// Task schedulers.
 pub mod scheduler;
+/// The store: blocks with rights (the Rust mirror of `Morph.Memory`).
+pub mod store;
 /// Synchronization primitives.
 pub mod sync;
 /// Core value types and message payloads.

@@ -1287,6 +1287,18 @@ some f → f.name = fid`) is the only supporting fact needed.
   regenerate the API page and prove every internal link resolves (73 links
   across 8 pages), so the Pages deploy of `site/` is consistent.
 
+## Landed: the store representation in Rust (R1, 2026-12-10)
+
+- `runtime/src/store.rs`: the Rust mirror of `Morph.Memory` — `Block`
+  (id, size, three-state `MemByte` bytes, state, alignment, rights),
+  `Capability` (`Iso`/`Val`/`Ref`), and `Store` with the checked accessors:
+  read needs allocated + read right + in bounds, write the exclusive right,
+  free scrubs and marks freed, cast only attenuates, and `heap_safe` is the
+  model's `HeapSafe`.
+- Eight unit tests (minting, roundtrip, bounds, use-after-free, cast
+  attenuation, the safety invariant); `cargo test -p morph-runtime` is 72
+  unit + 11 integration tests, clippy clean.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
