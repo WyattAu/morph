@@ -1328,6 +1328,21 @@ some f → f.name = fid`) is the only supporting fact needed.
   carrier is opaque to the kernel, so the value-level round trips are
   `native_decide` pins while the byte-level ones are theorems).
 
+## Landed: float and pointer source syntax (C13, 2026-12-10)
+
+- The lexer keeps a fractional part in the same literal (`1.5`) but leaves
+  `1.foo` as a field access; `parseFloatLit` is the exact decimal reading
+  (the concatenated digits as mantissa, the fractional length as the
+  exponent).
+- `ptr(n)` is the canonical pointer literal (the form the renderer emits);
+  `loc(n)` is deliberately NOT source syntax — a raw location literal
+  would name a block with no authority behind it (the OCap fragment's
+  premise).
+- Tests: six Driver goldens (float arithmetic, comparison, `let`, the
+  `fmt` fixpoint in both directions, the pointer fixpoint) and two corpus
+  rejects recording the codegen boundary (33/33 cases, 24/24 native, the
+  formatter 24/24 stable).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

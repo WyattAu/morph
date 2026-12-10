@@ -363,6 +363,24 @@ example : formatProgram "fn 2 -> (#1 + #0)" == .value "fn 2 -> (#1 + #0)" := by
 example : formatProgram "fn x -> x" == .value "fn 1 -> #0" := by
   native_decide
 
+/-! ## Floats and pointers (C13)
+
+The lexer keeps a fractional part in the same literal, and `ptr(n)` is the
+canonical pointer literal the renderer emits. -/
+
+example : runSource "1.5 + 2.5" == .value "4.000000" := by native_decide
+
+example : runSource "1.5 < 2.25" == .value "true" := by native_decide
+
+example : runSource "let x = 2.5 in x * 2.0" == .value "5.000000" := by
+  native_decide
+
+example : formatProgram "1.5" == .value "1.500000" := by native_decide
+
+example : formatProgram "1.500000" == .value "1.500000" := by native_decide
+
+example : formatProgram "ptr(3)" == .value "ptr(3)" := by native_decide
+
 -- Golden: `fmt` fails exactly like `run` on unparseable input.
 example : formatProgram "1 +" == .parseFailed "line 1, col 1: failed to parse" := by
   native_decide

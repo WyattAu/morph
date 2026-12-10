@@ -75,6 +75,17 @@ def parseIdentifier (scope : List String) (p : Parser) : Option (Expr × Parser)
     | _ => none
   | none => none
 
+/-- Parse a decimal float literal (`a.b`) exactly: the digits concatenated as
+the mantissa with the fractional digit count as the exponent. -/
+def parseFloatLit (s : String) : Option Float :=
+  match s.splitOn "." with
+  | [ip, fp] =>
+    match ip.toNat?, fp.toNat? with
+    | some i, some f =>
+      some (Float.ofScientific (i * 10 ^ fp.length + f) true fp.length)
+    | _, _ => none
+  | _ => none
+
 def parseLiteral (p : Parser) : Option (Expr × Parser) :=
   match peek p with
   | some t =>
@@ -82,7 +93,11 @@ def parseLiteral (p : Parser) : Option (Expr × Parser) :=
     | .intLiteral =>
       match t.lexeme.toNat? with
       | some n => some (.lit (.int n), advance p)
-      | none => none
+      | none =>
+        -- A decimal float literal (`1.5`): the exact decimal value.
+        match parseFloatLit t.lexeme with
+        | some f => some (.lit (.float f), advance p)
+        | none => none
     | .stringLiteral => some (.lit (.string t.lexeme), advance p)
     | .keyword "true" => some (.lit (.bool true), advance p)
     | .keyword "false" => some (.lit (.bool false), advance p)
@@ -417,7 +432,24 @@ private def parseAtomPrimary (fuel : Nat) (scope : List String) (p : Parser) :
     match peek p with
     | some t =>
       match t.kind with
-      | .identifier => parseIdentifier scope p
+      | .identifier =>
+        -- The canonical pointer literal the renderer emits: `ptr(n)`.
+        match t.lexeme, (p.tokens.drop (p.pos + 1)).head?,
+            (p.tokens.drop (p.pos + 2)).head?,
+            (p.tokens.drop (p.pos + 3)).head? with
+        | "ptr", some t2, some t3, some t4 =>
+          if t2.kind == .delimiter "(" && t4.kind == .delimiter ")" then
+            match t3.kind with
+            | .intLiteral =>
+              match t3.lexeme.toNat? with
+              | some n =>
+                some (.lit (.pointer { block := ⟨n⟩, offset := 0,
+                                       provenance := none }),
+                      { p with pos := p.pos + 4 })
+              | none => parseIdentifier scope p
+            | _ => parseIdentifier scope p
+          else parseIdentifier scope p
+        | _, _, _, _ => parseIdentifier scope p
       | .intLiteral => parseLiteral p
       | .stringLiteral => parseLiteral p
       | .keyword "true" => parseLiteral p

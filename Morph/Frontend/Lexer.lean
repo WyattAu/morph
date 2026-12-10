@@ -174,7 +174,14 @@ def scanString (l : Lexer) : Lexer × Option Token :=
 
 def scanNumber (l : Lexer) : Lexer × Token :=
   let (l', s) := l.advanceWhile Char.isDigit
-  (l', { kind := .intLiteral, lexeme := s, line := l.line, col := l.col })
+  -- A fractional part is part of the same literal (`1.5`); the dot after a
+  -- digit that is not followed by one stays a separate token (`1.foo`).
+  let (l'', s') :=
+    if l'.currentChar == '.' && Char.isDigit l'.peekChar then
+      let (l2, frac) := l'.advanceChar.advanceWhile Char.isDigit
+      (l2, s ++ "." ++ frac)
+    else (l', s)
+  (l'', { kind := .intLiteral, lexeme := s', line := l.line, col := l.col })
 
 def scanIdentifierOrKeyword (l : Lexer) : Lexer × Token :=
   let (l', s) := l.advanceWhile isIdentContinue
