@@ -1490,6 +1490,25 @@ some f → f.name = fid`) is the only supporting fact needed.
   (`| [e] =>` elaborates to nested cons matches) and is deferred to the
   next slice with the block/match/app workers; the capstone follows them.
 
+## Landed: the frame lemma by delegation (C1's HIR half closes, 2026-12-11)
+
+- The design insight that ended the worker grind: **HIR has no ref
+  constructors** (`HIRLower.toHIRAt` refuses all five), so
+  `Morph.Frontend.HIRStore.evalHIRStore` now **delegates** — one arm:
+  `(evalHIR fuel senv.henv e).map fun v => (v, senv)`. The frame lemma
+  `evalHIRStore_frame` is `rfl`; the store never changes
+  (`evalHIRStore_store`) and the value agrees (`evalHIRStore_value`).
+- When `HIR.Expr` grows the five ref constructors (the C1 syntax slice),
+  their arms land in `evalHIRStore` before the delegation catch-all, and
+  the frame keeps its scope by the same one-arm shape ADR-039's surface
+  evaluator uses. `RefHIR`/`refHIROf` remain as the ref forms' shapes.
+- The arm-mirrored design (one worker per `evalHIR` arm: unop/binop/let/
+  if/while/block, mapM_frame, block_tail, evalHDRStore_leaf) was replaced
+  by the delegation and its workers removed — over a language with no
+  store operations the mirrored arms duplicated `evalHIR` exactly, and the
+  frame cost one worker per arm. The ledger records the workers' slices;
+  the delegation expresses the truth directly.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
