@@ -239,11 +239,14 @@ a task is parked - and it is the first thing the next session reads.
 
 ## 7. The resume block (kept current)
 
-- **In progress**: C1 — the HIR half CLOSED: the frame lemma landed by
-  delegation (HIR has no ref constructors, so evalHIRStore delegates in
-  one arm and the frame is rfl; the arm-mirrored workers removed). The
-  remaining C1 slices: the MIR→CLIF memory-instruction lowering arms, the
-  driver imports, the store corpus, the typed cell (ADR-043's plan).
+- **In progress**: C1 — the HIR half CLOSED (the frame lemma by
+  delegation) and the CLIF memory instructions LANDED (five call-shaped
+  store instructions with keyword-token round trips, stepStore executing
+  all five with the invariants lifted). The remaining C1 slices: the
+  MIR→CLIF lowering arms (instrEncode's .alloc/.load/.store/.free cases
+  emitting the new instructions) with their agreement lemmas, the driver
+  imports (RUNTIME_BUILTINS += the five symbols), the store corpus, the
+  typed cell (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
