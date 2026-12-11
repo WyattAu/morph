@@ -144,6 +144,7 @@ def usage : String :=
   "  run --hir <file>  run the file through the HIR lowering\n" ++
   "  build --codegen=cranelift <file>  emit a CLIF artifact for the file\n" ++
   "  fmt <file>    format the statement program in a file\n" ++
+  "  profile <file>  time the pipeline's stages over the file\n" ++
   "  doc <file>    render the file's /// docs as Markdown\n" ++
   "  repl          read expressions on stdin, evaluate each (blank line or EOF exits)\n" ++
   "  test <file|dir>  run .hum test files through the HIR interpreter\n" ++
@@ -190,6 +191,14 @@ processing — it never fails, even on unparseable files. -/
 def docSource (src : String) : Outcome :=
   .value (Morph.Frontend.DocComment.renderMarkdown
     (Morph.Frontend.DocComment.extract src))
+
+/-- **The profile report** (T4): the pipeline's two real stages — parse and
+run — as one line each. The numbers are produced by the caller (they need a
+clock); this renders them, so the format is golden-testable. -/
+def formatProfile (parseMs runMs : Nat) : String :=
+  "parse: " ++ toString parseMs ++ " ms\n" ++
+    "run (parse + eval): " ++ toString runMs ++ " ms\n" ++
+    "eval: " ++ toString (runMs - parseMs) ++ " ms"
 
 /-- **The codegen pipeline** (stage B, item B6): source text in, CLIF text out.
 

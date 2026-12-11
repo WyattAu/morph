@@ -1442,6 +1442,14 @@ some f → f.name = fid`) is the only supporting fact needed.
   `Option (Expr × Memory)` has no `Decidable` instance — the value part
   and the observable readbacks are what the differential compares anyway.
 
+## Landed: the pipeline profiler (T4, 2026-12-11)
+
+- `morph profile <file>`: times the pipeline's two real stages — parse and
+  run — with `IO.monoMsNow` (the run stage re-parses, so the report's
+  `eval` line is the difference, named that way), then prints the outcome.
+- `Driver.formatProfile`: the pure renderer, golden-tested (two pins: the
+  zero case and the subtraction); the usage golden updated.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

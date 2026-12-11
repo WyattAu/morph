@@ -135,6 +135,26 @@ def main (args : List String) : IO UInt32 := do
               return 0
           | out => finish out
   | ["fmt", path] => finish (formatProgram (← IO.FS.readFile path))
+  | ["profile", path] => do
+      let src ← IO.FS.readFile path
+      -- Each stage timed separately; the run stage re-parses, so eval is
+      -- the difference (the report names it that way).
+      let t0 ← IO.monoMsNow
+      let parsed := Morph.Frontend.parseProgram src
+      let t1 ← IO.monoMsNow
+      let _ := parsed
+      let outcome := runProgram src ""
+      let t2 ← IO.monoMsNow
+      let parseMs := t1 - t0
+      let runMs := t2 - t0
+      IO.println (formatProfile parseMs runMs)
+      match outcome with
+      | .value v => IO.println s!"value: {v}"
+      | .stuck => IO.println "value: stuck"
+      | .parseFailed msg => IO.println s!"parse failed: {msg}"
+      | .typeError msg => IO.println s!"type error: {msg}"
+      | .unsupported msg => IO.println msg
+      return 0
   | ["repl"] => replLoop
   | ["doc", path] => finish (docSource (← IO.FS.readFile path))
   | ["test", path] => do
