@@ -254,8 +254,15 @@ a task is parked - and it is the first thing the next session reads.
   (`matchHIRPat pat sv = some [] → False` and the var-bound negation) to
   kill the two non-catch-all goals — capture them with `rename_i` before
   the refine; the nil-arms and body-none cases close by `cases h` (not
-  `simp at h`, which reports no-progress on `none = some` here). Remaining:
-  match, app workers, then the capstone evalHIRStore_frame.
+  `simp at h`, which reports no-progress on `none = some` here). Two more:
+  the split2 equations are ALREADY decomposed by the preceding `simp at h`
+  (heqA : matchHIRPat pat.1 sv = some [] directly; the var branch's xpat :
+  matchHIRPat pat.fst sv = some [vv] with heqB : pat.fst = var vid separate
+  — rewrite heqB in the GOAL after unfolding eq_11, not in xpat), and the
+  value goals close with `rw [evalHIR.eq_11]` followed by a full
+  `simp [hscrut, dispatch, env-rewrites, hvb]` — the wildcard branch's
+  residue is down to one unsolved core. Remaining: match, app workers,
+  then the capstone evalHIRStore_frame.
 - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
