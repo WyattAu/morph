@@ -239,6 +239,14 @@ a task is parked - and it is the first thing the next session reads.
 
 ## 7. The resume block (kept current)
 
+- **In progress**: C1's HIR frame lemma — five workers landed
+  (unop/binop/let/if/while + frame_block), mapM_frame and block_tail
+  helpers ready. The match worker's branch structure is now mapped: the
+  compiler hoists the arms match into the scrut match, so split's goal1 is
+  the nil-arms branch (h : none = some, closes by simp) and goal2 is the
+  cons-arms work; the var-bound branch's rename order includes the
+  arms-pattern equation (pat = var id) — recorded for the next session.
+  Remaining: match, app workers, then the capstone evalHIRStore_frame.
 - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
