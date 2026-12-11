@@ -1534,6 +1534,21 @@ some f → f.name = fid`) is the only supporting fact needed.
   free/cast by their per-operation lemmas).
 - Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
 
+## Landed: the MIR memory lowering arms (C1's fifth slice, 2026-12-11)
+
+- `Morph/ClifLower.instrEncode`: the four memory instructions now encode —
+  `.alloc dst _cap τ` → `refCreateCall dst (layoutOf τ).1` (the
+  allocation size from ADR-043's shared layout function, mirrored in
+  `Morph.Clif` because importing `Morph.MIRStore` would drag `Morph.Block`
+  into scope and shadow `Morph.Clif.Block` downstream), `.load dst loc cap`
+  → `refLoadCall dst loc`, `.store loc src cap` → `refStoreCall loc
+  src`, `.free loc` → `refFreeCall loc`.
+- The D-4 print gate (`allI64`) now admits alloc/load (i64 handles,
+  printable) and refuses store/free (effect-only, unit results are not
+  printable); `encodes_allI64_int`'s four memory cases updated (alloc/load
+  derive int from the encoded instruction, store/free contradict the gate).
+- Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

@@ -60,6 +60,10 @@ def allI64 : List Instr → Bool
               (fn != "morph_print_str") && (fn != "morph_read_line") &&
               (fn != "morph_int_to_string") && (fn != "morph_str_concat") &&
               (fn != "morph_str_len")
+        -- ADR-043: alloc/load produce i64 handles (printable); store/free
+        -- are effect-only (unit) — not printable.
+        | .store _ _ _ => false
+        | .free _ => false
         | _ => true) && allI64 rest
 
 /-- The corollaries that make the gate non-vacuous: any comparison, boolean
@@ -185,10 +189,16 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
             | andb => simp [Morph.Clif.instrEncode, Morph.Clif.binopInstr] at hci
             | orb => simp [Morph.Clif.instrEncode, Morph.Clif.binopInstr] at hci
             | xorb => simp [Morph.Clif.instrEncode, Morph.Clif.binopInstr] at hci
-        | load dst loc cap => simp [Morph.Clif.instrEncode] at hci
-        | store loc src cap => simp [Morph.Clif.instrEncode] at hci
-        | alloc dst cap τ => simp [Morph.Clif.instrEncode] at hci
-        | free loc => simp [Morph.Clif.instrEncode] at hci
+        | load dst loc cap =>
+            simp only [Morph.Clif.instrEncode] at hci
+            obtain rfl := Option.some.inj hci
+            rfl
+        | store loc src cap => simp [allI64] at hall
+        | alloc dst cap τ =>
+            simp only [Morph.Clif.instrEncode] at hci
+            obtain rfl := Option.some.inj hci
+            rfl
+        | free loc => simp [allI64] at hall
         | call dst fn args =>
             simp [allI64] at hall
             simp only [Morph.Clif.instrEncode, Morph.MIR.findFunc,

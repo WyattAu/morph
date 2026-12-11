@@ -143,6 +143,14 @@ def utf8Bytes (c : Char) : List Nat :=
 rules out NUL in source literals, so the terminator stays unambiguous. -/
 def strBytes (s : String) : List Nat := s.data.flatMap utf8Bytes ++ [0]
 
+/-- The word layout of a type (ADR-043's shared function, mirrored here
+because `Morph.MIRStore`'s import would drag `Morph.Block` into this
+namespace and shadow `Morph.Clif.Block` downstream). -/
+def layoutOf : Morph.Core.Typ → Nat × Nat
+  | .boolType => (1, 1)
+  | .unitType => (0, 1)
+  | _ => (8, 8)
+
 /-- Encode one MIR instruction. The program context is optional and
 defaults to empty: user callees are unknown there, so the `call` case
 reduces to the historic refusal while the builtins still encode (the
@@ -158,6 +166,13 @@ def instrEncode : Morph.MIR.Instr → (prog : Morph.MIR.Program := { funcs := []
   | .const dst (.string s), _ => some (.constBytes dst (strBytes s))
   | .binop dst op l r _τ, _ => binopInstr op dst l r
   | .unop dst op src _τ, _ => unopInstr op dst src
+  -- ADR-043: the memory instructions lower to the call-shaped store
+  -- instructions, the allocation size from the type's layout (the one
+  -- function ADR-043 shares between the model and the driver).
+  | .alloc dst _cap τ, _ => some (.refCreateCall dst (layoutOf τ).1)
+  | .load dst loc _cap, _ => some (.refLoadCall dst loc)
+  | .store loc src _cap, _ => some (.refStoreCall loc src)
+  | .free loc, _ => some (.refFreeCall loc)
   | .call dst fn args, prog =>
       match Morph.MIR.findFunc prog fn, dst with
       | none, some d =>
@@ -245,7 +260,7 @@ theorem blockEncode_params {params : List (Reg × Typ)}
 @[simp] theorem instrEncode_copy (dst src : Nat) : instrEncode (.copy dst src) = none := rfl
 
 @[simp] theorem instrEncode_load (dst loc : Nat) (cap : Capability) :
-    instrEncode (.load dst loc cap) = none := rfl
+    instrEncode (.load dst loc cap) = some (.refLoadCall dst loc) := rfl
 
 /- Stage C item C8b, default program: with no program every USER callee
 is unknown, so a user `call` has no encoding and no call-bearing block
