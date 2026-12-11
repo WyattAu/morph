@@ -1428,6 +1428,20 @@ some f → f.name = fid`) is the only supporting fact needed.
   (lit, var, lam), completing the base cases the full frame lemma's
   induction needs.
 
+## Landed: the store evaluator's executable pins (C1's corpus groundwork, 2026-12-11)
+
+- `Morph/Tests/StoreEvalExec.lean`: the seven end-to-end pins the store
+  corpus will drive — creation mints location 0, store-then-load
+  round-trips, a freed block's read refuses, a cast to a held capability
+  keeps reads working, an attenuated reference's write silently drops the
+  byte (the checked write is a no-op), a missing id's read refuses, and a
+  cast to an unheld capability (re-acquiring `.iso` after attenuating to
+  `.val`) refuses.
+- The pins use the `== … = true` form (`Morph.Tests.Driver`'s): the store
+  record has no `BEq` (the bytes are an `Array`), so Prop equality on
+  `Option (Expr × Memory)` has no `Decidable` instance — the value part
+  and the observable readbacks are what the differential compares anyway.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
