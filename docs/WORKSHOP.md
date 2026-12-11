@@ -260,9 +260,14 @@ a task is parked - and it is the first thing the next session reads.
   matchHIRPat pat.fst sv = some [vv] with heqB : pat.fst = var vid separate
   — rewrite heqB in the GOAL after unfolding eq_11, not in xpat), and the
   value goals close with `rw [evalHIR.eq_11]` followed by a full
-  `simp [hscrut, dispatch, env-rewrites, hvb]` — the wildcard branch's
-  residue is down to one unsolved core. Remaining: match, app workers,
-  then the capstone evalHIRStore_frame.
+  `simp [hscrut, dispatch, env-rewrites, hvb]`. OPEN CORE: after the
+  scrut rewrite the dispatch match `match matchHIRPat pat.fst sv, pat.fst`
+  does not reduce under simp even with hpat : matchHIRPat pat.1 sv = some []
+  in the set — the pat.fst in the residue is the iota-bound match-pattern
+  variable, which simp does not identify with cases' pat.1. The next
+  attempt should `cases hv : matchHIRPat pat.1 sv` BEFORE splitting (manual
+  dispatch instead of split), mirroring the def's structure. Remaining:
+  match, app workers, then the capstone evalHIRStore_frame.
 - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
