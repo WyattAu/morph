@@ -1477,6 +1477,19 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Remaining workers: block, match, app; then the capstone
   (`evalHIRStore_frame` by fuel induction citing all of them).
 
+## Landed: the block tail agreement (C1's fifth slice, extension 2, 2026-12-11)
+
+- **`block_tail`** (`Morph/Frontend/HIRStore.lean`): the helper the block
+  worker's value goal needs — for a nonempty tail whose head evaluates,
+  a block's value is the tail's value (both evaluators' block arms take the
+  last element; conditional on the head's success, since a block whose head
+  fails is `none` while the tail may succeed). The `ws ≠ []` side
+  condition comes from `HIREval.mapM_cons_destr` (a nonempty list's `mapM`
+  cannot return `[]`).
+- The block worker's draft hit the equation-compiler's nested-match shape
+  (`| [e] =>` elaborates to nested cons matches) and is deferred to the
+  next slice with the block/match/app workers; the capstone follows them.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

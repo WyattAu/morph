@@ -414,4 +414,29 @@ theorem frame_while (fuel : Nat) (senv : SEnv)
     simp [HIREval.evalHIR, hcv]
   · simp at h
 
+/-- The block tail agreement (conditional on the head's success: a block
+whose head fails is `none` on both evaluators, but the tail may succeed).
+For a nonempty tail whose head evaluates, a block's value is the tail's
+value. -/
+theorem block_tail (fuel : Nat) (env : HEnv) (e : HIR.Expr)
+    (rest : List HIR.Expr) (hne : rest ≠ [])
+    (hw : evalHIR fuel env e = some w) :
+    evalHIR (fuel + 1) env (.block (e :: rest)) =
+      evalHIR (fuel + 1) env (.block rest) := by
+  rw [evalHIR.eq_12, evalHIR.eq_12, List.mapM_cons, hw]
+  cases hr : rest.mapM (evalHIR fuel env) with
+  | none => simp
+  | some ws =>
+    have hws : ws ≠ [] := by
+      intro h0
+      cases rest with
+      | nil => exact absurd rfl hne
+      | cons a as =>
+        obtain ⟨y, ys', hy, hys, habs⟩ := HIREval.mapM_cons_destr hr
+        rw [h0] at habs
+        simp at habs
+    cases ws with
+    | nil => exact absurd rfl hws
+    | cons w' ws' => rfl
+
 end Morph.Frontend.HIRInterpStore
