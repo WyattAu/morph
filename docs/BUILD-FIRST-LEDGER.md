@@ -1450,6 +1450,19 @@ some f → f.name = fid`) is the only supporting fact needed.
 - `Driver.formatProfile`: the pure renderer, golden-tested (two pins: the
   zero case and the subtraction); the usage golden updated.
 
+## Landed: the frame-lemma workers, first three arms (C1's fifth slice, 2026-12-11)
+
+- `Morph/Frontend/HIRStore.lean`: the frame-lemma worker crate begins —
+  `frame_unop`, `frame_binop`, `frame_let`, each taking the frame
+  conclusion at the predecessor fuel as the IH premise (the codebase's
+  worker pattern) and proving it for its arm: the result value is the
+  plain evaluator's, and the environment and store thread through
+  unchanged.
+- The worker pattern's lesson (recorded for the next slice): `split at h`
+  introduces the branch's pattern variables before its equation, and the
+  if arm's compiled shape nests the pair match, so its worker needs the
+  extra layer handled explicitly — if/match/while/block/app are next.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

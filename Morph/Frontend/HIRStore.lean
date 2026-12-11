@@ -224,4 +224,83 @@ theorem evalHIRStore_leaf_store {senv : SEnv} :
       obtain ⟨-, rfl⟩ := h
       rfl
 
+/-! ## The frame-lemma workers (the capstone assembles them) -/
+
+/-- The frame worker for `unop` (the IH is the frame conclusion at the
+predecessor fuel). -/
+theorem frame_unop (fuel : Nat) (senv : SEnv) (op : Morph.Core.Operator)
+    (a : HIR.Expr) (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.unop op a) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.unop op a) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  split at h
+  · rename_i u s1 eqa
+    obtain ⟨hva, hsa, hst1⟩ := ih senv a (.lit u) s1 eqa
+    cases hw : Morph.Executable.evalUnop op (.lit u) with
+    | none => rw [hw] at h; simp at h
+    | some wv =>
+      cases wv with
+      | lit w =>
+        rw [hw] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨by simp [HIREval.evalHIR, hva, hw], hsa, hst1⟩
+      | _ => rw [hw] at h; simp at h
+  · simp at h
+
+/-- The frame worker for `binop`. -/
+theorem frame_binop (fuel : Nat) (senv : SEnv) (op : Morph.Core.Operator)
+    (a b : HIR.Expr) (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.binop op a b) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.binop op a b) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  split at h
+  · rename_i ua snd ub s2 eqa eqb
+    obtain ⟨hva, -, hst1⟩ := ih senv a (.lit ua) snd eqa
+    obtain ⟨hvb, hsb2, hst2⟩ := ih senv b (.lit ub) s2 eqb
+    cases hv : Morph.Executable.evalBinop op (.lit ua) (.lit ub) with
+    | none => rw [hv] at h; simp at h
+    | some wv =>
+      cases wv with
+      | lit w =>
+        rw [hv] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨by simp [HIREval.evalHIR, hva, hvb, hv], hsb2, hst2⟩
+      | _ => rw [hv] at h; simp at h
+  · simp at h
+
+/-- The frame worker for `let`. -/
+theorem frame_let (fuel : Nat) (senv : SEnv) (id : HIR.Id)
+    (init body : HIR.Expr) (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.let id init body) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.let id init body) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  split at h
+  · rename_i vi s1 eqi
+    split at h
+    · rename_i vb s2 eqb
+      obtain ⟨hvi, -, hst1⟩ := ih senv init vi s1 eqi
+      obtain ⟨hbv, -, hst2⟩ := ih ⟨(id, vi) :: senv.henv, s1.store⟩ body vb s2 eqb
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      refine ⟨?_, rfl, ?_⟩
+      · simp only [HIREval.evalHIR, hvi, Option.bind_some]
+        exact hbv
+      · rw [hst2, hst1]
+    · simp at h
+  · simp at h
+
 end Morph.Frontend.HIRInterpStore
