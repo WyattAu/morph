@@ -1509,6 +1509,31 @@ some f → f.name = fid`) is the only supporting fact needed.
   frame cost one worker per arm. The ledger records the workers' slices;
   the delegation expresses the truth directly.
 
+## Landed: the CLIF memory instructions (C1's fourth slice, 2026-12-11)
+
+- `Morph/ClifTarget`: five call-shaped store instructions
+  (`refCreateCall dst size`, `refLoadCall dst loc`, `refStoreCall loc src`,
+  `refFreeCall loc`, `refCastCall dst loc cap`) carrying their immediates
+  (the allocation size, the capability code); the pure `step` stalls on
+  them (store-blind), `Instr.dst`/`resultTyp` cover them (int for
+  create/load/cast, unit for store/free), and `step_resultTyp`'s stall
+  cases pin the shape.
+- `Morph/ClifRender`: the five round-trip through the token grammar via
+  dedicated keyword tokens (`refcreate`/`refload`/`refstore`/`reffree`/
+  `refcast`) — constructor-based dispatch, so `parseInstr_toksInstr`'s
+  five new cases are `rfl` (the string-based dispatch tried first cannot
+  reduce: String.decEq is extern, not kernel-reducible); `Instr.text`
+  renders the artifact's call form.
+- `Morph/ClifStore`: `stepStore` executes the five (create directly — the
+  size is an immediate; load/store/free via the per-operation steps; cast
+  via the new `castStepImm`, the immediate-cap variant with its own
+  heapSafe/rights lemmas); `isStoreCall` covers them, `stepStore_pure`
+  stalls them (the pure step is store-blind), and `stepStore_heapSafe`/
+  `stepStore_rights` lift the invariants over all five (create by
+  allocate_preserves/IdsFresh_allocate/RightsMono.allocate, load/store/
+  free/cast by their per-operation lemmas).
+- Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

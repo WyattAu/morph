@@ -64,6 +64,7 @@ inductive Name where
   | iconst | iadd | isub | imul | icmp
   | band | bor | bnot | ishl | sshr
   | call | constbytes
+  | refcreate | refload | refstore | reffree | refcast
   | fn | ret
   deriving Repr, BEq, DecidableEq
 
@@ -104,6 +105,18 @@ def toksInstr : Instr → List Tok
   | .call d fn args ret =>
       [.kw .call, .reg d, .str fn, .arity args.length] ++
         args.map .reg ++ [.typ ret]
+  -- The memory operations: dedicated keyword tokens (constructor-based
+  -- dispatch, so the round trip is definitional), carrying the actuals.
+  | .refCreateCall d size =>
+      [.kw .refcreate, .reg d, .imm (size : Int)]
+  | .refLoadCall d loc =>
+      [.kw .refload, .reg d, .reg loc]
+  | .refStoreCall loc src =>
+      [.kw .refstore, .reg loc, .reg src]
+  | .refFreeCall loc =>
+      [.kw .reffree, .reg loc]
+  | .refCastCall d loc cap =>
+      [.kw .refcast, .reg d, .reg loc, .imm (cap : Int)]
   -- The materialization: a length-prefixed compound unit (the arity
   -- header pattern the call case uses), one immediate per payload byte.
   | .constBytes d p =>
@@ -185,6 +198,16 @@ def parseInstr : List Tok → Option (Instr × List Tok)
   | .kw .bnot :: .reg d :: .reg s :: rest => some (.bnot d s, rest)
   | .kw .ishl :: .reg d :: .reg l :: .reg r :: rest => some (.ishl d l r, rest)
   | .kw .sshr :: .reg d :: .reg l :: .reg r :: rest => some (.sshr d l r, rest)
+  | .kw .refcreate :: .reg d :: .imm size :: rest =>
+      some (.refCreateCall d size.toNat, rest)
+  | .kw .refload :: .reg d :: .reg loc :: rest =>
+      some (.refLoadCall d loc, rest)
+  | .kw .refstore :: .reg loc :: .reg src :: rest =>
+      some (.refStoreCall loc src, rest)
+  | .kw .reffree :: .reg loc :: rest =>
+      some (.refFreeCall loc, rest)
+  | .kw .refcast :: .reg d :: .reg loc :: .imm cap :: rest =>
+      some (.refCastCall d loc cap.toNat, rest)
   | .kw .call :: .reg d :: .str fn :: .arity n :: rest =>
       match parseRegs n rest with
       | some (args, .typ ret :: rest') => some (.call d fn args ret, rest')
@@ -215,6 +238,11 @@ theorem parseInstr_toksInstr (i : Instr) (rest : List Tok) :
       show parseInstr ([.kw .constbytes, .reg d, .arity p.length] ++
         (p.map (fun (b : Nat) => Tok.imm (b : Int)) ++ rest)) = _
       simp [parseInstr, parseImms_toksBytes, map_upcast_toNat]
+  | refCreateCall d size => rfl
+  | refLoadCall d loc => rfl
+  | refStoreCall loc src => rfl
+  | refFreeCall loc => rfl
+  | refCastCall d loc cap => rfl
   | call d fn args ret =>
       rw [show toksInstr (.call d fn args ret) ++ rest
             = .kw .call :: .reg d :: .str fn :: .arity args.length ::
@@ -456,6 +484,17 @@ def Instr.text : Instr → String
       "  v" ++ toString d ++ " = call %" ++ fn ++ "(" ++
         String.intercalate ", " (args.map (fun a => "v" ++ toString a)) ++
         ")" ++ retSuffix ret
+  | .refCreateCall d size =>
+      "  v" ++ toString d ++ " = call %morph_ref_create(v" ++ toString size ++ ")"
+  | .refLoadCall d loc =>
+      "  v" ++ toString d ++ " = call %morph_ref_load(v" ++ toString loc ++ ", 0)"
+  | .refStoreCall loc src =>
+      "  call %morph_ref_store(v" ++ toString loc ++ ", 0, v" ++ toString src ++ ")"
+  | .refFreeCall loc =>
+      "  call %morph_ref_free(v" ++ toString loc ++ ")"
+  | .refCastCall d loc cap =>
+      "  v" ++ toString d ++ " = call %morph_ref_cast(v" ++ toString loc ++
+        ", " ++ toString cap ++ ")"
 
 /-- Top-level declarations live in HIRLower's `free:` namespace; the ABI names
 functions the way the source spelled them. -/

@@ -50,6 +50,11 @@ def storeOpOf : String → Option StoreOp
 /-- Whether an instruction is a store call. -/
 def isStoreCall : Instr → Bool
   | .call _ fn _ _ => (storeOpOf fn).isSome
+  | .refCreateCall .. => true
+  | .refLoadCall .. => true
+  | .refStoreCall .. => true
+  | .refFreeCall .. => true
+  | .refCastCall .. => true
   | _ => false
 
 /-- The capability code the ABI passes: `0` = `iso`, `1` = `val`,
@@ -130,6 +135,57 @@ def castStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
       | _, _ => none
   | _ => none
 
+/-- `refCast` with the capability code as an immediate (ADR-043: the
+cast's capability is an immediate, not a register). -/
+def castStepImm (m : Memory) (env : Env) (dst : Reg) (loc : Reg)
+    (cap : Nat) : Option (Memory × Env) :=
+  match blockOf (env loc |>.getD .unit), capOfCode cap with
+  | some id, some capability =>
+      match Morph.StoreEval.castAt (.lit (.loc id.id)) m capability with
+      | some (_, m') => some (m', env.set dst (.int cap))
+      | none => none
+  | _, _ => none
+
+/-- The immediate cast keeps the store safe. -/
+theorem castStepImm_heapSafe (m : Memory) (env : Env) (dst : Reg)
+    (loc : Reg) (cap : Nat) (hsafe : Memory.HeapSafe m) :
+    ∀ m' env', castStepImm m env dst loc cap = some (m', env') →
+      Memory.HeapSafe m' := by
+  intro m' env' he
+  unfold castStepImm blockOf at he
+  split at he
+  · rename_i id capable hid hcap
+    cases hcast : Morph.StoreEval.castAt (.lit (.loc id.id)) m capable with
+    | none => rw [hcast] at he; simp at he
+    | some pair =>
+        obtain ⟨v, m''⟩ := pair
+        rw [hcast] at he
+        simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact Morph.Proofs.Memory.castAt_heapSafe hsafe hcast
+  · cases he
+
+/-- The immediate cast keeps the cursor invariant and only attenuates
+rights. -/
+theorem castStepImm_rights (m : Memory) (env : Env) (dst : Reg)
+    (loc : Reg) (cap : Nat) (hfresh : Morph.StoreEval.IdsFresh m) :
+    ∀ m' env', castStepImm m env dst loc cap = some (m', env') →
+      Morph.StoreEval.IdsFresh m' ∧ Morph.StoreEval.RightsMono m m' := by
+  intro m' env' he
+  unfold castStepImm blockOf at he
+  split at he
+  · rename_i id capable hid hcap
+    cases hcast : Morph.StoreEval.castAt (.lit (.loc id.id)) m capable with
+    | none => rw [hcast] at he; simp at he
+    | some pair =>
+        obtain ⟨v, m''⟩ := pair
+        rw [hcast] at he
+        simp only [Option.some.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact ⟨Morph.StoreEval.IdsFresh_castAt hcast hfresh,
+          Morph.StoreEval.castAt_rights hcast⟩
+  · cases he
+
 /-- One store operation as the runtime performs it over the authority. -/
 def storeStep (m : Memory) (env : Env) : StoreOp → Reg → List Reg → Typ →
     Option (Memory × Env)
@@ -147,6 +203,15 @@ def stepStore (m : Memory) (env : Env) : Instr → Option (Memory × Env)
       match storeOpOf fn with
       | some op => storeStep m env op dst args ret
       | none => (step env (.call dst fn args ret)).map fun env' => (m, env')
+  -- The immediate-carrying instructions execute directly (ADR-043: the
+  -- size and capability code are immediates, not registers).
+  | .refCreateCall dst size =>
+      let p := m.allocate size 1
+      some (p.1, env.set dst (.int p.2.id))
+  | .refLoadCall dst loc => loadStep m env dst [loc]
+  | .refStoreCall loc src => storeStepOp m env [loc, src]
+  | .refFreeCall loc => freeStep m env [loc]
+  | .refCastCall dst loc cap => castStepImm m env dst loc cap
   | i => (step env i).map fun env' => (m, env')
 
 /-- Off the store calls the store step is the pure step with the store
@@ -155,6 +220,11 @@ theorem stepStore_pure (m : Memory) (env : Env) (i : Instr)
     (h : isStoreCall i = false) :
     stepStore m env i = (step env i).map (fun env' => (m, env')) := by
   cases i with
+  | refCreateCall dst size => simp [isStoreCall] at h
+  | refLoadCall dst loc => simp [isStoreCall] at h
+  | refStoreCall loc src => simp [isStoreCall] at h
+  | refFreeCall loc => simp [isStoreCall] at h
+  | refCastCall dst loc cap => simp [isStoreCall] at h
   | call dst fn args ret =>
     simp only [isStoreCall] at h
     simp only [stepStore]
@@ -390,6 +460,27 @@ theorem stepStore_heapSafe (m : Memory) (env : Env) (i : Instr)
     obtain ⟨rfl, rfl⟩ := hpair
     exact hsafe
   · cases i with
+    | refCreateCall dst size =>
+      intro m' env' he
+      simp only [isStoreCall, stepStore, Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact Morph.Proofs.Memory.allocate_preserves m size 1 hsafe
+    | refLoadCall dst loc =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact loadStep_heapSafe m env dst [loc] hsafe m' env' he
+    | refStoreCall loc src =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact storeStepOp_heapSafe m env [loc, src] hsafe m' env' he
+    | refFreeCall loc =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact freeStep_heapSafe m env [loc] hsafe m' env' he
+    | refCastCall dst loc cap =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact castStepImm_heapSafe m env dst loc cap hsafe m' env' he
     | call dst fn args ret =>
       intro m' env' he
       simp only [isStoreCall] at h
@@ -423,6 +514,28 @@ theorem stepStore_rights (m : Memory) (env : Env) (i : Instr)
     obtain ⟨rfl, rfl⟩ := hpair
     exact ⟨hfresh, Morph.StoreEval.RightsMono.refl m⟩
   · cases i with
+    | refCreateCall dst size =>
+      intro m' env' he
+      simp only [isStoreCall, stepStore, Option.some.injEq, Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact ⟨Morph.StoreEval.IdsFresh_allocate m size 1 hfresh,
+        Morph.StoreEval.RightsMono.allocate m size 1 hfresh⟩
+    | refLoadCall dst loc =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact loadStep_rights m env dst [loc] hfresh m' env' he
+    | refStoreCall loc src =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact storeStepOp_rights m env [loc, src] hfresh m' env' he
+    | refFreeCall loc =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact freeStep_rights m env [loc] hfresh m' env' he
+    | refCastCall dst loc cap =>
+      intro m' env' he
+      simp only [isStoreCall] at h
+      exact castStepImm_rights m env dst loc cap hfresh m' env' he
     | call dst fn args ret =>
       intro m' env' he
       simp only [isStoreCall] at h

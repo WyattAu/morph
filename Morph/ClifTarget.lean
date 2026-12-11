@@ -107,6 +107,15 @@ inductive Instr where
   | sshr (dst : Reg) (l r : Reg)
   | constBytes (dst : Reg) (payload : List Nat)
   | call (dst : Reg) (fn : String) (args : List Reg) (ret : Typ)
+  /-- ADR-043: the five store operations as call-shaped instructions
+  carrying their immediates (the allocation size, the capability code);
+  the driver renders each as an `iconst` + runtime-call pair, and
+  `Morph.Clif.stepStore` executes them against the store authority. -/
+  | refCreateCall (dst : Reg) (size : Nat)
+  | refLoadCall (dst : Reg) (loc : Reg)
+  | refStoreCall (loc : Reg) (src : Reg)
+  | refFreeCall (loc : Reg)
+  | refCastCall (dst : Reg) (loc : Reg) (cap : Nat)
   deriving Repr, BEq
 
 /-- A single-block CLIF function: straight-line instructions and the register
@@ -218,6 +227,13 @@ def step (env : Env) : Instr → Option Env
   -- `runCallee`/`runCall`. The encoder's refusal pins stay green through
   -- this arm: nothing that encoded before changes shape.
   | .call .. => none
+  -- The store operations stall in the pure step (store-blind) and run in
+  -- `Morph.Clif.stepStore` against the authority (ADR-043).
+  | .refCreateCall .. => none
+  | .refLoadCall .. => none
+  | .refStoreCall .. => none
+  | .refFreeCall .. => none
+  | .refCastCall .. => none
 
 /-- Run a straight-line instruction list. -/
 def runInstrs (env : Env) : List Instr → Option Env
@@ -496,6 +512,11 @@ def Instr.dst : Instr → Reg
   | .sshr d _ _ => d
   | .constBytes d _ => d
   | .call d _ _ _ => d
+  | .refCreateCall d _ => d
+  | .refLoadCall d _ => d
+  | .refStoreCall loc _ => loc
+  | .refFreeCall loc => loc
+  | .refCastCall d _ _ => d
 
 /-- The result type of one instruction. -/
 def Instr.resultTyp : Instr → Typ
@@ -515,6 +536,11 @@ def Instr.resultTyp : Instr → Typ
   -- is exactly what `intType` types.
   | .constBytes _ _ => .intType
   | .call _ _ _ τ => τ
+  | .refCreateCall _ _ => .intType
+  | .refLoadCall _ _ => .intType
+  | .refStoreCall _ _ => .unitType
+  | .refFreeCall _ => .unitType
+  | .refCastCall _ _ _ => .intType
 
 /-- `evalCond` only ever produces booleans. -/
 theorem evalCond_bool {c : Cond} {v1 v2 w : Value}
@@ -733,6 +759,16 @@ theorem step_resultTyp {env : Env} {i : Instr} {env' : Env}
                       rw [← h]
                       exact ⟨_, Env.set_same _ _ _, rfl⟩
   | call d fn args τ =>
+      simp [step] at h
+  | refCreateCall d n =>
+      simp [step] at h
+  | refLoadCall d loc =>
+      simp [step] at h
+  | refStoreCall loc src =>
+      simp [step] at h
+  | refFreeCall loc =>
+      simp [step] at h
+  | refCastCall d loc cap =>
       simp [step] at h
 
 /-! ## Body result types (D-7 option B, step 2)
