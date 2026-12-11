@@ -243,10 +243,9 @@ a task is parked - and it is the first thing the next session reads.
   delegation) and the CLIF memory instructions LANDED (five call-shaped
   store instructions with keyword-token round trips, stepStore executing
   all five with the invariants lifted). The remaining C1 slices: the
-  MIR→CLIF lowering arms (instrEncode's .alloc/.load/.store/.free cases
-  emitting the new instructions) with their agreement lemmas, the driver
-  imports (RUNTIME_BUILTINS += the five symbols), the store corpus, the
-  typed cell (ADR-043's plan).
+  agreement lemmas for the MIR memory lowering arms, the driver imports
+  (RUNTIME_BUILTINS += the five symbols), the store corpus, the typed cell
+  (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
