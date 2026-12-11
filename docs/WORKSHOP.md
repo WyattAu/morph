@@ -249,8 +249,13 @@ a task is parked - and it is the first thing the next session reads.
   Refinement: after `cases arms` the arms match does not iota-reduce for
   `split` — a full `simp at h` reduces it, and then `split at h` gives the
   three dispatch branches with the rename counts (2 / 4 / 0) observed via
-  trace_state. Remaining: match, app workers, then the capstone
-  evalHIRStore_frame.
+  trace_state. Tactical detail: the recursive-tail branch closes its value
+  goal by `split` on the goal's dispatch match using the split2 negations
+  (`matchHIRPat pat sv = some [] → False` and the var-bound negation) to
+  kill the two non-catch-all goals — capture them with `rename_i` before
+  the refine; the nil-arms and body-none cases close by `cases h` (not
+  `simp at h`, which reports no-progress on `none = some` here). Remaining:
+  match, app workers, then the capstone evalHIRStore_frame.
 - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
