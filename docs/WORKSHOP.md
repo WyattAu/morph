@@ -246,7 +246,11 @@ a task is parked - and it is the first thing the next session reads.
   the nil-arms branch (h : none = some, closes by simp) and goal2 is the
   cons-arms work; the var-bound branch's rename order includes the
   arms-pattern equation (pat = var id) — recorded for the next session.
-  Remaining: match, app workers, then the capstone evalHIRStore_frame.
+  Refinement: after `cases arms` the arms match does not iota-reduce for
+  `split` — a full `simp at h` reduces it, and then `split at h` gives the
+  three dispatch branches with the rename counts (2 / 4 / 0) observed via
+  trace_state. Remaining: match, app workers, then the capstone
+  evalHIRStore_frame.
 - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
