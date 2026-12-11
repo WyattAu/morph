@@ -239,36 +239,12 @@ a task is parked - and it is the first thing the next session reads.
 
 ## 7. The resume block (kept current)
 
-- **In progress**: C1's HIR frame lemma — five workers landed
-  (unop/binop/let/if/while + frame_block), mapM_frame and block_tail
-  helpers ready. The match worker's branch structure is now mapped: the
-  compiler hoists the arms match into the scrut match, so split's goal1 is
-  the nil-arms branch (h : none = some, closes by simp) and goal2 is the
-  cons-arms work; the var-bound branch's rename order includes the
-  arms-pattern equation (pat = var id) — recorded for the next session.
-  Refinement: after `cases arms` the arms match does not iota-reduce for
-  `split` — a full `simp at h` reduces it, and then `split at h` gives the
-  three dispatch branches with the rename counts (2 / 4 / 0) observed via
-  trace_state. Tactical detail: the recursive-tail branch closes its value
-  goal by `split` on the goal's dispatch match using the split2 negations
-  (`matchHIRPat pat sv = some [] → False` and the var-bound negation) to
-  kill the two non-catch-all goals — capture them with `rename_i` before
-  the refine; the nil-arms and body-none cases close by `cases h` (not
-  `simp at h`, which reports no-progress on `none = some` here). Two more:
-  the split2 equations are ALREADY decomposed by the preceding `simp at h`
-  (heqA : matchHIRPat pat.1 sv = some [] directly; the var branch's xpat :
-  matchHIRPat pat.fst sv = some [vv] with heqB : pat.fst = var vid separate
-  — rewrite heqB in the GOAL after unfolding eq_11, not in xpat), and the
-  value goals close with `rw [evalHIR.eq_11]` followed by a full
-  `simp [hscrut, dispatch, env-rewrites, hvb]`. OPEN CORE: after the
-  scrut rewrite the dispatch match `match matchHIRPat pat.fst sv, pat.fst`
-  does not reduce under simp even with hpat : matchHIRPat pat.1 sv = some []
-  in the set — the pat.fst in the residue is the iota-bound match-pattern
-  variable, which simp does not identify with cases' pat.1. The next
-  attempt should `cases hv : matchHIRPat pat.1 sv` BEFORE splitting (manual
-  dispatch instead of split), mirroring the def's structure. Remaining:
-  match, app workers, then the capstone evalHIRStore_frame.
-- **Last landed item**: the X protocols (X2-X7, this section). Before
+- **In progress**: C1 — the HIR half CLOSED: the frame lemma landed by
+  delegation (HIR has no ref constructors, so evalHIRStore delegates in
+  one arm and the frame is rfl; the arm-mirrored workers removed). The
+  remaining C1 slices: the MIR→CLIF memory-instruction lowering arms, the
+  driver imports, the store corpus, the typed cell (ADR-043's plan).
+- - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
   earlier M4, M5, M9, M10, M11, M12, M13, M14; C3, C4, C10; R3/R4.
