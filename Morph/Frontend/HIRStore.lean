@@ -439,4 +439,57 @@ theorem block_tail (fuel : Nat) (env : HEnv) (e : HIR.Expr)
     | nil => exact absurd rfl hws
     | cons w' ws' => rfl
 
+/-- The frame worker for `block` (the arm's compiled shape nests the
+tail match, so the worker descends `cases es` then splits the head and
+tail evaluations). -/
+theorem frame_block (fuel : Nat) (senv : SEnv) (es : List HIR.Expr)
+    (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.block es) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.block es) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  cases es with
+  | nil =>
+      simp at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨by simp [HIREval.evalHIR, List.mapM_nil], rfl, rfl⟩
+  | cons e tail =>
+      cases tail with
+      | nil =>
+          simp only [evalHIRStore] at h
+          split at h
+          · rename_i ve s1 eqe
+            obtain ⟨hve, hs1env, hst1⟩ := ih senv e ve s1 eqe
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            refine ⟨?_, rfl, ?_⟩
+            · rw [evalHIR.eq_12, List.mapM_cons, hve]
+              simp
+            · rw [hst1]
+          · simp at h
+      | cons e' rest =>
+          simp only [evalHIRStore] at h
+          split at h
+          · rename_i ve s1 eqe
+            split at h
+            · rename_i vrec s2 eqr
+              obtain ⟨hve, hs1env, hst1⟩ := ih senv e ve s1 eqe
+              obtain ⟨hvr, hs2env, hst2⟩ := ih ⟨senv.henv, s1.store⟩
+                (.block (e' :: rest)) vrec s2 eqr
+              dsimp only at hvr hs2env
+              have hne : e' :: rest ≠ [] := by
+                intro h0
+                cases h0
+              simp only [Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨rfl, rfl⟩ := h
+              refine ⟨?_, rfl, ?_⟩
+              · rw [block_tail fuel senv.henv e (e' :: rest) hne hve]
+                exact evalHIR_mono fuel senv.henv _ _ hvr
+              · rw [hst2, hst1]
+            · simp at h
+          · simp at h
+
 end Morph.Frontend.HIRInterpStore
