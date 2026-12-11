@@ -303,4 +303,115 @@ theorem frame_let (fuel : Nat) (senv : SEnv) (id : HIR.Id)
     · simp at h
   · simp at h
 
+/-- The frame worker for `ifThenElse`. The arm's compiled shape gives
+three branches (true / false / other); each live branch's evaluation match
+is split in turn. -/
+theorem frame_if (fuel : Nat) (senv : SEnv)
+    (c t f : HIR.Expr) (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.ifThenElse c t f) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.ifThenElse c t f) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  split at h
+  · rename_i xscrut s1 eq1
+    split at h
+    · rename_i vt s2 eq2
+      obtain ⟨hvc, hs1env, hst1⟩ := ih senv c (.lit (.bool true)) s1 eq1
+      obtain ⟨hvt, -, hst2⟩ := ih s1 t vt s2 eq2
+      have hcv : evalHIR fuel senv.henv c = some (.lit (.bool true)) := hvc
+      rw [hs1env] at hvt
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨by simp only [HIREval.evalHIR, hcv, Option.bind_some,
+        Option.some.injEq] at *; exact hvt, rfl, by rw [hst2, hst1]⟩
+    · simp at h
+  · rename_i xscrut s1 eq1
+    split at h
+    · rename_i vf s2 eq2
+      obtain ⟨hvc, hs1env, hst1⟩ := ih senv c (.lit (.bool false)) s1 eq1
+      obtain ⟨hvf, -, hst2⟩ := ih s1 f vf s2 eq2
+      have hcv : evalHIR fuel senv.henv c = some (.lit (.bool false)) := hvc
+      rw [hs1env] at hvf
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨by simp only [HIREval.evalHIR, hcv, Option.bind_some,
+        Option.some.injEq] at *; exact hvf, rfl, by rw [hst2, hst1]⟩
+    · simp at h
+  · simp at h
+
+/-- The frame helper over a `mapM` sequence: when every element's store
+evaluation agrees with the pure one (by the IH) and the sequence succeeds,
+the pure `mapM` succeeds with the same values, and every element's store
+is the sequence's store. -/
+theorem mapM_frame (fuel : Nat) (senv : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store) :
+    ∀ (es : List HIR.Expr) (wv : List (HIR.Expr × SEnv)),
+      es.mapM (evalHIRStore fuel senv) = some wv →
+        es.mapM (evalHIR fuel senv.henv) = some (wv.map (fun p => p.1)) ∧
+        (∀ p ∈ wv, p.2.store = senv.store) := by
+  intro es
+  induction es with
+  | nil =>
+      intro wv h
+      rw [List.mapM_nil] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨by simp [List.mapM_nil], by simp⟩
+  | cons e rest ihes =>
+      intro wv h
+      rw [List.mapM_cons] at h
+      obtain ⟨x, hx1, hx2⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨v, s1⟩ := x
+      obtain ⟨wvr, hmap, hwv⟩ := Option.bind_eq_some_iff.mp hx2
+      simp at hwv
+      obtain ⟨rfl, rfl⟩ := hwv
+      obtain ⟨hv', hs1, hst1⟩ := ih senv e v s1 hx1
+      obtain ⟨hrest', hstores⟩ := ihes _ hmap
+      refine ⟨?_, ?_⟩
+      · simp [List.mapM_cons, hv', hrest']
+      · intro p hp
+        rcases List.mem_cons.mp hp with rfl | hmem
+        · exact hst1
+        · exact hstores _ hmem
+
+/-- The frame worker for `whileLoop`. -/
+theorem frame_while (fuel : Nat) (senv : SEnv)
+    (c : HIR.Expr) (body : List HIR.Expr) (v : HIR.Expr) (s' : SEnv)
+    (ih : ∀ (senv : SEnv) (e v : HIR.Expr) (s' : SEnv),
+      evalHIRStore fuel senv e = some (v, s') →
+      evalHIR fuel senv.henv e = some v ∧ s'.henv = senv.henv ∧ s'.store = senv.store)
+    (h : evalHIRStore (fuel + 1) senv (.whileLoop c body) = some (v, s')) :
+    evalHIR (fuel + 1) senv.henv (.whileLoop c body) = some v ∧
+      s'.henv = senv.henv ∧ s'.store = senv.store := by
+  simp only [evalHIRStore] at h
+  split at h
+  · rename_i xscrut s1 eq1
+    split at h
+    · rename_i wv hw
+      split at h
+      · rename_i vrec s2 eq3
+        obtain ⟨hvc, hs1env, hst1⟩ := ih senv c (.lit (.bool true)) s1 eq1
+        obtain ⟨hvr, hs2env, hst2⟩ := ih s1 (.whileLoop c body) vrec s2 eq3
+        obtain ⟨hmapm, -⟩ := mapM_frame fuel s1 ih body wv hw
+        have hcv : evalHIR fuel senv.henv c = some (.lit (.bool true)) := hvc
+        rw [hs1env] at hvr hmapm
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        refine ⟨?_, rfl, ?_⟩
+        · simp [HIREval.evalHIR, hcv, hmapm, hvr]
+        · rw [hst2, hst1]
+      · simp at h
+    · simp at h
+  · rename_i xscrut eqF
+    obtain ⟨hvc, hs1env, hst1⟩ := ih senv c (.lit (.bool false)) xscrut eqF
+    have hcv : evalHIR fuel senv.henv c = some (.lit (.bool false)) := hvc
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨?_, rfl, rfl⟩
+    simp [HIREval.evalHIR, hcv]
+  · simp at h
+
 end Morph.Frontend.HIRInterpStore

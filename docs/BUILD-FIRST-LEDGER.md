@@ -1463,6 +1463,20 @@ some f → f.name = fid`) is the only supporting fact needed.
   if arm's compiled shape nests the pair match, so its worker needs the
   extra layer handled explicitly — if/match/while/block/app are next.
 
+## Landed: the frame-lemma workers, five arms (C1's fifth slice, extension, 2026-12-11)
+
+- `frame_if` and `frame_while` join `frame_unop`/`frame_binop`/`frame_let`
+  — five of the twelve arms done. The while worker needed the condition's
+  pure value (the compiled match discards it), recovered by applying the IH
+  to the condition with the branch's own equation.
+- **`mapM_frame`**: the shared helper the while and app workers need —
+  when every element's store evaluation agrees with the pure one and the
+  sequence succeeds, the pure `mapM` succeeds with the same values and
+  every element's store is the sequence's store (list induction through
+  the two-level bind decomposition).
+- Remaining workers: block, match, app; then the capstone
+  (`evalHIRStore_frame` by fuel induction citing all of them).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
