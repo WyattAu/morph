@@ -247,10 +247,16 @@ a task is parked - and it is the first thing the next session reads.
   the MIR .loc id is the CLIF .int id; cast's value agreement deferred with
   the app worker). The driver imports LANDED
   (RUNTIME_BUILTINS += the five symbols; the compiled pipeline is
-  store-ready at the ABI level). The remaining C1 slices: the store corpus
-  rows (they wait on the Lean runner using the store evaluator for ref
-  programs — `morph run`'s surface evaluator still has the ADR-039
-  placeholder arms) and the typed cell (ADR-043's plan).
+  store-ready at the ABI level). The remaining C1 slices: the
+  store corpus rows and the typed cell (ADR-043's plan). The store corpus
+  needs the statement runner to thread the store: the first attempt (the
+  store riding in the env as a hidden binding, like the read log) fails
+  structurally — the env is `List (String × Expr)` and a `Memory` is not
+  an `Expr`. The next attempt adds a store parameter to `runStmts` (and
+  `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
+  for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
+  `evalStore`. The signature change ripples to `runProgramHIR`'s naming
+  and the Driver tests.
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
