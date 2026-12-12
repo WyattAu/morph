@@ -255,8 +255,14 @@ a task is parked - and it is the first thing the next session reads.
   an `Expr`. The next attempt adds a store parameter to `runStmts` (and
   `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
   for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
-  `evalStore`. The signature change ripples to `runProgramHIR`'s naming
-  and the Driver tests.
+  `evalStore`. WIP STASHED (runStmts store threading): Interp.lean and
+  Driver.lean COMPILE (Ran = Flow × Env × Memory; the five runners
+  threaded; evalWithStore + its frame helper landed); HIRInterp's
+  preservation rewrite PENDING (~30 mechanical sites: runStmts calls gain
+  Memory.empty, destructures gain the store component, agreeFwd projects
+  r.2.1, and the IH applications carry the threaded store — the FirstOrder
+  fragment is store-free so every threaded store is provably the initial
+  one via evalWithStore_value/evalWithStore_frame).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
