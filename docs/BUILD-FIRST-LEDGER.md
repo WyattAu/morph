@@ -1598,6 +1598,21 @@ some f → f.name = fid`) is the only supporting fact needed.
   placeholder arms) — the next slice.
 - Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
 
+## Landed: FirstOrder is ref-free (C1's HIR-half groundwork, 2026-12-12)
+
+- `Morph/Frontend/HIRNoRef.lean`: the mutual induction on the FirstOrder
+  derivation proves `hasRef e = false` for every FirstOrder expression —
+  with `hasRefList_false`/`hasRefBranches_false` as the block/match helpers.
+  The key was using `induction h` on the FirstOrder derivation (not on the
+  expression, which is a nested inductive), with the correct binder counts
+  (the FirstOrder hypothesis before each IH).
+- The module exists separately from `HIRLower` to avoid dragging
+  `Morph.Memory`'s `Block` into `HIRLower`'s namespace (the transitive
+  import would shadow `Morph.MIR.Block` downstream).
+- This makes `Interp.storeStep`'s intercept provably inert on the fragment,
+  which is the groundwork for the runner-threading slice (in the stash).
+- Gates: 510 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
