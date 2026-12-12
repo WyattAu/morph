@@ -8,6 +8,7 @@ import Morph.Interp
 import Morph.Frontend.HIRLower
 import Morph.Frontend.HIRInterp
 import Morph.Frontend.DocComment
+import Morph.StoreEval
 import Morph.TypeChecker
 import Morph.ClifEmit
 import Morph.HIRFunc
@@ -93,6 +94,87 @@ def checkSource (src : String) : Outcome :=
     | none => .typeError (Morph.TypeChecker.formatTypeError [] [] e .unitType)
   | .error errs => .parseFailed (renderErrors errs)
 
+/-- The surface-to-AST desugaring for the five ref forms (ADR-043):
+the parser produces `app (fvar "refCreate") [size, cap, typ]` — the store
+evaluator expects `.refCreate size cap typ`. The capability and type
+arguments are surface fvars that map to the AST's direct values. -/
+def capOfFvar : Expr → Option Capability
+  | .fvar "iso" => some .iso
+  | .fvar "val" => some .val
+  | .fvar "ref" => some .ref
+  | _ => none
+
+def typOfFvar : Expr → Option Typ
+  | .fvar "int" => some .intType
+  | .fvar "bool" => some .boolType
+  | .fvar "string" => some .stringType
+  | _ => none
+
+def desugarRef : Expr → Expr
+  | .app (.fvar "refCreate") [size, cap, typ] =>
+      match capOfFvar cap, typOfFvar typ with
+      | some c, some t => .refCreate (desugarRef size) c t
+      | _, _ => .app (.fvar "refCreate") [desugarRef size, cap, typ]
+  | .app (.fvar "refLoad") [loc] => .refLoad (desugarRef loc)
+  | .app (.fvar "refStore") [loc, val, typ] =>
+      match typOfFvar typ with
+      | some t => .refStore (desugarRef loc) (desugarRef val) t
+      | none => .app (.fvar "refStore") [desugarRef loc, desugarRef val, typ]
+  | .app (.fvar "refFree") [loc] => .refFree (desugarRef loc)
+  | .app (.fvar "refCast") [loc, cap] =>
+      match capOfFvar cap with
+      | some c => .refCast (desugarRef loc) c
+      | none => .app (.fvar "refCast") [desugarRef loc, cap]
+  | .app f args => .app (desugarRef f) (args.map desugarRef)
+  | .binop op a b => .binop op (desugarRef a) (desugarRef b)
+  | .unop op a => .unop op (desugarRef a)
+  | .let_ init body => .let_ (desugarRef init) (desugarRef body)
+  | .ifThenElse c t f =>
+      .ifThenElse (desugarRef c) (desugarRef t) (desugarRef f)
+  | e => e
+
+/-- **The store runner** (ADR-043's surface half): evaluate each statement's
+expression through `evalStore` (for ref-bearing expressions) or `eval`
+(for pure ones), threading the store and the environment. The sequence's
+value is its last expression statement. This is the Lean-side oracle for
+the store corpus: the compiled artifact's `morph_ref_*` calls must produce
+the same results. -/
+def runProgramStore (src : String) : Outcome :=
+  match Morph.Frontend.parseProgram src with
+  | .error errs => .parseFailed (renderErrors errs)
+  | .ok prog =>
+      let rec go (store : Memory) (env : List (String × Expr))
+          (stmts : List Morph.Syntax.Stmt) (acc : Option Expr) :
+          Option (Expr × Memory) :=
+        match stmts with
+        | [] =>
+            match acc with
+            | some v => some (v, store)
+            | none => some (.lit .unit, store)
+        | .exprStmt e :: rest =>
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            | some (v, store') => go store' env rest (some v)
+            | none => none
+        | .varDecl x _ init :: rest =>
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef init) with
+            | some (v, store') =>
+                go store' ((x.name, v) :: env) rest (some v)
+            | none => none
+        | .assign x e :: rest =>
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            | some (v, store') =>
+                go store' (Morph.Interp.updateBinding env x.name v) rest (some v)
+            | none => none
+        | .returnStmt e :: _ =>
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            | some (v, store') => some (v, store')
+            | none => none
+        | _ :: rest => go store env rest acc
+      match go Memory.empty [] prog.stmts none with
+      | some (.lit v, _) => .value (renderValue v)
+      | some (e, _) => .value (reprStr e)
+      | none => .stuck
+
 /-- **The statement pipeline** (loop 74): parse a statement sequence, run it.
 The sequence's value is its last expression statement; `return` short-circuits.
 Total by construction, like `runSource`. -/
@@ -142,6 +224,7 @@ def usage : String :=
   "  check <expr>  print the inferred type or the type error\n" ++
   "  run <file>    run the statement program in a file\n" ++
   "  run --hir <file>  run the file through the HIR lowering\n" ++
+  "  run --store <file>  run the file through the store evaluator\n" ++
   "  build --codegen=cranelift <file>  emit a CLIF artifact for the file\n" ++
   "  fmt <file>    format the statement program in a file\n" ++
   "  profile <file>  time the pipeline's stages over the file\n" ++

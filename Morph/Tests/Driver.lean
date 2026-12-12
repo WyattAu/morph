@@ -301,6 +301,7 @@ example : usage =
     "  check <expr>  print the inferred type or the type error\n" ++
     "  run <file>    run the statement program in a file\n" ++
     "  run --hir <file>  run the file through the HIR lowering\n" ++
+    "  run --store <file>  run the file through the store evaluator\n" ++
     "  build --codegen=cranelift <file>  emit a CLIF artifact for the file\n" ++
     "  fmt <file>    format the statement program in a file\n" ++
     "  profile <file>  time the pipeline's stages over the file\n" ++

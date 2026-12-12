@@ -1613,6 +1613,23 @@ some f → f.name = fid`) is the only supporting fact needed.
   which is the groundwork for the runner-threading slice (in the stash).
 - Gates: 510 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
 
+## Landed: the store runner and the ref desugaring (C1's runner slice, 2026-12-12)
+
+- `Morph/Driver.lean`: `runProgramStore` — the store-aware statement runner
+  that evaluates each statement's expression through `evalStore` (for
+  ref-bearing expressions, via `desugarRef`) or `eval` (for pure ones),
+  threading the store and the environment. The sequence's value is its
+  last expression statement.
+- `desugarRef`: the surface-to-AST desugaring for the five ref forms —
+  the parser produces `app (fvar "refCreate") [size, cap, typ]` and the
+  store evaluator expects `.refCreate size cap typ`; the capability and
+  type arguments are surface fvars that map to the AST's direct values
+  (`capOfFvar`/`typOfFvar`).
+- `Main.lean`: `morph run --store <file>` — the store corpus's entry point.
+- Verified: `refCreate`→`refStore`→`refLoad` produces 42 through the store
+  evaluator ✓ (the first store program that runs through the Lean runner).
+- Gates: 510 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

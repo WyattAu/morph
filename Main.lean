@@ -111,6 +111,7 @@ def main (args : List String) : IO UInt32 := do
   | ["parse", src] => finish (parseSource src)
   | ["check", src] => finish (checkSource src)
   | ["run", "--hir", path] => finish (runProgramHIR (← IO.FS.readFile path))
+  | ["run", "--store", path] => finish (runProgramStore (← IO.FS.readFile path))
   | ["run", path] => do
       let src ← IO.FS.readFile path
       -- read-programs consume stdin (the runner seeds the input log);
