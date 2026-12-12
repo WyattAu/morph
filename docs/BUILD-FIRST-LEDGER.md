@@ -1582,6 +1582,22 @@ some f → f.name = fid`) is the only supporting fact needed.
   its heapSafe/rights lemmas; the value agreement needs the `pat = var`
   shape from the dispatch — deferred with the app worker.
 
+## Landed: the driver's store imports (C1's driver slice, 2026-12-12)
+
+- `codegen/src/main.rs`: `RUNTIME_BUILTINS` gains the five store symbols —
+  `morph_ref_create(i64) -> i64`, `morph_ref_load(i64, i64) -> i64`,
+  `morph_ref_store(i64, i64, i64) -> i64`, `morph_ref_free(i64) -> i64`,
+  `morph_ref_cast(i64, i64) -> i64` — so the emitted artifacts' store
+  calls resolve against the runtime's staticlib (`store_ffi.rs`, ADR-043's
+  ABI with refusals as values).
+- The compiled pipeline is now store-ready end to end at the ABI level:
+  the model lowers (ClifLower), the round trip holds (ClifRender), the
+  step executes (ClifStore), and the driver declares the imports.
+- The store corpus rows wait on the Lean runner using the store evaluator
+  for ref programs (`morph run`'s surface evaluator still has the ADR-039
+  placeholder arms) — the next slice.
+- Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
