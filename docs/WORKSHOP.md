@@ -242,13 +242,12 @@ a task is parked - and it is the first thing the next session reads.
 - **In progress**: C1 — the HIR half CLOSED (the frame lemma by
   delegation) and the CLIF memory instructions LANDED (five call-shaped
   store instructions with keyword-token round trips, stepStore executing
-  all five with the invariants lifted). The alloc agreement
-  lemma LANDED (agree_alloc in ClifStore: the MIR and CLIF steps run the
-  same allocate on the one-byte-cell hypothesis, stores agree, destinations
-  encode the same minted id .loc/.int). The remaining C1 slices: the
-  load/store/free/cast agreement lemmas (the alloc pattern), the driver
-  imports (RUNTIME_BUILTINS += the five symbols), the store corpus, the
-  typed cell (ADR-043's plan).
+  all five with the invariants lifted). The memory agreement
+  lemmas LANDED (agree_alloc/load/store/free in ClifStore with EnvCorr —
+  the MIR .loc id is the CLIF .int id; cast's value agreement deferred with
+  the app worker). The remaining C1 slices: the driver imports
+  (RUNTIME_BUILTINS += the five symbols), the store corpus, the typed cell
+  (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
