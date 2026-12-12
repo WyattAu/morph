@@ -255,16 +255,15 @@ a task is parked - and it is the first thing the next session reads.
   an `Expr`. The next attempt adds a store parameter to `runStmts` (and
   `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
   for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
-  `evalStore`. WIP STASHED (runStmts store threading v2): Interp.lean and
-  Driver.lean COMPILE (Ran = Flow × Env × Memory; the five runners
-  threaded; evalWithStore + frame helper + refHead dispatch + the
-  storeStep_none_of_firstOrder lemma via firstOrder_no_ref landed in
-  HIRLower). HIRInterp's preservation rewrite: the IH signatures are now
-  store-quantified (∀ store, agreeFwd ...) and the storeStep reductions
-  added at exprStmt/varDecl — 62 errors remain, all mechanical (the
-  destructure patterns, the Ran constructors gaining the store, the
-  whileLoop/ifStmt/matchStmt cases' runWhile/runMatchArms calls gaining
-  the store arg). The recipe is recorded; one focused session finishes it.
+  `evalStore`. The runner-threading stash was LOST in a
+  stash-pop conflict (the CLIF-params stash was popped instead, and the
+  conflicts discarded the runner changes). The design and the recipe are
+  fully recorded here and in the ledger; the hard part
+  (firstOrder_no_ref) is landed in HIRNoRef.lean. The re-implementation
+  is mechanical: thread the store through the five runners (Ran = Flow ×
+  Env × Memory), add evalWithStore + refHead dispatch, reduce the
+  intercept via storeStep_none_of_firstOrder, and fix the HIRInterp
+  preservation proof's ~30 sites (the IH signatures are store-quantified).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
