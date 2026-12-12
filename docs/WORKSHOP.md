@@ -255,15 +255,12 @@ a task is parked - and it is the first thing the next session reads.
   an `Expr`. The next attempt adds a store parameter to `runStmts` (and
   `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
   for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
-  `evalStore`. The runner-threading stash was LOST in a
-  stash-pop conflict (the CLIF-params stash was popped instead, and the
-  conflicts discarded the runner changes). The design and the recipe are
-  fully recorded here and in the ledger; the hard part
-  (firstOrder_no_ref) is landed in HIRNoRef.lean. The re-implementation
-  is mechanical: thread the store through the five runners (Ran = Flow ×
-  Env × Memory), add evalWithStore + refHead dispatch, reduce the
-  intercept via storeStep_none_of_firstOrder, and fix the HIRInterp
-  preservation proof's ~30 sites (the IH signatures are store-quantified).
+  `evalStore`. The store runner LANDED
+  (runProgramStore in Driver.lean: evalStore for ref-bearing expressions
+  via desugarRef, eval for pure ones, threading the store and env; the
+  five ref forms desugared from surface app-form to AST constructors; the
+  store corpus can now run through morph run --store). The remaining C1
+  slices: the store corpus rows and the typed cell (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
