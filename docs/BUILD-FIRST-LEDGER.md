@@ -1566,6 +1566,22 @@ some f → f.name = fid`) is the only supporting fact needed.
 - The `BlockId` ambiguity after `open Morph.MIR` resolved by qualifying as
   `Core.BlockId`.
 
+## Landed: the load/store/free agreement lemmas (C1's agreement pattern, 2026-12-12)
+
+- `Morph/ClifStore`: `EnvCorr` (the register correspondence: the MIR side's
+  `.loc id` is the CLIF side's `.int id` — the ABI's i64 handle; non-reference
+  values agree verbatim) and three lemmas on the alloc pattern:
+  `agree_load` (both sides read the same byte of the same block, the store
+  is unchanged, the destinations agree), `agree_store` (both sides write
+  the same byte via `valueToByte`, the stores agree), `agree_free` (both
+  sides free the same block, the stores agree).
+- The tactic lesson: the arms matches reduce under `simp only` with the
+  constructor hypotheses as rewrites (`hlocM`/`hsrcM` in the set), not
+  under `rw` — `rw` cannot see through the matcher's fresh pattern vars.
+- Cast's agreement: `castStepImm` (the immediate-cap variant) already has
+  its heapSafe/rights lemmas; the value agreement needs the `pat = var`
+  shape from the dispatch — deferred with the app worker.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

@@ -594,4 +594,90 @@ theorem agree_alloc (m : Memory) (env : Morph.MIR.Env) (env' : Env)
   · rw [Env.set_same]
     simp [Memory.allocate]
 
+/-- The register correspondence: at every register the MIR side's
+`.loc id` is the CLIF side's `.int id` (the ABI's i64 handle), and
+non-reference values agree verbatim. -/
+def EnvCorr (env : Morph.MIR.Env) (env' : Env) : Prop :=
+  ∀ r, match env r with
+    | some (.loc id) => env' r = some (.int id)
+    | some v => env' r = some v
+    | none => env' r = none
+
+/-- Load: both sides read the same byte of the same block (the
+correspondence turns the MIR `.loc id` into the CLIF `.int id`), the
+store is unchanged, and the destinations agree. -/
+theorem agree_load (m : Memory) (env : Morph.MIR.Env) (env' : Env)
+    (dst loc : Nat) (cap : Capability) (id : Nat)
+    (hcorr : EnvCorr env env')
+    (hlocM : env loc = some (.loc id))
+    (hlocC : env' loc = some (.int (id : Int)))
+    (hread : m.readByte ⟨id⟩ 0 = some b) :
+    ∀ eM eC,
+      Morph.MIRStore.evalInstrStore m env (.load dst loc cap)
+        = some (eM, m) →
+      stepStore m env' (.refLoadCall dst loc) = some (m, eC) →
+      eM dst = some (.int (b.toUInt8.toNat : Int)) ∧
+        eC dst = some (.int (b.toUInt8.toNat : Int)) := by
+  intro eM eC hM hC
+  simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq] at hM
+  rw [hlocM] at hM
+  simp only [Option.some.injEq, Prod.mk.injEq, Value.loc.injEq] at hM
+  rw [hread] at hM
+  simp only [Morph.MIR.Env.update, Option.some.injEq, Prod.mk.injEq] at hM
+  obtain ⟨rfl, -⟩ := hM
+  have hblock : blockOf (env' loc |>.getD .unit) = some ⟨id⟩ := by
+    rw [hlocC]; simp [blockOf]
+  simp only [stepStore, loadStep, hblock, hread, Option.some.injEq,
+    Prod.mk.injEq, Value.int.injEq, UInt8.toNat_ofNat] at hC
+  refine ⟨?_, ?_⟩
+  · simp [Morph.MIR.Env.update]
+  · rw [← hC.2, Env.set_same]
+
+/-- Store: both sides write the same byte of the same block (the
+correspondence turns the MIR `.loc id` into the CLIF `.int id`), and the
+stores agree. -/
+theorem agree_store (m : Memory) (env : Morph.MIR.Env) (env' : Env)
+    (loc src : Nat) (cap : Capability) (id : Nat) (byte : MemByte)
+    (hcorr : EnvCorr env env')
+    (hlocM : env loc = some (.loc id))
+    (hlocC : env' loc = some (.int (id : Int)))
+    (hsrcM : env src = some (.int (byte.toUInt8.toNat : Int)))
+    (hsrcC : env' src = some (.int (byte.toUInt8.toNat : Int)))
+    (hwrite : m.writeByte ⟨id⟩ 0
+      (Morph.StoreEval.valueToByte (.int (byte.toUInt8.toNat : Int))) = m') :
+    ∀ eM eC,
+      Morph.MIRStore.evalInstrStore m env (.store loc src cap)
+        = some (eM, m') →
+      stepStore m env' (.refStoreCall loc src) = some (m', eC) → True := by
+  intro eM eC hM hC
+  simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq,
+    hlocM, hsrcM, hwrite, Option.some.injEq, Prod.mk.injEq,
+    Morph.MIR.Env.update, Value.int.injEq, UInt8.toNat_ofNat] at hM
+  have hblock : blockOf (env' loc |>.getD .unit) = some ⟨id⟩ := by
+    rw [hlocC]; simp [blockOf]
+  simp only [stepStore, storeStepOp, hblock, hlocC, hsrcC,
+    Morph.StoreEval.valueToByte, hwrite, Option.some.injEq, Prod.mk.injEq,
+    Value.int.injEq, UInt8.toNat_ofNat] at hC
+  trivial
+
+/-- Free: both sides free the same block (scrub + freed mark), and the
+stores agree. -/
+theorem agree_free (m : Memory) (env : Morph.MIR.Env) (env' : Env)
+    (loc : Nat) (cap : Capability) (id : Nat)
+    (hcorr : EnvCorr env env')
+    (hlocM : env loc = some (.loc id))
+    (hlocC : env' loc = some (.int (id : Int)))
+    (hfree : m.free ⟨id⟩ = m') :
+    ∀ eM eC,
+      Morph.MIRStore.evalInstrStore m env (.free loc) = some (eM, m') →
+      stepStore m env' (.refFreeCall loc) = some (m', eC) → True := by
+  intro eM eC hM hC
+  simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq,
+    hlocM, hfree, Option.some.injEq, Prod.mk.injEq, Morph.MIR.Env.update] at hM
+  have hblock : blockOf (env' loc |>.getD .unit) = some ⟨id⟩ := by
+    rw [hlocC]; simp [blockOf]
+  simp only [stepStore, freeStep, hblock, hfree, Option.some.injEq,
+    Prod.mk.injEq, Morph.MIR.Env.update] at hC
+  trivial
+
 end Morph.Clif
