@@ -245,9 +245,12 @@ a task is parked - and it is the first thing the next session reads.
   all five with the invariants lifted). The memory agreement
   lemmas LANDED (agree_alloc/load/store/free in ClifStore with EnvCorr —
   the MIR .loc id is the CLIF .int id; cast's value agreement deferred with
-  the app worker). The remaining C1 slices: the driver imports
-  (RUNTIME_BUILTINS += the five symbols), the store corpus, the typed cell
-  (ADR-043's plan).
+  the app worker). The driver imports LANDED
+  (RUNTIME_BUILTINS += the five symbols; the compiled pipeline is
+  store-ready at the ABI level). The remaining C1 slices: the store corpus
+  rows (they wait on the Lean runner using the store evaluator for ref
+  programs — `morph run`'s surface evaluator still has the ADR-039
+  placeholder arms) and the typed cell (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
