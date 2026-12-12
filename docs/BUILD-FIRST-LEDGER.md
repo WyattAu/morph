@@ -1549,6 +1549,23 @@ some f → f.name = fid`) is the only supporting fact needed.
   derive int from the encoded instruction, store/free contradict the gate).
 - Gates: 509 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
 
+## Landed: the alloc agreement lemma (C1's agreement-lemma pattern, 2026-12-12)
+
+- `Morph/ClifStore.agree_alloc`: the MIR-level step
+  (`Morph.MIRStore.evalInstrStore`) and the CLIF-level step (`stepStore`)
+  run the **same** `allocate` on the wildcard/one-byte-cell hypothesis
+  ((layoutOf τ).2 = 1), so the stores agree and the destinations encode
+  the same minted id — `.loc m.nextBlockId` on the MIR side, `.int
+  m.nextBlockId` on the CLIF side (the ABI's i64 handle).
+- The lemma's mechanics, recorded: the pair orders differ
+  (`evalInstrStore` returns `Option (Env × Memory)`, `stepStore` returns
+  `Option (Memory × Env)`); the dispatch equations decompose via
+  `Prod.mk.injEq`; `Env.set_same` closes the set-at-dst component; and
+  `Memory.allocate`'s minted id is `m.nextBlockId` by
+  `simp [Memory.allocate]`.
+- The `BlockId` ambiguity after `open Morph.MIR` resolved by qualifying as
+  `Core.BlockId`.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

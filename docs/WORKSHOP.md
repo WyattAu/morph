@@ -242,10 +242,15 @@ a task is parked - and it is the first thing the next session reads.
 - **In progress**: C1 — the HIR half CLOSED (the frame lemma by
   delegation) and the CLIF memory instructions LANDED (five call-shaped
   store instructions with keyword-token round trips, stepStore executing
-  all five with the invariants lifted). The remaining C1 slices: the
-  agreement lemmas for the MIR memory lowering arms, the driver imports
-  (RUNTIME_BUILTINS += the five symbols), the store corpus, the typed cell
-  (ADR-043's plan).
+  all five with the invariants lifted). The agreement lemmas for the MIR
+  memory lowering arms are IN PROGRESS (uncommitted scaffold in
+  ClifStore: the alloc agreement with the one-byte-cell hypothesis
+  (layoutOf τ).2 = 1; the open issues are the ambiguous BlockId after
+  opening Morph.MIR — qualify as Core.BlockId — and the pair order:
+  evalInstrStore returns Option (Env × Memory), so the destructuring is
+  (env', store') not (store', env')). The remaining C1 slices: finish the
+  agreement lemmas, the driver imports (RUNTIME_BUILTINS += the five
+  symbols), the store corpus, the typed cell (ADR-043's plan).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and

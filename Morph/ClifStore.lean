@@ -3,6 +3,7 @@ SPDX-License-Identifier: Apache-2.0 -/
 
 import Morph.ClifTarget
 import Morph.ClifRender
+import Morph.MIRStore
 import Morph.StoreEval
 import Morph.Proofs.Memory.Safety
 
@@ -27,7 +28,7 @@ it, in the ABI shape ADR-043 fixes:
 namespace Morph.Clif
 
 open Morph (Memory Block)
-open Morph.Core
+open Morph.Core Morph.MIR
 
 /-- The five store operations a runtime call can name. -/
 inductive StoreOp where
@@ -66,7 +67,7 @@ def capOfCode : Int → Option Capability
   | _ => none
 
 /-- The block id an integer register carries, when it is a valid id. -/
-def blockOf (v : Value) : Option BlockId :=
+def blockOf (v : Value) : Option Core.BlockId :=
   match v with
   | .int id => if 0 ≤ id then some ⟨id.toNat⟩ else none
   | _ => none
@@ -555,5 +556,42 @@ theorem stepStore_rights (m : Memory) (env : Env) (i : Instr)
     | ishl dst l r => simp [isStoreCall] at h
     | sshr dst l r => simp [isStoreCall] at h
     | constBytes dst payload => simp [isStoreCall] at h
+
+/-! ## The MIR↔CLIF memory agreement (ADR-043's plan, step 3)
+
+`Morph.MIRStore.evalInstrStore` (the MIR-level step over the authority)
+and `stepStore` (the CLIF-level step) execute the same four memory
+operations with the same access discipline. The environments differ in
+the reference encoding: the MIR side binds `.loc id`, the CLIF side
+`.int id` (the ABI's i64 handle). The agreement lemma states both succeed
+with the same store and corresponding destinations. The one-byte-cell
+hypothesis ((layoutOf τ).2 = 1) makes the two allocate calls identical;
+the typed-cell slice generalizes it. -/
+
+/-- Allocation: both sides run the same `allocate`, so the stores agree
+and the destinations encode the same minted id (`.loc` on the MIR side,
+`.int` on the CLIF side). -/
+theorem agree_alloc (m : Memory) (env : Morph.MIR.Env) (env' : Env)
+    (dst : Nat) (cap : Capability) (τ : Typ)
+    (halign : (Morph.MIRStore.layoutOf τ).2 = 1) :
+    ∀ eM storeM eC storeC,
+      Morph.MIRStore.evalInstrStore m env (.alloc dst cap τ)
+        = some (eM, storeM) →
+      stepStore m env' (.refCreateCall dst (Morph.MIRStore.layoutOf τ).1)
+        = some (storeC, eC) →
+      storeM = storeC ∧
+        eM dst = some (.loc m.nextBlockId) ∧
+          eC dst = some (.int m.nextBlockId) := by
+  intro eM storeM eC storeC hM hC
+  simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq] at hM
+  rw [halign] at hM
+  simp only [stepStore, Option.some.injEq, Prod.mk.injEq] at hC
+  obtain ⟨rfl, rfl⟩ := hM
+  obtain ⟨rfl, rfl⟩ := hC
+  refine ⟨?_, ?_, ?_⟩
+  · simp [Morph.MIR.Env.update, Memory.allocate]
+  · simp [Morph.MIR.Env.update, Memory.allocate]
+  · rw [Env.set_same]
+    simp [Memory.allocate]
 
 end Morph.Clif
