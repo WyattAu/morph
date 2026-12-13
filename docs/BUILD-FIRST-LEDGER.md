@@ -1959,17 +1959,20 @@ member-for-member.
 
 ## Designed, parked: C6/C7 — the call fragment's argument extensions (2026-12-13)
 
-- **C7 (nested calls in argument position, M)**: `f (g x)` refuses today
-  (`lowerArgs` lowers via `lowerExpr`, which is app-free by design).
-  The design: `lowerArgs` grows the function-table parameter and an app
-  case — the nested call lowers to the callee's call instruction with
-  the result register as the argument. The single-level ceiling is
-  PRESERVED: the callee's own arguments stay app-free (`exprNoApp`),
-  so one level of nesting only. The ripple: `lowerArgs`'s signature
-  through `lowerCallStmts`'s five call sites and
-  `lowerArgs_noSentinel`'s statement (the nested call's instructions
-  are sentinel-free because the callee's name is `hnames`-checked).
-  The evidence: the differential corpus's row.
+- **C7 (nested calls in argument position, M)**: the DESUGAR approach
+  (the C5 pattern) beats the signature ripple: `lowerArgs` stays
+  untouched; `desugarNested` rewrites the call-typed arguments into
+  fresh `free:tmpN` bindings (the varDecl machinery lowers them), the
+  bindings precede the call, one level of nesting (`exprNoApp` on the
+  nested call's own arguments), and `lowerCallProg` consumes the
+  desugared main. The wired version's residual: `lowerCallProg_sound`
+  pins `lowerCallStmts … p.main` — the theorem needs the desugar's
+  identity lemma over a no-nested-calls predicate (the stmtNoPrint
+  programs do not constrain their call arguments' nesting, so the
+  predicate must be new and the theorem's hypothesis grows it) — the
+  Evidence.lean's pins (addProg/subProg) pass unchanged once the
+  desugar's order bug (the bindings after the call) was fixed. One
+  session: the identity lemma + the predicate + the corpus row.
 - **C6 (closures in argument position, L)**: `f (fn x -> body) y`
   refuses today. The design: the lam-argument lowers to a GENERATED
   MIR function (a synthesized name, the body's lowering via the
