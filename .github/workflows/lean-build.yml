@@ -18,10 +18,14 @@ on:
   # Hand-trigger for sprints with no watched-path change (YEAR1-SPRINTS rule 1).
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build Morph
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
     - name: Checkout repository
