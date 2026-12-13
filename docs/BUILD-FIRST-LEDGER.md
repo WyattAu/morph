@@ -1899,8 +1899,26 @@ accessor is the 6-fold AND's `.2.2.2.2.2`) needs the same mechanical
 extension the find slice did — plus the arity bound's growth (≤ 2 → ≤ 3
 in `builtinCall_some`/`callResolved`, the per-case arity proofs'). The
 wiring was applied and re-applied but the residual proof state (the
-varDecl emission lemma's if-chain) resisted the blind chase — the
-evasion reason needs a live compile-fix session.
+varDecl emission lemma's if-chain) resisted the blind chase. The
+second attempt's refined findings:
+
+* the Or-position arithmetic for the nine-member disjunction: member k
+  (k < 9) is `Or.inr^(k-1) (Or.inl rfl)`, the last member is
+  `Or.inr^8 rfl` — the find slice's committed shapes are the template
+  (its search case is the 8th member's exact form);
+* the per-case arity proofs close with `by simp` (the concrete lists
+  decide) once the statement's bound is `≤ 3`;
+* the varDecl emission lemma's residual after the six `if_neg`s: the
+  slice-if's TRUE branch survives as `(sliceHead ∧ 3) ∧ (the lowerArgs
+  match = some …)` — `simp at h` cannot refute it because the
+  negation's `¬(a ∧ b)` normalizes to the disjunction `¬a ∨ ¬b` and
+  simp does not case-split; the discharge is the explicit `absurd
+  h.1.1 hnp_vd.<the 6th member>` (the slice exclusion applied to the
+  surviving conjunction's first half).
+
+The remaining work is exactly one compile-fix session over
+`ClifLower.builtinCall_some` + the `Correct.lean` varDecl sites with
+those three facts; nothing else in the tree moves.
 
 The corpus case is ready: `slice "hello world" 6 11` → `world` (the
 string-return channel landed in the first C8 slice carries it). The
