@@ -29,3 +29,7 @@ builtin_concat.hum	abcd
 builtin_str.hum	42
 builtin_find.hum	6
 builtin_find_none.hum	-1
+branch_if.hum	1
+branch_match_bind.hum	1
+branch_match_wild.hum	20
+branch_if_value.hum	10

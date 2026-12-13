@@ -29,3 +29,6 @@ paren-call	paren_call.hum
 unary-minus	unary_minus.hum
 str-return	builtin_concat.hum,builtin_str.hum
 str-find	builtin_find.hum,builtin_find_none.hum
+branch-if	branch_if.hum
+branch-match	branch_match_bind.hum,branch_match_wild.hum
+branch-if-value	branch_if_value.hum

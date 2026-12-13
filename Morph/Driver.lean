@@ -310,11 +310,12 @@ def buildClif (src : String) : Outcome :=
                           | some text => .value text
                           | none => .unsupported
                               "codegen: the emitted call program is not renderable (unit-typed bodies, unslotted results)"
-              | some func =>
+              | some (Sum.inl func) =>
                   match Morph.Clif.Cfg.emitCfg func with
                   | some text => .value text
                   | none => .unsupported
                       "codegen: the CLIF block subset cannot encode this program (switch, non-leading phi, missing edge argument, bool constants)"
+              | some (Sum.inr msg) => .unsupported msg
           | some func =>
               match Morph.Codegen.emitClif func with
               | some text => .value text

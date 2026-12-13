@@ -1838,6 +1838,45 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Remaining C8: slices (the str substring builtin — the ABI and the
   corpus rows).
 
+## Landed: the identity-phi pass — if and match agree natively (the branch-native rows, 2026-12-13)
+
+- The defect: the if lowering's join merges the arms' values through a phi
+  per edge — faithful to the runner, but when an arm's value is the
+  incoming accumulator (the arms are assignments), the phi's sources name
+  the prologue's register 0, which the emitted text drops (the D-4
+  contract). The reader rejected the undefined operand and EVERY branch
+  program (if, while, match) failed natively.
+- `Morph/ClifPhiPass.lean`: the identity-phi pass — a run of leading phis
+  sharing a destination whose sources all name one register defines it on
+  every incoming path (a definitional no-op): the phi, its block
+  parameter, and its edge arguments drop, and every later use reads the
+  shared register. Sound because the lowering's registers are
+  single-assignment by construction (the supply threading); the collapse
+  propagates through enclosing merges via the threaded rename map (the
+  identity check runs on the RENAMED sources). Singleton runs do not
+  collapse (the undefined-edge semantics would change); the pass runs in
+  the ASSEMBLY order (the arms before their join) so an inner join's
+  collapse reaches the enclosing merge in time.
+- The fragment gate: a run whose sources MIX the prologue's register with
+  real registers is the unrepresentable merge — the pass refuses it
+  (`flushRun` → `none`, the wrapper's `Sum.inr`), with the boundary's own
+  message through the driver's `Sum` dispatch. The mixed-merge pins
+  (Tests/Driver's varDecl/assign goldens) updated from the broken
+  artifacts to the refusal, with the docstrings telling the whole story.
+- The desugar's boundaries tightened: the no-match fallthrough's value is
+  the entry accumulator (the runner's `unit` is unencodable — a program
+  observing it diverges and refuses at the emit gate), and a literal
+  scrutinee folds at compile time (the matched arm's body inline — the
+  `match_stmt` corpus case now takes the PROVED straight-line path).
+- The corpus: `branch_if.hum` (1), `branch_match_bind.hum` (1),
+  `branch_match_wild.hum` (20), `branch_if_value.hum` (10) — native
+  agreement; the `branch-if`/`branch-match`/`branch-if-value` features.
+- **Still blocked**: the while rows — the loop's unit value materializes
+  as dead `const unit` instructions (the exit and the body's value), which
+  the encoder refuses; the dead-unit-const elimination is its own slice.
+- Gates: 513 jobs exit 0, 0 sorries, 32/32 native, 40/40 corpus, 6/6 store
+  rows, 40/40 conformance (30 features).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

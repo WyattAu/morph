@@ -5,6 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 import Morph.HIRToMIRCore
 import Morph.HIRToMIRTotal
 import Morph.Proofs.Branch.Merge
+import Morph.ClifPhiPass
 import Morph.Proofs.Branch.LoopAlloc
 
 /-!
@@ -317,16 +318,19 @@ def lowerStmtsCFG (bId : MIR.BlockId) (cont : Option MIR.BlockId)
                                      next := lr.next }
   | _ :: _ => none
 
+-- The nested-if chain over the match arms (C5): one comparison per
+-- literal arm, and a wildcard or binder arm terminates the chain (they
+-- match unconditionally — the binder's assign prefix performs the
+-- runner's binding), so the arms after one are unreachable and drop.
+-- The innermost `else` is empty: the runner's no-match value is `unit`,
+-- which the CLIF subset cannot carry, so the fallthrough's value is the
+-- entry accumulator instead — the boundary the corpora document (a
+-- program observing the no-match value diverges and refuses at the emit
+-- gate).
 mutual
-/-- The nested-if chain over the match arms (C5): one comparison per
-literal arm, and a wildcard or binder arm terminates the chain (they
-match unconditionally — the binder's assign prefix performs the
-runner's binding), so the arms after one are unreachable and drop. The
-innermost `else` carries the runner's no-match value (`unit`, as one
-`exprStmt`). -/
 def matchIfChain (s : HIR.Expr) :
     List (HIR.Pattern × List HIR.Stmt) → Option (List HIR.Stmt)
-  | [] => some [HIR.Stmt.exprStmt (.lit .unit)]
+  | [] => some []
   | (HIR.Pattern.lit v, body) :: rest =>
       match matchIfChain s rest with
       | none => none
@@ -356,6 +360,22 @@ def desugarMatchStmts : List HIR.Stmt → List HIR.Stmt
   | .ifStmt c t e :: rest =>
       .ifStmt c (desugarMatchStmts t) (desugarMatchStmts e) ::
         desugarMatchStmts rest
+  | .matchStmt (.lit v) arms :: rest =>
+      -- the literal scrutinee: the match resolves at compile time — the
+      -- first arm whose pattern matches the literal (the wildcard always
+      -- does), its body inline; no arm matching leaves nothing (the
+      -- runner's no-match value is `unit`, which the CLIF subset cannot
+      -- carry — the boundary the corpora document)
+      match arms with
+      | [] => desugarMatchStmts rest
+      | (HIR.Pattern.lit v', body) :: rest' =>
+          if v == v' then desugarMatchStmts body ++ desugarMatchStmts rest
+          else desugarMatchStmts (.matchStmt (.lit v) rest' :: rest)
+      | (HIR.Pattern.wildcard, body) :: _ =>
+          desugarMatchStmts body ++ desugarMatchStmts rest
+      | (HIR.Pattern.var x, body) :: _ =>
+          HIR.Stmt.assign x (.lit v) :: (desugarMatchStmts body ++
+            desugarMatchStmts rest)
   | .matchStmt s arms :: rest =>
       match matchIfChain s arms with
       | none => [HIR.Stmt.nop]
@@ -376,10 +396,29 @@ def lowerProgramCFG (prog : HIR.Program) : Option Func := do
 `matchStmt` constructor), so there the desugar is the identity; the
 desugared wrapper's own evidence is the differential corpus, the same
 class as the frontend desugar itself. -/
-def lowerProgramCFGDesugared (prog : HIR.Program) : Option Func := do
+def lowerProgramCFGDesugared (prog : HIR.Program) :
+    Option (Sum Func String) := do
   let L ← lowerStmtsCFG 0 none false [] 1 1 0 false none
     (desugarMatchStmts prog.stmts)
-  some ⟨"main", [], ⟨0, .const 0 .unit :: L.instrs, L.term⟩ :: L.blocks.reverse,
-    0, .unitType⟩
+  -- the identity-phi pass runs in the ASSEMBLY order (the arms before
+  -- their join), so an inner join's collapse reaches the enclosing
+  -- merge's sources; the reversal is the emission's cosmetic order.
+  let f0 : Func :=
+    ⟨"main", [], ⟨0, .const 0 .unit :: L.instrs, L.term⟩ :: L.blocks,
+      0, .unitType⟩
+  -- `inr` = the unrepresentable merge (the arms' values mix the
+  -- prologue's unit with real registers); the fragment gate, documented
+  -- in the pass. The lowering's own `none` stays `none` (the call
+  -- fragment's fallback, the historic chain).
+  match Morph.ClifPhiPass.dropIdentityPhis f0 with
+  | none =>
+      some (Sum.inr
+        "codegen: the branch fragment cannot encode this program (an if or match whose value mixes the entry accumulator with real registers — the merge is unrepresentable in the text)")
+  | some f =>
+      -- the emission's order: the entry first, the rest reversed (the
+      -- historic shape; the entry's position is not the pass's to move)
+      match f.blocks with
+      | entry :: rest => some (Sum.inl { f with blocks := entry :: rest.reverse })
+      | [] => some (Sum.inl f)
 
 end Morph.HIRToMIRCorrect
