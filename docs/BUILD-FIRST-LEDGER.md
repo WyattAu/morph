@@ -1880,6 +1880,33 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 578 jobs exit 0, 0 sorries, 33/33 native, 41/41 corpus, 6/6 store
   rows, 41/41 conformance (31 features).
 
+## Attempted, parked: the slice builtin (C8's third slice, 2026-12-13)
+
+The slice's wiring is the find pattern plus one new shape: a
+THREE-actual builtin (`slice s from to` — the UTF-8 byte range). The
+design is settled: the runner's `sliceStep` (the drop/take byte range,
+`String.fromUTF8!` on the reconstructed bytes), the runtime's
+`morph_str_slice` (the clamp + the copy), the call fragment's
+three-actual case, and the inference's three-actual arm
+(string/int/int — `inferBody` and `substPrintCalls` both grew it).
+
+What blocks the landing: the builtin family's DISJUNCTION grew a ninth
+member, and its proof chain (`ClifLower.builtinCall_some`'s case walk,
+`callResolved`'s arity, `ClifEmit`'s allI64 gate's call case,
+`ClifCfgEncode`, and `Correct.lean`'s varDecl emission-lemma sites —
+`stmtNoPrint`'s varDecl case grew the slice exclusion, its negation
+accessor is the 6-fold AND's `.2.2.2.2.2`) needs the same mechanical
+extension the find slice did — plus the arity bound's growth (≤ 2 → ≤ 3
+in `builtinCall_some`/`callResolved`, the per-case arity proofs'). The
+wiring was applied and re-applied but the residual proof state (the
+varDecl emission lemma's if-chain) resisted the blind chase — the
+evasion reason needs a live compile-fix session.
+
+The corpus case is ready: `slice "hello world" 6 11` → `world` (the
+string-return channel landed in the first C8 slice carries it). The
+find slice's committed state is the template: copy its commit's shape
+member-for-member.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
