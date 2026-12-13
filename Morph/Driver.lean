@@ -291,7 +291,7 @@ def buildClif (src : String) : Outcome :=
               -- proved Stage B path (`lowerProgram` + `emitClif`); only the
               -- branching one takes this branch, and its text is checked by
               -- C6's native rows until C4b's theorem lands.
-              match Morph.HIRToMIRCorrect.lowerProgramCFG hprog with
+              match Morph.HIRToMIRCorrect.lowerProgramCFGDesugared hprog with
               | none =>
                   -- Stage C item C8 / build-first item 1: the call fragment.
                   -- Top-level `fn` declarations become the function table,

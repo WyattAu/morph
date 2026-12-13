@@ -172,6 +172,44 @@ example : runProgram "let x = 5; x * x" "" == .value "25" := by native_decide
 example : runProgram "let x = 1; x = x + 10; x" "" == .value "11" := by
   native_decide
 
+/-! ## Statement-level `match` (C5)
+
+The runner picks the first arm whose pattern matches (`matchPat`), binds
+the pattern's variables, and the arm's rebindings escape (the runner's
+environment); the match's value is the taken arm's last value — or
+`unit` when no arm matches. The codegen lowers it through the desugar
+(`lowerProgramCFGDesugared`) into nested `if`s; these pins hold the
+oracle side and the build's acceptance. -/
+example : runProgram "let y = 5; match 1 { case 1 => { y = 1; } } y" ""
+    == .value "1" := by
+  native_decide
+
+-- The taken arm's rebindings escape: the join merges them (the if's
+-- machinery), so the final `y` reads the assigned value.
+example : runProgram "let x = 2; let y = 0; match x { case 1 => { y = 10; } case 2 => { y = 20; } case _ => { y = 30; } } y" ""
+    == .value "20" := by
+  native_decide
+
+-- No matching arm: the runner's value is `unit` and the bindings never
+-- happened — the fallthrough continues with the entry environment.
+example : runProgram "let x = 7; let y = 0; match x { case 1 => { y = 10; } case 2 => { y = 20; } } y" ""
+    == .value "0" := by
+  native_decide
+
+-- A binder arm binds positionally from `matchPat` (the same convention
+-- as expression-`match_`).
+example : runProgram "let x = 3; match x { case 1 => { 10 } case y => { y + 20 } }" ""
+    == .value "23" := by
+  native_decide
+
+-- The desugared CFG lowering accepts wildcard-covered match programs.
+-- A match *without* a wildcard arms its no-match fallthrough with the
+-- runner's `unit` value, which the CLIF subset cannot encode (the emit
+-- gate refuses) — the fragment for native rows is wildcard-covered
+-- matches, pending the branch-native rows.
+example : isValue (buildClif "let x = 2; let y = 0; match x { case 1 => { y = 10; } case 2 => { y = 20; } case _ => { y = 30; } } y") := by
+  native_decide
+
 -- A `while` loop whose body declares; the environment threads per iteration.
 example :
     runProgram "let a = 0; let i = 0; while (i < 5) { let a = a + i; let i = i + 1; }; a" ""

@@ -317,10 +317,68 @@ def lowerStmtsCFG (bId : MIR.BlockId) (cont : Option MIR.BlockId)
                                      next := lr.next }
   | _ :: _ => none
 
+mutual
+/-- The nested-if chain over the match arms (C5): one comparison per
+literal arm, and a wildcard or binder arm terminates the chain (they
+match unconditionally — the binder's assign prefix performs the
+runner's binding), so the arms after one are unreachable and drop. The
+innermost `else` carries the runner's no-match value (`unit`, as one
+`exprStmt`). -/
+def matchIfChain (s : HIR.Expr) :
+    List (HIR.Pattern × List HIR.Stmt) → Option (List HIR.Stmt)
+  | [] => some [HIR.Stmt.exprStmt (.lit .unit)]
+  | (HIR.Pattern.lit v, body) :: rest =>
+      match matchIfChain s rest with
+      | none => none
+      | some tail =>
+          some [HIR.Stmt.ifStmt (.binop .eq s (.lit v))
+            (desugarMatchStmts body) tail]
+  | (HIR.Pattern.wildcard, body) :: _ => desugarMatchStmts body
+  | (HIR.Pattern.var x, body) :: _ =>
+      some (.assign x s :: desugarMatchStmts body)
+
+/-- Desugar statement-level `match` into nested `if`s (C5). The if
+lowering already proved exactly the semantics the runner gives the
+match: the taken arm's rebindings merge at the join, and the join's phi
+carries the taken arm's value — or `unit` when no arm matches. -/
+def desugarMatchStmts : List HIR.Stmt → List HIR.Stmt
+  | [] => []
+  | .nop :: rest => .nop :: desugarMatchStmts rest
+  | .exprStmt e :: rest => .exprStmt e :: desugarMatchStmts rest
+  | .varDecl id τ e :: rest =>
+      .varDecl id τ e :: desugarMatchStmts rest
+  | .assign id e :: rest => .assign id e :: desugarMatchStmts rest
+  | .returnStmt e :: rest => .returnStmt e :: desugarMatchStmts rest
+  | .break :: rest => .break :: desugarMatchStmts rest
+  | .continue :: rest => .continue :: desugarMatchStmts rest
+  | .whileLoop c body :: rest =>
+      .whileLoop c (desugarMatchStmts body) :: desugarMatchStmts rest
+  | .ifStmt c t e :: rest =>
+      .ifStmt c (desugarMatchStmts t) (desugarMatchStmts e) ::
+        desugarMatchStmts rest
+  | .matchStmt s arms :: rest =>
+      match matchIfChain s arms with
+      | none => [HIR.Stmt.nop]
+      | some chain => chain ++ desugarMatchStmts rest
+
+end
+
 /-- Lower a program to a MIR CFG. Register 0 is the unit prologue (as in
 `lowerProgram`), block 0 is the entry, and the arms' blocks start at 1. -/
 def lowerProgramCFG (prog : HIR.Program) : Option Func := do
   let L ← lowerStmtsCFG 0 none false [] 1 1 0 false none prog.stmts
+  some ⟨"main", [], ⟨0, .const 0 .unit :: L.instrs, L.term⟩ :: L.blocks.reverse,
+    0, .unitType⟩
+
+/-- The CFG lowering with statement-level `match` desugared into nested
+`if`s (C5). `lowerProgramCFG_correct` pins the C3 fragment through
+`lowerProgramCFG` — whose fragment is match-free (`BranchStmts` has no
+`matchStmt` constructor), so there the desugar is the identity; the
+desugared wrapper's own evidence is the differential corpus, the same
+class as the frontend desugar itself. -/
+def lowerProgramCFGDesugared (prog : HIR.Program) : Option Func := do
+  let L ← lowerStmtsCFG 0 none false [] 1 1 0 false none
+    (desugarMatchStmts prog.stmts)
   some ⟨"main", [], ⟨0, .const 0 .unit :: L.instrs, L.term⟩ :: L.blocks.reverse,
     0, .unitType⟩
 

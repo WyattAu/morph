@@ -1744,6 +1744,42 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 512 jobs exit 0 (the test module in the build graph), 0 sorries,
   24/24 native, 33/33 corpus, 6/6 store rows, 33/33 conformance.
 
+## Landed: statement-level `match` lowers (C5, 2026-12-13)
+
+- `Morph/HIRToMIRLower.lean`: the match desugar — `matchIfChain` and
+  `desugarMatchStmts` in a structural mutual block. One comparison per
+  literal arm (`binop eq` — the same equality `matchPat` applies), a
+  wildcard or binder arm terminates the chain (they match
+  unconditionally, so the arms after one are unreachable and drop), the
+  binder's assign prefix performs the runner's binding, and the
+  innermost `else` carries the runner's no-match value (`unit`, as one
+  `exprStmt`). The if lowering already proved exactly the semantics the
+  runner gives the match: the taken arm's rebindings merge at the join
+  and the join's phi carries the taken arm's value.
+- `lowerProgramCFGDesugared`: the driver's CFG entry consumes the
+  desugared statements. `lowerProgramCFG` is untouched —
+  `lowerProgramCFG_correct` keeps pinning the C3 fragment through it
+  (whose `BranchStmts` fragment is match-free, so there the desugar is
+  the identity); the wrapper's own evidence is the differential corpus,
+  the same class as the frontend desugar.
+- The reject pin graduates: `match_stmt.hum` now builds (it was waiting
+  for C5); its acceptance and oracle values are pinned in
+  `Morph/Tests/Driver.lean` — the taken arm's rebindings escape (20), the
+  no-match fallthrough continues with the entry environment (0), a binder
+  arm binds positionally (23), and the wildcard-covered program builds.
+- **Fragment boundary (native rows)**: a match without a wildcard arms
+  its no-match fallthrough with the runner's `unit` value, which the CLIF
+  subset cannot encode — the emission fragment is wildcard-covered
+  matches. AND: the branch path's native rows are blocked by a
+  **pre-existing defect** — the if's value phi references the dropped
+  prologue register (`v0`) whenever an arm's value is the incoming
+  accumulator (`morph-clif: undefined operand value v0`; pure `if`
+  programs fail natively the same way, match or not). The branch-native
+  differential (if/while/match) is its own slice: the value phi must
+  materialize or the arms must deliver their values.
+- Gates: 512 jobs exit 0, 0 sorries, 24/24 native, 32/32 corpus (the
+  graduated reject), 6/6 store rows, 32/32 conformance.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
