@@ -32,3 +32,4 @@ str-find	builtin_find.hum,builtin_find_none.hum
 branch-if	branch_if.hum
 branch-match	branch_match_bind.hum,branch_match_wild.hum
 branch-if-value	branch_if_value.hum
+branch-while	branch_while.hum

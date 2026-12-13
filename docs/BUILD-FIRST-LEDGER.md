@@ -1871,11 +1871,14 @@ some f → f.name = fid`) is the only supporting fact needed.
 - The corpus: `branch_if.hum` (1), `branch_match_bind.hum` (1),
   `branch_match_wild.hum` (20), `branch_if_value.hum` (10) — native
   agreement; the `branch-if`/`branch-match`/`branch-if-value` features.
-- **Still blocked**: the while rows — the loop's unit value materializes
-  as dead `const unit` instructions (the exit and the body's value), which
-  the encoder refuses; the dead-unit-const elimination is its own slice.
-- Gates: 513 jobs exit 0, 0 sorries, 32/32 native, 40/40 corpus, 6/6 store
-  rows, 40/40 conformance (30 features).
+- **The while rows too**: the loop's unit value materialized as dead
+  `const unit` instructions (the exit's and the body's accumulator), which
+  the encoder refuses outright — `dropDeadUnitConsts` drops a unit
+  constant whose register is read nowhere in the function (sound
+  unconditionally: a never-read definition cannot change any execution),
+  and the while corpus row agrees natively (`branch_while.hum`, 3).
+- Gates: 578 jobs exit 0, 0 sorries, 33/33 native, 41/41 corpus, 6/6 store
+  rows, 41/41 conformance (31 features).
 
 ## Also open
 

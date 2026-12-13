@@ -410,7 +410,8 @@ def lowerProgramCFGDesugared (prog : HIR.Program) :
   -- prologue's unit with real registers); the fragment gate, documented
   -- in the pass. The lowering's own `none` stays `none` (the call
   -- fragment's fallback, the historic chain).
-  match Morph.ClifPhiPass.dropIdentityPhis f0 with
+  match Morph.ClifPhiPass.dropDeadUnitConsts <$>
+    Morph.ClifPhiPass.dropIdentityPhis f0 with
   | none =>
       some (Sum.inr
         "codegen: the branch fragment cannot encode this program (an if or match whose value mixes the entry accumulator with real registers — the merge is unrepresentable in the text)")

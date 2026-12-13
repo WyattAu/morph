@@ -168,4 +168,30 @@ def dropIdentityPhis (f : Func) : Option Func :=
         | some (b', m') => some (blocks ++ [b'], m')) (some ([], [])) |>
     (fun o => o.map fun (blocks, _) => { f with blocks := blocks })
 
+/-- The registers a terminator reads. -/
+def termReads : Terminator → List ValId
+  | .return_ src => [src]
+  | .branch c _ _ => [c]
+  | .switch scrut _ _ => [scrut]
+  | _ => []
+
+/-- The dead-unit-const pass: a `const dst (.unit)` whose register is
+read nowhere in the function drops. The while's value is the runner's
+`unit`, which the text cannot carry; the consts materializing it are
+dead when nothing reads them (the rest overwrites the accumulator). The
+drop is sound unconditionally: a never-read definition cannot change
+any execution, and the encoder refuses the unit constant outright. -/
+def dropDeadUnitConsts (f : Func) : Func :=
+  let used :=
+    f.blocks.flatMap fun b =>
+      (b.instrs.flatMap MIR.usesOf ++ termReads b.terminator)
+  let strip (b : Block) : Block :=
+    ⟨b.id,
+      b.instrs.filter fun i =>
+        match i with
+        | .const dst (.unit) => used.contains dst
+        | _ => true,
+      b.terminator⟩
+  { f with blocks := f.blocks.map strip }
+
 end Morph.ClifPhiPass
