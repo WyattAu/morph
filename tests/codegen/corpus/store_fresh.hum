@@ -1,0 +1,2 @@
+let r = refCreate 1 iso int;
+refLoad r

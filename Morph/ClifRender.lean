@@ -485,7 +485,13 @@ def Instr.text : Instr → String
         String.intercalate ", " (args.map (fun a => "v" ++ toString a)) ++
         ")" ++ retSuffix ret
   | .refCreateCall d size =>
-      "  v" ++ toString d ++ " = call %morph_ref_create(v" ++ toString size ++ ")"
+      -- The immediates (the allocation size, the capability code) are
+      -- immediates in the model (`stepStore`), so the text carries them as
+      -- the dedicated keyword lines — the same grammar `tokOf` speaks —
+      -- not as register arguments (cranelift's call operands are values;
+      -- the trusted driver materializes the immediate into a fresh
+      -- register and emits the call the model describes).
+      "  refcreate v" ++ toString d ++ ", " ++ toString size
   | .refLoadCall d loc =>
       "  v" ++ toString d ++ " = call %morph_ref_load(v" ++ toString loc ++ ", 0)"
   | .refStoreCall loc src =>
@@ -493,8 +499,8 @@ def Instr.text : Instr → String
   | .refFreeCall loc =>
       "  call %morph_ref_free(v" ++ toString loc ++ ")"
   | .refCastCall d loc cap =>
-      "  v" ++ toString d ++ " = call %morph_ref_cast(v" ++ toString loc ++
-        ", " ++ toString cap ++ ")"
+      "  refcast v" ++ toString d ++ ", v" ++ toString loc ++ ", " ++
+        toString cap
 
 /-- Top-level declarations live in HIRLower's `free:` namespace; the ABI names
 functions the way the source spelled them. -/
@@ -546,6 +552,14 @@ def callDeclText (i : Nat) (fn : String) (args : List ValId) (ret : Typ) : Strin
      | t => " -> " ++ t) ++ "\n" ++
   "    fn" ++ toString i ++ " = %" ++ abiName fn ++ " sig" ++ toString i ++ "\n"
 
+/-- The sig/fn declaration pair for one memory call (ADR-043). The store
+builtins all take i64s and return an i64 (refusal codes are values, the
+error channel's encoding); the driver's existing `= %name` rewrite maps
+the reference onto the runtime symbol, exactly like a user callee's. -/
+def memCallDeclText (i : Nat) (fn : String) (params : String) : String :=
+  "    sig" ++ toString i ++ " = " ++ params ++ " -> i64\n" ++
+    "    fn" ++ toString i ++ " = %" ++ fn ++ " sig" ++ toString i ++ "\n"
+
 /-- The byte length of a materialization's stack slot: the payload
 padded up to a whole 8-byte word, minimum one word (an empty `print ""`
 still gets a slot the runtime reads zero bytes from). -/
@@ -594,12 +608,50 @@ def slotDelta : Instr → Nat
   | .constBytes _ _ => 1
   | _ => 0
 
+/-- How many materialization registers one instruction consumes: the
+immediate-carrying memory ops each need one (cranelift's call operands
+are values — the size, the offset zero, the capability code materialize
+into a register first). -/
+def tmpDelta : Instr → Nat
+  | .refCreateCall .. => 1
+  | .refLoadCall .. => 1
+  | .refStoreCall .. => 2  -- the offset zero + the dropped status register
+  | .refFreeCall .. => 1   -- the dropped status register
+  | .refCastCall .. => 1
+  | _ => 0
 
-/-- The body line for one instruction, given its call index. A call whose
-declared result occupies no slot is an effect-only call: no result
-register, no `=` — exactly the form the reader accepts for a
-no-return signature. -/
-def instrLine (i k : Nat) (ins : Instr) : String :=
+/-- The largest register one instruction names. -/
+def instrMaxReg : Instr → Nat
+  | .iconst d _ => d
+  | .iadd d _ _ => d
+  | .isub d _ _ => d
+  | .imul d _ _ => d
+  | .icmp d _ _ _ => d
+  | .band d _ _ => d
+  | .bor d _ _ => d
+  | .bnot d _ => d
+  | .ishl d _ _ => d
+  | .sshr d _ _ => d
+  | .constBytes d _ => d
+  | .call d _ args _ => args.foldl (fun a r => Nat.max a r) d
+  | .refCreateCall d _ => d
+  | .refLoadCall d l => Nat.max d l
+  | .refStoreCall l s => Nat.max l s
+  | .refFreeCall l => l
+  | .refCastCall d l _ => Nat.max d (Nat.max l l)
+
+/-- The largest register a body names; the materialization registers
+allocate above it, so they can never collide with a lowered one. -/
+def maxReg : List Instr → Nat
+  | [] => 0
+  | i :: rest => Nat.max (instrMaxReg i) (maxReg rest)
+
+
+/-- The body line for one instruction, given its call index, its stack-slot
+index, and its materialization-register base. A call whose declared
+result occupies no slot is an effect-only call: no result register, no
+`=` — exactly the form the reader accepts for a no-return signature. -/
+def instrLine (i k t : Nat) (ins : Instr) : String :=
   match ins with
   | .constBytes d p =>
       "  v" ++ toString d ++ " = stack_addr.i64 ss" ++ toString k ++ "\n" ++
@@ -609,23 +661,63 @@ def instrLine (i k : Nat) (ins : Instr) : String :=
         | some _ => "  v" ++ toString d ++ " = call fn" ++ toString i
         | none => "  call fn" ++ toString i
       lhs ++ "(" ++ String.intercalate ", " (args.map fun a => "v" ++ toString a) ++ ")"
+  -- ADR-043: the memory calls materialize their immediate first (the
+  -- allocation size, the offset zero, the capability code), then call the
+  -- runtime symbol through its fn reference — the form the reader accepts.
+  | .refCreateCall d size =>
+      "  v" ++ toString t ++ " = iconst.i64 " ++ toString size ++ "\n" ++
+        "  v" ++ toString d ++ " = call fn" ++ toString i ++
+          "(v" ++ toString t ++ ")"
+  | .refLoadCall d loc =>
+      "  v" ++ toString t ++ " = iconst.i64 0\n" ++
+        "  v" ++ toString d ++ " = call fn" ++ toString i ++
+          "(v" ++ toString loc ++ ", v" ++ toString t ++ ")"
+  | .refStoreCall loc src =>
+      -- The store's status code is dropped in the model (effect-only), so
+      -- the text binds it to a throwaway register: the signature returns
+      -- i64, and the reader requires a result for one.
+      "  v" ++ toString t ++ " = iconst.i64 0\n" ++
+        "  v" ++ toString (t + 1) ++ " = call fn" ++ toString i ++
+          "(v" ++ toString loc ++ ", v" ++ toString t ++ ", v" ++ toString src ++ ")"
+  | .refFreeCall loc =>
+      "  v" ++ toString t ++ " = call fn" ++ toString i ++ "(v" ++ toString loc ++ ")"
+  | .refCastCall d loc cap =>
+      "  v" ++ toString t ++ " = iconst.i64 " ++ toString cap ++ "\n" ++
+        "  v" ++ toString d ++ " = call fn" ++ toString i ++
+          "(v" ++ toString loc ++ ", v" ++ toString t ++ ")"
   | ins => Instr.text ins
 
-/-- Calls advance the per-function call counter by one. -/
+/-- Calls advance the per-function call counter by one; the memory calls
+consume an index each (their sig/fn declarations render like a call's). -/
 def callDelta : Instr → Nat
   | .call _ _ _ _ => 1
+  | .refCreateCall .. => 1
+  | .refLoadCall .. => 1
+  | .refStoreCall .. => 1
+  | .refFreeCall .. => 1
+  | .refCastCall .. => 1
   | _ => 0
 
-def bodyText : Nat → Nat → List Instr → String
-  | _, _, [] => ""
-  | i, k, ins :: rest =>
-      instrLine i k ins ++ "\n" ++
-        bodyText (i + callDelta ins) (k + slotDelta ins) rest
+def bodyText : Nat → Nat → Nat → List Instr → String
+  | _, _, _, [] => ""
+  | i, k, t, ins :: rest =>
+      instrLine i k t ins ++ "\n" ++
+        bodyText (i + callDelta ins) (k + slotDelta ins) (t + tmpDelta ins) rest
 
 def callDeclTexts : Nat → List Instr → String
   | _, [] => ""
   | i, .call _ fn args ret :: rest =>
       callDeclText i fn args ret ++ callDeclTexts (i + 1) rest
+  | i, .refCreateCall _ _ :: rest =>
+      memCallDeclText i "morph_ref_create" "(i64)" ++ callDeclTexts (i + 1) rest
+  | i, .refLoadCall _ _ :: rest =>
+      memCallDeclText i "morph_ref_load" "(i64, i64)" ++ callDeclTexts (i + 1) rest
+  | i, .refStoreCall _ _ :: rest =>
+      memCallDeclText i "morph_ref_store" "(i64, i64, i64)" ++ callDeclTexts (i + 1) rest
+  | i, .refFreeCall _ :: rest =>
+      memCallDeclText i "morph_ref_free" "(i64)" ++ callDeclTexts (i + 1) rest
+  | i, .refCastCall _ _ _ :: rest =>
+      memCallDeclText i "morph_ref_cast" "(i64, i64)" ++ callDeclTexts (i + 1) rest
   | i, _ :: rest => callDeclTexts i rest
 
 /-- Named rendering (D-7 option C, slice D1): the header names the
@@ -638,7 +730,7 @@ def renderFuncFor (name : String) (ret : Typ) (f : Func) : String :=
     callDeclTexts 0 f.instrs ++
     slotDeclsTexts 0 f.instrs ++
     "block0" ++ blockParams f.params ++ ":\n" ++
-    bodyText 0 0 f.instrs ++
+    bodyText 0 0 (maxReg f.instrs + 1) f.instrs ++
     "  return v" ++ toString f.retSrc ++ "\n}\n"
 
 /-- The historic renderer is the `main`/`intType` case. -/

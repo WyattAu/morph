@@ -9,6 +9,7 @@ import Morph.Frontend.HIRLower
 import Morph.Frontend.HIRInterp
 import Morph.Frontend.DocComment
 import Morph.StoreEval
+import Morph.StoreLower
 import Morph.TypeChecker
 import Morph.ClifEmit
 import Morph.HIRFunc
@@ -94,45 +95,6 @@ def checkSource (src : String) : Outcome :=
     | none => .typeError (Morph.TypeChecker.formatTypeError [] [] e .unitType)
   | .error errs => .parseFailed (renderErrors errs)
 
-/-- The surface-to-AST desugaring for the five ref forms (ADR-043):
-the parser produces `app (fvar "refCreate") [size, cap, typ]` — the store
-evaluator expects `.refCreate size cap typ`. The capability and type
-arguments are surface fvars that map to the AST's direct values. -/
-def capOfFvar : Expr → Option Capability
-  | .fvar "iso" => some .iso
-  | .fvar "val" => some .val
-  | .fvar "ref" => some .ref
-  | _ => none
-
-def typOfFvar : Expr → Option Typ
-  | .fvar "int" => some .intType
-  | .fvar "bool" => some .boolType
-  | .fvar "string" => some .stringType
-  | _ => none
-
-def desugarRef : Expr → Expr
-  | .app (.fvar "refCreate") [size, cap, typ] =>
-      match capOfFvar cap, typOfFvar typ with
-      | some c, some t => .refCreate (desugarRef size) c t
-      | _, _ => .app (.fvar "refCreate") [desugarRef size, cap, typ]
-  | .app (.fvar "refLoad") [loc] => .refLoad (desugarRef loc)
-  | .app (.fvar "refStore") [loc, val, typ] =>
-      match typOfFvar typ with
-      | some t => .refStore (desugarRef loc) (desugarRef val) t
-      | none => .app (.fvar "refStore") [desugarRef loc, desugarRef val, typ]
-  | .app (.fvar "refFree") [loc] => .refFree (desugarRef loc)
-  | .app (.fvar "refCast") [loc, cap] =>
-      match capOfFvar cap with
-      | some c => .refCast (desugarRef loc) c
-      | none => .app (.fvar "refCast") [desugarRef loc, cap]
-  | .app f args => .app (desugarRef f) (args.map desugarRef)
-  | .binop op a b => .binop op (desugarRef a) (desugarRef b)
-  | .unop op a => .unop op (desugarRef a)
-  | .let_ init body => .let_ (desugarRef init) (desugarRef body)
-  | .ifThenElse c t f =>
-      .ifThenElse (desugarRef c) (desugarRef t) (desugarRef f)
-  | e => e
-
 /-- **The store runner** (ADR-043's surface half): evaluate each statement's
 expression through `evalStore` (for ref-bearing expressions) or `eval`
 (for pure ones), threading the store and the environment. The sequence's
@@ -152,21 +114,21 @@ def runProgramStore (src : String) : Outcome :=
             | some v => some (v, store)
             | none => some (.lit .unit, store)
         | .exprStmt e :: rest =>
-            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (Morph.StoreLower.desugarRef e) with
             | some (v, store') => go store' env rest (some v)
             | none => none
         | .varDecl x _ init :: rest =>
-            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef init) with
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (Morph.StoreLower.desugarRef init) with
             | some (v, store') =>
                 go store' ((x.name, v) :: env) rest (some v)
             | none => none
         | .assign x e :: rest =>
-            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (Morph.StoreLower.desugarRef e) with
             | some (v, store') =>
                 go store' (Morph.Interp.updateBinding env x.name v) rest (some v)
             | none => none
         | .returnStmt e :: _ =>
-            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (desugarRef e) with
+            match Morph.StoreEval.evalStore 512 store (Morph.Interp.ctxOf env) (Morph.StoreLower.desugarRef e) with
             | some (v, store') => some (v, store')
             | none => none
         | _ :: rest => go store env rest acc
@@ -302,6 +264,21 @@ def buildClif (src : String) : Outcome :=
   match Morph.Frontend.parseProgram src with
   | .error errs => .parseFailed (renderErrors errs)
   | .ok prog =>
+      -- ADR-043 slice 5: the store fragment. Ref-bearing programs lower
+      -- AST→MIR directly (HIR has no ref constructors); the evidence is
+      -- the store corpus's native agreement. Programs without ref forms
+      -- keep the proved Stage-B path's provenance below.
+      let dprog := Morph.StoreLower.desugarProg prog
+      if Morph.StoreLower.progHasRef dprog then
+        match Morph.StoreLower.lowerProgram dprog with
+        | none => .unsupported
+            "codegen: program is outside the store fragment (straight-line let/assign/expression statements over int and the ref forms; no casts)"
+        | some mfunc =>
+            match Morph.Codegen.emitClif mfunc with
+            | some text => .value text
+            | none => .unsupported
+                "codegen: the store fragment cannot encode this program (int literals and arithmetic, the five ref forms; effect-only program values refuse the print gate)"
+      else
       match Morph.Frontend.HIRLower.toHIRProgram prog with
       | none => .unsupported
           "codegen: program leaves the HIR fragment (stage B compiles first-order let/assign/return programs only)"

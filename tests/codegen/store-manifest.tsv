@@ -1,0 +1,8 @@
+# ADR-043 slice 5: the store corpus's native differential.
+# Columns: file<TAB>expected output — both `morph run --store` (the Lean
+# oracle, evalStore over the Memory authority) and the compiled artifact's
+# `morph_ref_*` calls must produce it.
+store_roundtrip.hum	42
+store_fresh.hum	0
+store_arith.hum	6
+store_alias.hum	5

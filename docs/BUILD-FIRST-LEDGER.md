@@ -1630,6 +1630,47 @@ some f → f.name = fid`) is the only supporting fact needed.
   evaluator ✓ (the first store program that runs through the Lean runner).
 - Gates: 510 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus.
 
+## Landed: the store corpus's native agreement — C1's differential closes (ADR-043 slice 5, 2026-12-13)
+
+- `Morph/StoreLower.lean`: the store fragment's AST→MIR front half —
+  straight-line let/assign/expression statements over int literals,
+  int arithmetic (the shared `toBinOp`/`toUnOp` mappings), and the five
+  ref forms (HIR has no ref constructors, so this bypasses the HIR path;
+  its evidence is the differential, exactly like the rest of the
+  frontend). Register convention: a compound instruction's dst is the
+  next free register after its operands (HIRToMIR's), so no dst collides
+  with an operand register; effect-only forms (`refStore`/`refFree`)
+  value at register 0 — the oracle's unit, refused by `emitBlock` exactly
+  like the D-4 gate refuses an unprintable program value.
+- The ref-form detection is head-position only — the same fragment the
+  oracle's `evalStore` accepts (a non-ref head falls to the pure
+  evaluator, which cannot see the store), so `Driver.buildClif` gates on
+  `progHasRef` and programs without ref forms keep the proved Stage-B
+  path's provenance.
+- `Morph/ClifRender.lean`: the memory calls join the named-rendering
+  machinery — sig/fn declarations (`memCallDeclText`, all-i64 store
+  builtins), call-index advancement (`callDelta`), and the immediate
+  materialization: cranelift's call operands are values, so each
+  immediate (the allocation size, the offset zero, the capability code,
+  and the dropped status register) binds a fresh register allocated above
+  `maxReg` of the body (`tmpDelta`/`instrMaxReg`/`maxReg` threaded through
+  `bodyText`). The effect-only store/free calls bind their dropped status
+  code to a throwaway register (the signature returns i64; the reader
+  requires a result for one). The text matches the ABI: the driver's
+  existing `= %name` rewrite maps the fn references onto the runtime
+  symbols, no new driver logic.
+- `Morph/Driver.lean`: the store branch in `buildClif` (the desugared
+  program, gated on `progHasRef`, lowers through `StoreLower.lowerProgram`
+  and `emitClif`).
+- The corpus (`tests/codegen/store-*.hum` + `store-manifest.tsv` +
+  `store-native.sh`): 4 agreement rows (roundtrip 42, fresh 0, arith 6,
+  alias 5 — the alias row runs a block id through a variable, ADR-043's
+  core claim), the freed-load refusal row (oracle stuck = native -1, the
+  documented error channel), and the cast row (oracle-only until the MIR
+  cast instruction lands).
+- Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
+  rows, 33/33 conformance.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

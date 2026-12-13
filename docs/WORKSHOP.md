@@ -255,12 +255,16 @@ a task is parked - and it is the first thing the next session reads.
   an `Expr`. The next attempt adds a store parameter to `runStmts` (and
   `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
   for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
-  `evalStore`. The store runner LANDED
-  (runProgramStore in Driver.lean: evalStore for ref-bearing expressions
-  via desugarRef, eval for pure ones, threading the store and env; the
-  five ref forms desugared from surface app-form to AST constructors; the
-  store corpus can now run through morph run --store). The remaining C1
-  slices: the store corpus rows and the typed cell (ADR-043's plan).
+  `evalStore`. C1 CLOSED
+  (2026-12-13): the store fragment lowers end to end — StoreLower.lean
+  (AST→MIR, the front half ADR-043 slice 5 needs), the memory calls in the
+  named renderer (sig/fn decls + immediate materialization above maxReg),
+  the Driver store branch gated on progHasRef (the proved Stage-B path
+  keeps its provenance), and the store corpus agrees natively 6/6
+  (store-native.sh: 4 agreement rows, the freed-load refusal row — oracle
+  stuck = native -1, the documented error channel — and the cast row,
+  oracle-only). REMAINING C1 work moved to its own slice: the MIR cast
+  instruction (then the cast row promotes to native agreement).
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and
