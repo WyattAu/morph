@@ -220,6 +220,11 @@ def lenHead : String := "free:len"
 search builtin, the first occurrence's byte index (or -1). -/
 def findHead : String := "free:find"
 
+/-- The HIR head name an unbound three-actual `slice` carries: the
+string slice builtin, the UTF-8 byte range `[from, to)` as a fresh
+runtime-owned buffer. -/
+def sliceHead : String := "free:slice"
+
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
 string, length). -/
@@ -237,6 +242,7 @@ def builtinResultTys : String → Option Typ
   | "morph_str_concat" => some Typ.stringType
   | "morph_str_len" => some Typ.intType
   | "morph_str_search" => some Typ.intType
+  | "morph_str_slice" => some Typ.stringType
   | _ => none
 
 
@@ -326,6 +332,16 @@ def inferBody (rets : List (String × Typ)) (env : List (ValId × Typ)) :
               | some Typ.stringType, some Typ.stringType =>
                   inferBody rets ((d, τr) :: env) is r
               | _, _ => none
+          | some τr, some d, [va, vb, vc] =>
+              -- the three-actual slice builtin: the hay is a string
+              -- register, the bounds are ints, the result is the
+              -- sliced buffer's address
+              match (env.find? (fun p => p.1 == va)).map (·.2),
+                    (env.find? (fun p => p.1 == vb)).map (·.2),
+                    (env.find? (fun p => p.1 == vc)).map (·.2) with
+              | some Typ.stringType, some Typ.intType, some Typ.intType =>
+                  inferBody rets ((d, τr) :: env) is r
+              | _, _, _ => none
           | _, _, _ =>
               match calleeRet rets fn with
               | some τ =>
@@ -413,6 +429,16 @@ def substPrintCalls (rets : List (String × Typ)) :
                 (substPrintCalls rets ((d, τr) :: τenv) is).map
                   fun is' => .call (some d) fn [va, vb] :: is'
             | _, _ => none
+        | some τr, some d, [va, vb, vc] =>
+            -- the three-actual slice builtin passes through: the hay
+            -- string, the bounds ints, the result typed by the row
+            match (τenv.find? (fun p => p.1 == va)).map (·.2),
+                  (τenv.find? (fun p => p.1 == vb)).map (·.2),
+                  (τenv.find? (fun p => p.1 == vc)).map (·.2) with
+            | some Typ.stringType, some Typ.intType, some Typ.intType =>
+                (substPrintCalls rets ((d, τr) :: τenv) is).map
+                  fun is' => .call (some d) fn [va, vb, vc] :: is'
+            | _, _, _ => none
         | _, _, _ =>
             match calleeRet rets fn with
             | none => none
@@ -563,7 +589,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
                               ias ++ [.call (some s1) "morph_str_search" [vh, vn]] ++ ia', s2)
                         | none => none
                     | _ => none
-                  else none
+                  else
+                    -- the slice builtin: a three-actual call to the
+                    -- unbound `slice` lowers to the runtime slice (the
+                    -- UTF-8 byte range [from, to), a fresh buffer).
+                    if fid.name = sliceHead ∧ args.length = 3 then
+                      match lowerArgs ρ supply args with
+                      | none => none
+                      | some ([vs, vf, vt], ias, s1) =>
+                          match lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                          | some (ρ', v', ia', s2) =>
+                              some (ρ', v',
+                                ias ++ [.call (some s1) "morph_str_slice" [vs, vf, vt]] ++ ia', s2)
+                          | none => none
+                      | _ => none
+                    else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

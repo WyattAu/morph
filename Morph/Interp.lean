@@ -219,6 +219,26 @@ def strFindIdx (hay : List Nat) (needle : List Nat) : Int :=
         | -1 => -1
         | k => k + 1
 
+/-- The slice builtin's step: an unbound three-actual `slice` whose hay
+evaluates to a string value and whose bounds evaluate to ints yields the
+UTF-8 byte range `[from, to)` as a string — the same slice the runtime's
+`morph_str_slice` copies. The bounds drop out-of-range bytes harmlessly
+(the drop/take discipline). `none` = not a slice step. -/
+def sliceStep (env : List (String × Expr)) (e : Expr) : Option Expr :=
+  match e with
+  | .app (.fvar x) [argS, argF, argT] =>
+      if x = "slice" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) argS, eval (ctxOf env) argF,
+              eval (ctxOf env) argT with
+        | some (.lit (.string sh)), some (.lit (.int (.ofNat f))),
+          some (.lit (.int (.ofNat t))) =>
+            let bytes := (strBytesView sh).drop f |>.take (t - f)
+            some (.lit (.string (String.fromUTF8!
+              (ByteArray.mk ((bytes.map UInt8.ofNat).toArray)))))
+        | _, _, _ => none
+      else none
+  | _ => none
+
 /-- The find builtin's step: an unbound two-actual `find` whose actuals
 evaluate to string values yields the byte index of the first occurrence
 of the needle in the hay, or -1 when absent — the same search the
@@ -271,6 +291,10 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
           match findStep env init with
           | some nv =>
               runStmts fuel ((x.name, nv) :: env) rest acc
+          | none =>
+          match sliceStep env init with
+          | some sv =>
+              runStmts fuel ((x.name, sv) :: env) rest acc
           | none =>
               match eval (ctxOf env) init with
               | none => (.stuck, env)

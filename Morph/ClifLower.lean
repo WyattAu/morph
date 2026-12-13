@@ -127,6 +127,10 @@ def builtinCall (fn : String) (args : List Morph.MIR.ValId)
       match args with
       | [va, vb] => some (.call d fn [va, vb] .intType)
       | _ => none
+  | "morph_str_slice" =>
+      match args with
+      | [va, vb, vc] => some (.call d fn [va, vb, vc] .intType)
+      | _ => none
   | _ => none
 
 /-- The UTF-8 bytes of one character (the standard 1-4 byte shapes; a
@@ -283,8 +287,8 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     {d : Morph.MIR.ValId} {ci : Instr}
     (h : builtinCall fn args d = some ci) :
     (fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
-      fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search") ∧
-    args.length ≤ 2 := by
+      fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search" ∨ fn = "morph_str_slice") ∧
+    args.length ≤ 3 := by
   by_cases h1 : fn = "morph_print_i64"
   · subst h1
     simp only [builtinCall] at h
@@ -292,7 +296,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
     | nil => simp at h
     | cons v rest =>
       cases rest with
-      | nil => exact ⟨Or.inl rfl, Nat.le_succ_of_le Nat.le.refl⟩
+      | nil => exact ⟨Or.inl rfl, by simp⟩
       | cons _ _ => simp at h
   · by_cases h2 : fn = "morph_print_bool"
     · subst h2
@@ -301,22 +305,22 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
       | nil => simp at h
       | cons v rest =>
         cases rest with
-        | nil => exact ⟨Or.inr (Or.inl rfl), Nat.le_succ_of_le Nat.le.refl⟩
+        | nil => exact ⟨Or.inr (Or.inl rfl), by simp⟩
         | cons _ _ => simp at h
     · by_cases h3 : fn = "morph_print_str"
       · subst h3
         simp only [builtinCall] at h
         cases args with
         | nil => simp at h
-        | cons va rest =>
+        | cons v rest =>
           cases rest with
-          | nil => exact ⟨Or.inr (Or.inr (Or.inl rfl)), Nat.le_succ_of_le Nat.le.refl⟩
+          | nil => exact ⟨Or.inr (Or.inr (Or.inl rfl)), by simp⟩
           | cons _ _ => simp at h
       · by_cases h4 : fn = "morph_read_line"
         · subst h4
           simp only [builtinCall] at h
           cases args with
-          | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inl rfl))), Nat.zero_le _⟩
+          | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inl rfl))), by simp⟩
           | cons _ _ => simp at h
         · by_cases h5 : fn = "morph_int_to_string"
           · subst h5
@@ -325,8 +329,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
             | nil => simp at h
             | cons v rest =>
                 cases rest with
-                | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))),
-                    Nat.le_succ_of_le Nat.le.refl⟩
+                | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))), by simp⟩
                 | cons _ _ => simp at h
           · by_cases h6 : fn = "morph_str_concat"
             · subst h6
@@ -339,7 +342,7 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
                   | cons vb rest' =>
                       cases rest' with
                       | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                        (Or.inl rfl))))), Nat.le.refl⟩
+                        (Or.inl rfl))))), by simp⟩
                       | cons _ _ => simp at h
             · by_cases h7 : fn = "morph_str_len"
               · subst h7
@@ -348,10 +351,8 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
                 | nil => simp at h
                 | cons v rest =>
                     cases rest with
-                    | nil =>
-                        exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                          (Or.inr (Or.inl rfl)))))), Nat.le_succ_of_le
-                          Nat.le.refl⟩
+                    | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+                      (Or.inr (Or.inl rfl)))))), by simp⟩
                     | cons _ _ => simp at h
               · by_cases h8 : fn = "morph_str_search"
                 · subst h8
@@ -363,17 +364,34 @@ theorem builtinCall_some {fn : String} {args : List Morph.MIR.ValId}
                       | nil => simp at h
                       | cons vb rest' =>
                           cases rest' with
-                          | nil =>
-                              exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-                                (Or.inr (Or.inr rfl)))))), Nat.le.refl⟩
+                          | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+                            (Or.inr (Or.inr (Or.inl rfl))))))), by simp⟩
                           | cons _ _ => simp at h
-                · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3,
-                    if_neg h4, if_neg h5, if_neg h6, if_neg h7, if_neg h8] at h
-                  simp at h
+                · by_cases h9 : fn = "morph_str_slice"
+                  · subst h9
+                    simp only [builtinCall] at h
+                    cases args with
+                    | nil => simp at h
+                    | cons va rest =>
+                        cases rest with
+                        | nil => simp at h
+                        | cons vb rest' =>
+                            cases rest' with
+                            | nil => simp at h
+                            | cons vc rest'' =>
+                                cases rest'' with
+                                | nil => exact ⟨Or.inr (Or.inr (Or.inr (Or.inr
+                                  (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))),
+                                  by simp⟩
+                                | cons _ _ => simp at h
+                  · simp only [builtinCall, if_neg h1, if_neg h2, if_neg h3,
+                      if_neg h4, if_neg h5, if_neg h6, if_neg h7, if_neg h8,
+                      if_neg h9] at h
+                    simp at h
 
 @[simp] theorem instrEncode_call (dst : Option Nat) (fn : String)
     (args : List Nat)
-    (h : ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨ fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search")) :
+    (h : ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨ fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search" ∨ fn = "morph_str_slice")) :
     instrEncode (.call dst fn args) { funcs := [] } = none := by
   simp only [instrEncode, Morph.MIR.findFunc, List.find?_nil]
   cases dst with
@@ -392,7 +410,7 @@ matching, and a result with a CLIF slot. Effect-only calls
 def callResolved (prog : Morph.MIR.Program) : Morph.MIR.Instr → Prop
   | .call (some _) fn args =>
       ((fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
-        fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search") ∧ args.length ≤ 2) ∨
+        fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search" ∨ fn = "morph_str_slice") ∧ args.length ≤ 3) ∨
       (∃ f, Morph.MIR.findFunc prog fn = some f ∧
         f.params.length = args.length ∧ ∃ t, clifTyOfTyp f.retType = some t)
   | .call none _ _ => False
@@ -483,7 +501,7 @@ theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
     {cs : List Instr} (h : instrEncodes is = some cs) :
     ∀ dst fn args,
       ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
-      fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search") →
+      fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search" ∨ fn = "morph_str_slice") →
       Morph.MIR.Instr.call dst fn args ∉ is := by
   induction is generalizing cs with
   | nil =>
@@ -502,7 +520,7 @@ theorem instrEncodes_some_noCall {is : List Morph.MIR.Instr}
 theorem instrEncodes_of_hasCall {is : List Morph.MIR.Instr}
     (h : ∃ dst fn args, Morph.MIR.Instr.call dst fn args ∈ is ∧
       ¬(fn = "morph_print_i64" ∨ fn = "morph_print_bool" ∨ fn = "morph_print_str" ∨
-        fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search")) :
+        fn = "morph_read_line" ∨ fn = "morph_int_to_string" ∨ fn = "morph_str_concat" ∨ fn = "morph_str_len" ∨ fn = "morph_str_search" ∨ fn = "morph_str_slice")) :
     instrEncodes is = none := by
   cases henc : instrEncodes is with
   | none => rfl

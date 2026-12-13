@@ -217,7 +217,7 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                     simp only [Option.some.injEq] at hci
                     obtain rfl := hci
                     rcases Morph.Clif.builtinCall_some hb with ⟨hfn, _⟩
-                    rcases hfn with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8
+                    rcases hfn with h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9
                     · exact absurd h1 hall.left.left.left.left.left.left.left
                     · exact absurd h2 hall.left.left.left.left.left.left.right
                     · exact absurd h3 hall.left.left.left.left.left.right
@@ -242,6 +242,26 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
                                   rfl
                               | cons _ _ =>
                                   simp [Morph.Clif.builtinCall] at hb
+                    -- the slice builtin: the gate admits it too, its result
+                    -- int — the same three-actual closing
+                    · subst h9
+                      cases args with
+                      | nil => simp [Morph.Clif.builtinCall] at hb
+                      | cons va rest =>
+                          cases rest with
+                          | nil => simp [Morph.Clif.builtinCall] at hb
+                          | cons vb rest' =>
+                              cases rest' with
+                              | nil => simp [Morph.Clif.builtinCall] at hb
+                              | cons vc rest'' =>
+                                  cases rest'' with
+                                  | nil =>
+                                      simp only [Morph.Clif.builtinCall,
+                                        Option.some.injEq] at hb
+                                      obtain rfl := hb
+                                      rfl
+                                  | cons _ _ =>
+                                      simp [Morph.Clif.builtinCall] at hb
                 | none => simp [hb] at hci
         | phi dst pred src => simp [Morph.Clif.instrEncode] at hci
         | allocClosure dst fn captures => simp [Morph.Clif.instrEncode] at hci

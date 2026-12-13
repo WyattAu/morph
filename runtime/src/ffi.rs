@@ -111,6 +111,34 @@ pub extern "C" fn morph_str_search(hay: i64, needle: i64) -> i64 {
     }
 }
 
+/// Copies the byte range `[from, to)` of the NUL-terminated bytes at
+/// `hay` into a fresh runtime-owned NUL-terminated buffer and returns
+/// its address — the slice builtin's ABI. The bounds drop out-of-range
+/// bytes harmlessly (the interpreter's drop/take discipline); the
+/// result is intentionally leaked (the runtime owns every string it
+/// hands out).
+#[no_mangle]
+pub extern "C" fn morph_str_slice(hay: i64, from: i64, to: i64) -> i64 {
+    unsafe {
+        let mut ptr = hay as *const u8;
+        let mut bytes = Vec::new();
+        loop {
+            let byte = *ptr;
+            if byte == 0 {
+                break;
+            }
+            bytes.push(byte);
+            ptr = ptr.add(1);
+        }
+        let start = from.clamp(0, bytes.len() as i64) as usize;
+        let end = to.clamp(0, bytes.len() as i64) as usize;
+        let lo = start.min(end);
+        let mut buf = bytes[lo..end.max(lo)].to_vec();
+        buf.push(0);
+        Box::into_raw(buf.into_boxed_slice()) as *mut u8 as i64
+    }
+}
+
 /// Counts the NUL-terminated bytes at `ptr` (excluding the
 /// terminator) — the len builtin's ABI: the UTF-8 byte count, the same
 /// count the interpreter computes for string values.

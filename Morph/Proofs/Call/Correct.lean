@@ -1671,7 +1671,7 @@ def stmtNoPrint : HIR.Stmt → Prop
   -- executor-agreement scope.
   | .varDecl _ _ (.app fid _) =>
       fid.name ≠ readHead ∧ fid.name ≠ strHead ∧ fid.name ≠ concatHead ∧
-        fid.name ≠ lenHead ∧ fid.name ≠ findHead
+        fid.name ≠ lenHead ∧ fid.name ≠ findHead ∧ fid.name ≠ sliceHead
   | _ => True
 
 /-! ## The emission lemma: print-free statements lower sentinel-free
@@ -1937,10 +1937,12 @@ theorem lowerCallStmts_noSentinel (tab : List Func)
                 have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
                   hnp_vd.2.2.2.1 hcon.1
                 have hnf : ¬(fid.name = findHead ∧ args.length = 2) := fun hcon =>
-                  hnp_vd.2.2.2.2 hcon.1
+                  hnp_vd.2.2.2.2.1 hcon.1
+                have hnslice : ¬(fid.name = sliceHead ∧ args.length = 3) :=
+                  fun hcon => hnp_vd.2.2.2.2.2 hcon.1
                 rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl,
                   if_neg hnf] at h
-                simp at h
+                simp [if_neg hnslice] at h
             | some f =>
                 rw [hf0] at h
                 simp only [] at h
@@ -2277,10 +2279,12 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
               hnp_vd.2.2.2.1 hcon.1
             have hnf : ¬(fid.name = findHead ∧ args.length = 2) := fun hcon =>
-              hnp_vd.2.2.2.2 hcon.1
+              hnp_vd.2.2.2.2.1 hcon.1
+            have hnslice : ¬(fid.name = sliceHead ∧ args.length = 3) :=
+              fun hcon => hnp_vd.2.2.2.2.2 hcon.1
             rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl,
               if_neg hnf] at h
-            simp at h
+            simp [if_neg hnslice] at h
         | some f =>
           rw [hf0] at h
           simp only [] at h
