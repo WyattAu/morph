@@ -1729,6 +1729,21 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
   rows, 33/33 conformance.
 
+## Landed: the actor step over the store, pinned end to end (R2, 2026-12-13)
+
+- `Morph/Tests/ActorStoreExec.lean`: R2's integration test — seven
+  `native_decide` pins over `stepActorStore`: a ref-creating actor mints
+  its block through the system step (the store threads through the pump),
+  the minted authority is live in the stepped store, the step keeps
+  `HeapSafe` (the decidable witness), the store-free bridge (a pure state
+  leaves the store untouched — `stepActorStore_eq_pure`'s executable
+  witness), the send dispatch carrying a store-aware message across actor
+  boundaries (a minted reference lands in the target's mailbox), delivery
+  binding the mailbox head as `"msg"`, and the missing-target refusal
+  (stuck, the store untouched).
+- Gates: 512 jobs exit 0 (the test module in the build graph), 0 sorries,
+  24/24 native, 33/33 corpus, 6/6 store rows, 33/33 conformance.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
