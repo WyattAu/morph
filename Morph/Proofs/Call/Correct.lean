@@ -205,6 +205,7 @@ theorem execInstrsFullFrom_none_of_pure (fenv : FullEnv) :
       | store loc src cap => cases hi
       | alloc dst cap τ => cases hi
       | free loc => cases hi
+      | cast dst loc cap => cases hi
       | call dst fn args => cases hi
       | allocClosure dst fn caps => cases hi
       | callClosure dst clo args => cases hi
@@ -1315,6 +1316,11 @@ theorem execInstrsCall_append (prog : MIR.Program) (fuel : Nat)
           cases _ : evalInstrFull fenv (.free loc) with
           | none => rfl
           | some fenv1 => exact ih fenv1
+      | cast dst loc cap =>
+          simp only [execInstrsCall]
+          -- the Loop-8 executor stubs the cast (the rights record is the
+          -- Memory authority's), so the step is `none`
+          rfl
       | allocClosure dst fn captures =>
           simp only [execInstrsCall]
           cases _ : evalInstrFull fenv (.allocClosure dst fn captures) with

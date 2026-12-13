@@ -272,7 +272,7 @@ def buildClif (src : String) : Outcome :=
       if Morph.StoreLower.progHasRef dprog then
         match Morph.StoreLower.lowerProgram dprog with
         | none => .unsupported
-            "codegen: program is outside the store fragment (straight-line let/assign/expression statements over int and the ref forms; no casts)"
+            "codegen: program is outside the store fragment (straight-line let/assign/expression statements over int and the ref forms; casts only as statements)"
         | some mfunc =>
             match Morph.Codegen.emitClif mfunc with
             | some text => .value text

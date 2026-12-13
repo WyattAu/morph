@@ -113,6 +113,10 @@ inductive Instr where
   | store  (loc : ValId) (src : ValId) (cap : Capability)
   | alloc  (dst : ValId) (cap : Capability) (τ : Typ)
   | free   (loc : ValId)
+  /-- ADR-042's attenuation at the MIR level: narrow the block's rights
+  to exactly `cap`. `dst` receives the capability's code (the status the
+  CLIF call's signature returns; the reference itself is unchanged). -/
+  | cast   (dst : ValId) (loc : ValId) (cap : Capability)
   | call   (dst : Option ValId) (fn : FnId) (args : List ValId)
   | phi    (dst : ValId) (pred : BlockId) (src : ValId)
   /-- ADR-012: allocate a closure cell holding the captured registers, then
@@ -176,10 +180,20 @@ def defOf : Instr → List ValId
   | .store _ _ _ => []
   | .alloc dst _ _ => [dst]
   | .free _ => []
+  | .cast dst _ _ => [dst]
   | .call dst _ _ => dst.toList
   | .allocClosure dst _ _ => [dst]
   | .callClosure dst _ _ => [dst]
   | .phi dst _ _ => [dst]
+
+/-- The capability's ABI code (ADR-043's store ABI; the inverse of
+`ClifStore.capOfCode`): `0` = iso, `1` = val, `2` = ref. Lives here so
+the MIR step and the CLIF encoder share it without a `MIRStore` import
+(which would drag the Memory `Block` into scope). -/
+def capCode : Capability → Int
+  | .iso => 0
+  | .val => 1
+  | .ref => 2
 
 /-- Values an instruction uses. -/
 def usesOf : Instr → List ValId
@@ -191,6 +205,7 @@ def usesOf : Instr → List ValId
   | .store loc src _ => [loc, src]
   | .alloc _ _ _ => []
   | .free loc => [loc]
+  | .cast _ loc _ => [loc]
   | .call _ _ args => args
   | .allocClosure _ _ captures => captures
   | .callClosure _ clo args => clo :: args
@@ -447,6 +462,7 @@ def evalInstr (env : Env) : Instr → Option Env
   | .store _ _ _ => none
   | .alloc _ _ _ => none
   | .free _ => none
+  | .cast _ _ _ => none
   | .call _ _ _ => none
   | .phi _ _ _ => none
 
@@ -510,6 +526,7 @@ def evalInstrFull (fenv : FullEnv) : Instr → Option FullEnv
       let l' ← l
       let σ' ← Store.free fenv.store l'
       some ⟨fenv.env, σ'⟩
+  | .cast _ _ _ => none  -- the rights record is the Memory authority's (ADR-042); MIRStore carries the cast
   | .allocClosure dst fn captures =>
       -- ADR-012: read every capture first, then allocate the env cell and
       -- bind `dst` to the closure value. Reading captures before allocating

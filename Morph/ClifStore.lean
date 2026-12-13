@@ -680,4 +680,42 @@ theorem agree_free (m : Memory) (env : Morph.MIR.Env) (env' : Env)
     Prod.mk.injEq, Morph.MIR.Env.update] at hC
   trivial
 
+/-- The capability code round-trips through the ABI's immediate. -/
+theorem capOfCode_capCode (cap : Capability) :
+    capOfCode ((Morph.MIR.capCode cap).toNat : Int) = some cap := by
+  cases cap <;> simp [Morph.MIR.capCode, capOfCode]
+
+/-- Cast: both sides narrow the same block's rights to the capability
+(the authority's `castAt`, ADR-042's attenuation), the stores agree, and
+the destinations carry the capability's code — the status the call's
+signature returns (`.int` on both sides; the reference itself is
+unchanged, so the correspondence is preserved). -/
+theorem agree_cast (m : Memory) (env : Morph.MIR.Env) (env' : Env)
+    (dst loc : Nat) (cap : Capability) (id : Nat)
+    (hlocM : env loc = some (.loc id))
+    (hlocC : env' loc = some (.int (id : Int)))
+    (hcast : Morph.StoreEval.castAt (.lit (.loc id)) m cap = some (v, m')) :
+    ∀ eM eC,
+      Morph.MIRStore.evalInstrStore m env (.cast dst loc cap)
+        = some (eM, m') →
+      stepStore m env'
+        (.refCastCall dst loc (Morph.MIR.capCode cap).toNat)
+        = some (m', eC) →
+      eM dst = some (.int (Morph.MIR.capCode cap)) ∧
+        eC dst = some (.int (Morph.MIR.capCode cap)) := by
+  intro eM eC hM hC
+  simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq,
+    hlocM, hcast, Option.some.injEq, Prod.mk.injEq,
+    Morph.MIR.Env.update, Value.int.injEq] at hM
+  obtain ⟨rfl, -⟩ := hM
+  have hblock : blockOf (env' loc |>.getD .unit) = some ⟨id⟩ := by
+    rw [hlocC]; simp [blockOf]
+  have hcap := capOfCode_capCode cap
+  simp only [stepStore, castStepImm, hblock, hcap, hcast,
+    Option.some.injEq, Prod.mk.injEq, Value.int.injEq, Morph.MIR.Env.update] at hC
+  refine ⟨?_, ?_⟩
+  · simp [Morph.MIR.Env.update]
+  · rw [← hC.2, Env.set_same]
+    cases cap <;> simp [Morph.MIR.capCode]
+
 end Morph.Clif

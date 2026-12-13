@@ -89,8 +89,9 @@ def lowerExpr (ρ : List (String × MIR.ValId)) (supply : Nat) :
       match lowerExpr ρ supply loc with
       | some (is, rl, s) => some (is ++ [.free rl], 0, s)
       | none => none
-  -- `refCast` waits for the MIR cast instruction (the typed-cell slice);
-  -- every other expression form is outside the fragment.
+  -- `refCast` lowers only in statement position (its value is the
+  -- status, not the reference); every other expression form is outside
+  -- the fragment.
   | _ => none
 
 /-- Lower a statement sequence: the instructions, then the register
@@ -101,6 +102,19 @@ def lowerStmts (ρ : List (String × MIR.ValId)) (supply v : Nat) :
     List Stmt → Option (List MIR.Instr × MIR.ValId)
   | [] => some ([], v)
   | .nop :: rest => lowerStmts ρ supply v rest
+  -- ADR-042's attenuation, statement position: the cast lowers with a
+  -- dead destination (the status register — the capability's code). The
+  -- oracle's cast *value* is the attenuated reference, so a program whose
+  -- value is a bare cast (or that uses the cast's value as a reference)
+  -- refuses here instead of diverging: the reference never crosses the
+  -- ABI as a cast result.
+  | .exprStmt (.refCast loc cap) :: rest =>
+      match lowerExpr ρ supply loc with
+      | none => none
+      | some (is, rl, s) =>
+          match lowerStmts ρ (s + 1) 0 rest with
+          | none => none
+          | some (is', r') => some (is ++ [.cast s rl cap] ++ is', r')
   | .exprStmt e :: rest =>
       match lowerExpr ρ supply e with
       | none => none

@@ -192,6 +192,7 @@ theorem borrow_progress_pure (fenv : FullEnv) (π : Provenances) (i : Instr)
   | load dst loc cap => exact h.elim
   | store loc src cap => exact h.elim
   | free loc => exact h.elim
+  | cast dst loc cap => exact h.elim
   | call dst fn args => exact h.elim
   | phi dst pred src => exact h.elim
   | allocClosure dst fn captures => exact h.elim

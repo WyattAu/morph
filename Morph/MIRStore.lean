@@ -44,6 +44,7 @@ def touchesStore : MIR.Instr → Bool
   | .store _ _ _ => true
   | .alloc _ _ _ => true
   | .free _ => true
+  | .cast _ _ _ => true
   | _ => false
 
 /-- The store-threaded MIR step over the memory authority. The memory
@@ -69,6 +70,17 @@ def evalInstrStore (m : Memory) (env : MIR.Env) :
   | .free loc =>
       match env loc with
       | some (.loc id) => some (env, m.free ⟨id⟩)
+      | _ => none
+  -- ADR-042's attenuation: narrow the block's rights to exactly `cap`
+  -- (the authority's `castAt`), the capability's code as the status. A
+  -- refusal (no block, or the block lacks the right) is `none` — stuck,
+  -- like every other refused step.
+  | .cast dst loc cap =>
+      match env loc with
+      | some (.loc id) =>
+          match Morph.StoreEval.castAt (.lit (.loc id)) m cap with
+          | some (_, m') => some (env.update dst (.int (capCode cap)), m')
+          | none => none
       | _ => none
   | i => (MIR.evalInstr env i).map fun env' => (env', m)
 
@@ -124,6 +136,17 @@ theorem evalInstrStore_heapSafe (m : Memory) (env : MIR.Env) (i : MIR.Instr)
       · simp only [Option.some.injEq, Prod.mk.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
         exact Morph.Proofs.Memory.free_preserves m _ hsafe
+      · cases he
+    | cast dst loc cap =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      split at he
+      · split at he
+        · rename_i hloc hcast
+          simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨-, rfl⟩ := he
+          exact Morph.Proofs.Memory.castAt_heapSafe hsafe hcast
+        · cases he
       · cases he
     | const dst v => simp [touchesStore] at h
     | copy dst src => simp [touchesStore] at h
@@ -182,6 +205,18 @@ theorem evalInstrStore_rights (m : Memory) (env : MIR.Env) (i : MIR.Instr)
         obtain ⟨rfl, rfl⟩ := he
         exact ⟨Morph.StoreEval.IdsFresh_free m _ hfresh,
           Morph.StoreEval.RightsMono.free m _⟩
+      · cases he
+    | cast dst loc cap =>
+      intro env' m' he
+      simp only [evalInstrStore] at he
+      split at he
+      · split at he
+        · rename_i hloc hcast
+          simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨-, rfl⟩ := he
+          exact ⟨Morph.StoreEval.IdsFresh_castAt hcast hfresh,
+            Morph.StoreEval.castAt_rights hcast⟩
+        · cases he
       · cases he
     | const dst v => simp [touchesStore] at h
     | copy dst src => simp [touchesStore] at h

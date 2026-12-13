@@ -884,6 +884,7 @@ theorem evalInstrFull_pure_below (fenv : FullEnv) (i : Instr)
   | store loc src cap => cases hp
   | alloc dst cap τ => cases hp
   | free loc => cases hp
+  | cast d l c => exact absurd h (by simp [evalInstrFull])
   | call dst fn args => cases hp
   | allocClosure dst fn captures => cases hp
   | callClosure dst clo args => cases hp

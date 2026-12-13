@@ -199,6 +199,10 @@ theorem encodes_allI64_int {is : List Instr} {cs : List Morph.Clif.Instr}
             obtain rfl := Option.some.inj hci
             rfl
         | free loc => simp [allI64] at hall
+        | cast dst loc cap =>
+            simp only [Morph.Clif.instrEncode] at hci
+            obtain rfl := Option.some.inj hci
+            rfl
         | call dst fn args =>
             simp [allI64] at hall
             simp only [Morph.Clif.instrEncode, Morph.MIR.findFunc,

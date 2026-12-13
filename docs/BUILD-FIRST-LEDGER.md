@@ -1671,6 +1671,39 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
   rows, 33/33 conformance.
 
+## Landed: the MIR cast instruction — the cast row agrees natively (2026-12-13)
+
+- `Morph/MIR.lean`: `Instr.cast dst loc cap` (ADR-042's attenuation at
+  the MIR level) + `capCode` (the capability's ABI code, 0/1/2 — living
+  beside `MIR` so the step and the encoder share it without a MIRStore
+  import); `defOf`/`usesOf` arms; the pure executor stubs it (memory ops
+  are `none`), and the Loop-8 `evalInstrFull` stubs it (the rights record
+  is the Memory authority's, ADR-037).
+- `Morph/MIRStore.lean`: the step arm — the authority's `castAt` (narrow
+  to exactly `[cap]` under the contains-guard), the capability's code as
+  the status, a refusal `none` — with the invariant cases: `castAt_heapSafe`
+  (already landed in Proofs/Memory/Safety anticipating this slice),
+  `IdsFresh_castAt`, and `castAt_rights`.
+- `Morph/ClifStore.lean`: `capOfCode_capCode` (the code round-trips
+  through the ABI immediate) + `agree_cast` — both sides narrow the same
+  block's rights, the stores agree, and the destinations carry the same
+  status (the MIR `.loc`/CLIF `.int` reference encoding is untouched,
+  preserving `EnvCorr`).
+- `Morph/ClifLower.lean`: the encode arm (`.cast` → `refCastCall` with the
+  code immediate); the exhaustive-match repairs across Borrows,
+  LoweringLemmas (`writtenReg` names the cast's status register),
+  ClifEmit's `encodes_allI64_int`, HIRToMIRCore, Proofs/Call/Correct, and
+  ClifCfgSimulate.
+- `Morph/StoreLower.lean`: `refCast` lowers in *statement position* with
+  a dead destination — the oracle's cast value is the attenuated
+  reference, so a program whose value is a bare cast (or that uses the
+  cast's value as a reference) refuses here instead of diverging: the
+  reference never crosses the ABI as a cast result.
+- The store corpus: the cast row promotes to native agreement (6/6 — the
+  freed-load refusal row stays as the error-channel case).
+- Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
+  rows, 33/33 conformance.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

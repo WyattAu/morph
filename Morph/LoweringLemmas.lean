@@ -61,6 +61,8 @@ def writtenReg : Instr → Option ValId
   | .store _ _ _ => none
   | .alloc _ _ _ => none
   | .free _ => none
+  -- the status register (the cast writes dst; the reference is unchanged)
+  | .cast dst _ _ => some dst
   | .call _ _ _ => none
   | .phi _ _ _ => none
 
@@ -123,6 +125,7 @@ theorem evalInstr_write (env : MIR.Env) (i : Instr) (env' : MIR.Env)
   | store l s cap => simp [evalInstr] at h
   | alloc d cap τ => simp [evalInstr] at h
   | free l => simp [evalInstr] at h
+  | cast d l c => simp [evalInstr] at h
   | call d fn args => simp [evalInstr] at h
   | phi d pred s => simp [evalInstr] at h
 

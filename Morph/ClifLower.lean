@@ -173,6 +173,8 @@ def instrEncode : Morph.MIR.Instr → (prog : Morph.MIR.Program := { funcs := []
   | .load dst loc _cap, _ => some (.refLoadCall dst loc)
   | .store loc src _cap, _ => some (.refStoreCall loc src)
   | .free loc, _ => some (.refFreeCall loc)
+  | .cast dst loc cap, _ =>
+      some (.refCastCall dst loc (Morph.MIR.capCode cap).toNat)
   | .call dst fn args, prog =>
       match Morph.MIR.findFunc prog fn, dst with
       | none, some d =>
@@ -422,6 +424,7 @@ theorem instrEncodes_some_resolved {prog : Morph.MIR.Program}
         | store loc src cap => exact True.intro
         | alloc dst cap τ => exact True.intro
         | free loc => exact True.intro
+        | cast dst loc cap => exact True.intro
         | call dst fn args =>
             simp only [instrEncode] at hci
             cases hf : Morph.MIR.findFunc prog fn with

@@ -1041,6 +1041,7 @@ theorem phiInfo_some {i : Morph.MIR.Instr} {q : Phi} (h : phiInfo i = some q) :
   | store _ _ _ => simp [phiInfo] at h
   | alloc _ _ _ => simp [phiInfo] at h
   | free _ => simp [phiInfo] at h
+  | cast _ _ _ => simp [phiInfo] at h
   | call _ _ _ => simp [phiInfo] at h
   | allocClosure _ _ _ => simp [phiInfo] at h
   | callClosure _ _ _ => simp [phiInfo] at h

@@ -15,8 +15,6 @@
 #     native side prints the ABI's refusal encoding (-1) — the documented
 #     error channel (the `load` agreement lemma's `none` case), not a
 #     silent divergence;
-#   * the cast row: oracle-only until the MIR cast instruction lands
-#     (the store lowering refuses `refCast`, so `morph build` rejects it).
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -96,18 +94,6 @@ if [ "$got" != "-1" ]; then
   bad=$((bad + 1)); echo "MISMATCH store_freed.hum: native should print the refusal -1, got '$got'"
 else
   echo "ok       store_freed.hum: oracle stuck = native -1 (refusal)"
-fi
-
-# --- the cast row: oracle-only until the MIR cast instruction lands ---
-total=$((total + 1))
-cp "$DIR/corpus/store_cast.hum" "$TMP/store_cast.hum"
-got=$("$LEAN_BIN" run --store "$TMP/store_cast.hum" </dev/null 2>/dev/null)
-if [ "$got" != "0" ]; then
-  bad=$((bad + 1)); echo "MISMATCH store_cast.hum: oracle printed '$got', expected 0"
-elif "$LEAN_BIN" build --codegen=cranelift "$TMP/store_cast.hum" >/dev/null 2>&1; then
-  bad=$((bad + 1)); echo "MISMATCH store_cast.hum: build should refuse casts (no MIR cast yet)"
-else
-  echo "ok       store_cast.hum: oracle 0; build refuses (no MIR cast yet)"
 fi
 
 echo "---"
