@@ -278,11 +278,14 @@ def evalStore : Nat → Memory → Context → Expr →
     | .lit v => some (.lit v, m)
     | .lam n body => some (.lam n body, m)
     | .none_ => some (.lit .none, m)
-    | .refCreate a _cap _t => do
+    | .refCreate a cap t => do
         let (av, m1) ← evalStore fuel m ctx a
         match av with
         | .lit _ =>
-            let (m2, id) := m1.allocate 1 1
+            -- ADR-043's typed cell: the block's size is the type's
+            -- layout (one shared `layoutOf`); the runtime's alignment-1
+            -- discipline. Offset-0 access is unchanged.
+            let (m2, id) := m1.allocate (Morph.Memory.layoutOf t).1 1
             some (.lit (.loc id.id), m2)
         | _ => none
     | .refLoad a => do
@@ -369,9 +372,10 @@ theorem refCreate_loc_live (fuel : Nat) (m : Memory) (ctx : Context)
           simp [hsub] at heval
           obtain ⟨hv, hm'⟩ := heval
           -- the fresh id and the allocation's shape (kernel-computed)
-          have hbid : (m1.allocate 1 1).2 = ⟨m1.nextBlockId⟩ := rfl
-          have hblocks : (m1.allocate 1 1).1.blocks =
-              (⟨m1.nextBlockId⟩, Block.make ⟨m1.nextBlockId⟩ 1 1) ::
+          have hbid : (m1.allocate (Morph.Memory.layoutOf t).1 1).2 = ⟨m1.nextBlockId⟩ := rfl
+          have hblocks : (m1.allocate (Morph.Memory.layoutOf t).1 1).1.blocks =
+              (⟨m1.nextBlockId⟩,
+                Block.make ⟨m1.nextBlockId⟩ (Morph.Memory.layoutOf t).1 1) ::
                 m1.blocks := rfl
           have hid'' : v = .lit (.loc m1.nextBlockId) := by
             rw [← hv]
@@ -383,9 +387,9 @@ theorem refCreate_loc_live (fuel : Nat) (m : Memory) (ctx : Context)
             exact h4.symm
           subst hid'
           subst hm'
-          refine ⟨Block.make ⟨m1.nextBlockId⟩ 1 1, ?_⟩
-          show Memory.findBlock? (m1.allocate 1 1).1.blocks ⟨m1.nextBlockId⟩ =
-            some (Block.make ⟨m1.nextBlockId⟩ 1 1)
+          refine ⟨Block.make ⟨m1.nextBlockId⟩ (Morph.Memory.layoutOf t).1 1, ?_⟩
+          show Memory.findBlock? (m1.allocate (Morph.Memory.layoutOf t).1 1).1.blocks
+            ⟨m1.nextBlockId⟩ = some (Block.make ⟨m1.nextBlockId⟩ (Morph.Memory.layoutOf t).1 1)
           rw [hblocks]
           simp [Memory.findBlock?]
       | _ => simp [hsub] at heval
@@ -599,19 +603,20 @@ theorem evalStore_loc_live (fuel : Nat) :
                   subst hm'
                   refine ⟨IdsBelow_allocate _ _ _ hb1, ?_⟩
                   intro id hid
-                  have hid'' : (m1.allocate 1 1).1.getBlock? ⟨id⟩ =
-                      some (Block.make ⟨m1.nextBlockId⟩ 1 1) := by
+                  have hid'' : (m1.allocate (Morph.Memory.layoutOf t).1 1).1.getBlock? ⟨id⟩ =
+                      some (Block.make ⟨m1.nextBlockId⟩ (Morph.Memory.layoutOf t).1 1) := by
                     have h2 : id = m1.nextBlockId := by
-                      have h5 : (m1.allocate 1 1).2.id = id := by
+                      have h5 : (m1.allocate (Morph.Memory.layoutOf t).1 1).2.id = id := by
                         injection hid with h3
                         injection h3
                       rw [← h5]
                       rfl
                     subst h2
-                    have hblocks : (m1.allocate 1 1).1.blocks =
+                    have hblocks : (m1.allocate (Morph.Memory.layoutOf t).1 1).1.blocks =
                         (⟨m1.nextBlockId⟩,
-                          Block.make ⟨m1.nextBlockId⟩ 1 1) :: m1.blocks := rfl
-                    show Memory.findBlock? (m1.allocate 1 1).1.blocks
+                          Block.make ⟨m1.nextBlockId⟩ (Morph.Memory.layoutOf t).1 1) ::
+                          m1.blocks := rfl
+                    show Memory.findBlock? (m1.allocate (Morph.Memory.layoutOf t).1 1).1.blocks
                         ⟨m1.nextBlockId⟩ = _
                     rw [hblocks]
                     simp [Memory.findBlock?]
@@ -1105,8 +1110,9 @@ theorem evalStore_rights_mono (fuel : Nat) :
               | lit val =>
                   simp [hsub] at heval
                   obtain ⟨rfl, rfl⟩ := heval
-                  exact ⟨IdsFresh_allocate m1 1 1 hf1,
-                    RightsMono.trans hrm1 (allocate_rights m1 1 1 hf1)⟩
+                  exact ⟨IdsFresh_allocate m1 (Morph.Memory.layoutOf t).1 1 hf1,
+                    RightsMono.trans hrm1
+                      (allocate_rights m1 (Morph.Memory.layoutOf t).1 1 hf1)⟩
               | _ => simp [hsub] at heval
       | refLoad a ha =>
           unfold evalStore at heval
@@ -1687,7 +1693,7 @@ theorem evalStore_ocap_ni_aux (next0 : Nat) (S : Core.BlockId → Prop)
                       obtain ⟨rfl, rfl⟩ := he1
                       simp [h2] at he2
                       obtain ⟨rfl, rfl⟩ := he2
-                      refine ⟨?_, OCapBisim.allocate hbab 1 1, ?_⟩
+                      refine ⟨?_, OCapBisim.allocate hbab (Memory.layoutOf t).1 1, ?_⟩
                       · show Expr.lit (Core.Value.loc m1a.nextBlockId) =
                           Expr.lit (Core.Value.loc m2a.nextBlockId)
                         rw [hbab.1]

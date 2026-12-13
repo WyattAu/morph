@@ -255,16 +255,16 @@ a task is parked - and it is the first thing the next session reads.
   an `Expr`. The next attempt adds a store parameter to `runStmts` (and
   `runProgram` seeds it with `Memory.empty`), with a `storeStep` intercept
   for ref-bearing expressions (`StoreEval.hasRef`) evaluating through
-  `evalStore`. C1 CLOSED
-  (2026-12-13): the store fragment lowers end to end — StoreLower.lean
-  (AST→MIR, the front half ADR-043 slice 5 needs), the memory calls in the
+  `evalStore`. C1 CLOSED + THE TYPED CELL LANDED (2026-12-13): the store fragment
+  lowers end to end — StoreLower.lean (AST→MIR), the memory calls in the
   named renderer (sig/fn decls + immediate materialization above maxReg),
-  the Driver store branch gated on progHasRef (the proved Stage-B path
-  keeps its provenance), and the store corpus agrees natively 6/6
-  (store-native.sh: 4 agreement rows, the freed-load refusal row — oracle
-  stuck = native -1, the documented error channel — and the cast row,
-  oracle-only). REMAINING C1 work moved to its own slice: the MIR cast
-  instruction (then the cast row promotes to native agreement).
+  the Driver store branch gated on progHasRef, the MIR cast instruction
+  (statement position, dead status destination), and the store corpus
+  agrees natively 6/6 (store-native.sh: 5 agreement rows incl. cast, the
+  freed-load refusal row — oracle stuck = native -1, the documented error
+  channel). The typed cell (C2/M6): Memory.layoutOf is the one shared
+  function, the oracle allocates the type's footprint, and agree_alloc
+  dropped its one-byte hypothesis.
 - - **Last landed item**: the X protocols (X2-X7, this section). Before
   them: R6 (the benchmark suite), C11 (the conformance suite), M2
   (progress on the store step), M1 (the D4 witness over the store), and

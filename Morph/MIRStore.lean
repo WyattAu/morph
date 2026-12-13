@@ -29,14 +29,12 @@ namespace Morph.MIRStore
 
 open Morph Morph.MIR
 
-/-- The word layout of a type: (size, alignment) in bytes. The first
-slice: one machine word for the handle types, one byte for `bool`,
-nothing for unit, and a word for everything else. The typed cell refines
-this per type. -/
-def layoutOf : Morph.Core.Typ → Nat × Nat
-  | .boolType => (1, 1)
-  | .unitType => (0, 1)
-  | _ => (8, 8)
+/-- The word layout of a type: the one shared function (ADR-043 point 4,
+now on the authority). The alignment half is the model's record; the
+execution path allocates the size under the runtime's alignment-1
+discipline. -/
+def layoutOf : Morph.Core.Typ → Nat × Nat :=
+  Morph.Memory.layoutOf
 
 /-- The instructions whose step touches the store. -/
 def touchesStore : MIR.Instr → Bool
@@ -53,7 +51,7 @@ the pure step with the store threaded. -/
 def evalInstrStore (m : Memory) (env : MIR.Env) :
     MIR.Instr → Option (MIR.Env × Memory)
   | .alloc dst _cap τ =>
-      let p := m.allocate (layoutOf τ).1 (layoutOf τ).2
+      let p := m.allocate (layoutOf τ).1 1
       some (env.update dst (.loc p.2.id), p.1)
   | .load dst loc _cap =>
       match env loc with

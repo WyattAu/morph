@@ -211,6 +211,16 @@ def contains (m : Memory) (id : Core.BlockId) : Bool :=
 def getBlock? (m : Memory) (id : Core.BlockId) : Option Block :=
   findBlock? m.blocks id
 
+/-- The word layout of a type (ADR-043's point 4, the one function the
+model and the driver share): (size, alignment) in bytes — a machine word
+for the handle types, one byte for `bool`, nothing for `unit`. The
+execution path allocates the size under the runtime's alignment-1
+discipline; the alignment half is the model's richer record. -/
+def layoutOf : Core.Typ → Nat × Nat
+  | .boolType => (1, 1)
+  | .unitType => (0, 1)
+  | _ => (8, 8)
+
 /-- Read a byte from a block: `none` outside the block or for a missing
 id (the bounds-checked accessor). -/
 def readByte (m : Memory) (id : Core.BlockId) (offset : Nat) : Option MemByte :=

@@ -86,7 +86,8 @@ def createStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
       | _ => none
   | _ => none
 
-/-- `refLoad`: read the block's byte (the one-byte cell at offset 0). -/
+/-- `refLoad`: read the block's byte (the cell's first byte, offset 0;
+the typed cell sizes the block by its type's layout). -/
 def loadStep (m : Memory) (env : Env) (dst : Reg) (args : List Reg) :
     Option (Memory × Env) :=
   match args with
@@ -564,16 +565,17 @@ and `stepStore` (the CLIF-level step) execute the same four memory
 operations with the same access discipline. The environments differ in
 the reference encoding: the MIR side binds `.loc id`, the CLIF side
 `.int id` (the ABI's i64 handle). The agreement lemma states both succeed
-with the same store and corresponding destinations. The one-byte-cell
-hypothesis ((layoutOf τ).2 = 1) makes the two allocate calls identical;
-the typed-cell slice generalizes it. -/
+with the same store and corresponding destinations. The typed cell
+(ADR-043's point 4) sizes both sides' allocate by the type's layout, so
+the calls are identical with no cell hypothesis. -/
 
-/-- Allocation: both sides run the same `allocate`, so the stores agree
-and the destinations encode the same minted id (`.loc` on the MIR side,
-`.int` on the CLIF side). -/
+/-- Allocation: both sides run the same `allocate` (the typed cell —
+ADR-043's point 4 — makes the size the type's layout on both levels, and
+the runtime's alignment-1 discipline needs no hypothesis), so the stores
+agree and the destinations encode the same minted id (`.loc` on the MIR
+side, `.int` on the CLIF side). -/
 theorem agree_alloc (m : Memory) (env : Morph.MIR.Env) (env' : Env)
-    (dst : Nat) (cap : Capability) (τ : Typ)
-    (halign : (Morph.MIRStore.layoutOf τ).2 = 1) :
+    (dst : Nat) (cap : Capability) (τ : Typ) :
     ∀ eM storeM eC storeC,
       Morph.MIRStore.evalInstrStore m env (.alloc dst cap τ)
         = some (eM, storeM) →
@@ -584,7 +586,6 @@ theorem agree_alloc (m : Memory) (env : Morph.MIR.Env) (env' : Env)
           eC dst = some (.int m.nextBlockId) := by
   intro eM storeM eC storeC hM hC
   simp only [Morph.MIRStore.evalInstrStore, Option.some.injEq, Prod.mk.injEq] at hM
-  rw [halign] at hM
   simp only [stepStore, Option.some.injEq, Prod.mk.injEq] at hC
   obtain ⟨rfl, rfl⟩ := hM
   obtain ⟨rfl, rfl⟩ := hC

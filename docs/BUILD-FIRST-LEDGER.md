@@ -1704,6 +1704,31 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
   rows, 33/33 conformance.
 
+## Landed: the typed cell — the one-byte hypothesis is gone (C2/M6, 2026-12-13)
+
+- `Morph/Memory.lean`: `layoutOf` — the one shared function (ADR-043's
+  point 4): (size, alignment) bytes, a machine word for the handle types,
+  one byte for `bool`, nothing for `unit`. The execution path allocates
+  the size under the runtime's alignment-1 discipline; the alignment half
+  is the model's richer record.
+- `Morph/StoreEval.lean`: the oracle's `refCreate` allocates
+  `(layoutOf t).1` bytes — the layout gap closes (the oracle allocated 1
+  byte while the artifact allocated 8 for int; now both allocate the
+  type's footprint, so the differential compares identical allocation
+  behavior). The refCreate proof sites (the live-location witness, the
+  IdsBelow block, the IdsFresh/RightsMono composition, and the OCap
+  bisimulation's allocate case) carry the layout.
+- `Morph/MIRStore.lean`: `layoutOf` aliases the authority's (the def's
+  theorem statements are unchanged); the alloc arm's alignment is the
+  runtime's 1.
+- `Morph/ClifStore.lean`: `agree_alloc` drops the one-byte hypothesis
+  (`halign : (layoutOf τ).2 = 1`) entirely — the typed cell makes both
+  levels' allocate identical by construction.
+- The runtime needed no change: `morph_ref_create(size)` already takes
+  the size, and the corpus's offset-0 access is size-independent.
+- Gates: 511 jobs exit 0, 0 sorries, 24/24 native, 33/33 corpus, 6/6 store
+  rows, 33/33 conformance.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
