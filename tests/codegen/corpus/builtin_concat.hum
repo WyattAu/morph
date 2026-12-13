@@ -1,0 +1,4 @@
+let a = "ab";
+let b = "cd";
+let c = concat a b;
+c

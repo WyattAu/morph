@@ -25,3 +25,5 @@ concat.hum	429\n9\n0
 len.hum	2\n0
 paren_call.hum	5
 unary_minus.hum	-7
+builtin_concat.hum	abcd
+builtin_str.hum	42

@@ -384,15 +384,33 @@ def emitFunc (f : Func) (prog : Program := { funcs := [] }) : Option Morph.Clif.
       else none
   | _ => none
 
-/-- The artifact text for a lowered MIR function: the program's signature
-preamble followed by the encoded function under its computed header. -/
+/-- The return-kind marker the trusted driver reads (C8): the marshal
+table maps a string result to the i64 pointer slot, so the header alone
+cannot distinguish an int-returning entry from a string-returning one —
+the marker does. The line is `#`-prefixed: the driver consumes it before
+the reader sees the text, and the int programs' artifacts are
+byte-identical to the historic form (the empty marker). -/
+def retMarker : Morph.Core.Typ → String
+  | .stringType => "# returns str\n"
+  | _ => ""
+
+/-- The entry function's return type (the marker's input for the
+multi-function path). -/
+def retTypeOfMain (prog : Program) : Morph.Core.Typ :=
+  match prog.funcs.find? (fun f => f.name == "main") with
+  | some f => f.retType
+  | none => Morph.Core.Typ.intType
+
+/-- The artifact text for a lowered MIR function: the return-kind marker,
+the program's signature preamble, then the encoded function under its
+computed header. -/
 def emitClif (f : Func) (prog : Program := { funcs := [] }) : Option String :=
   match emitFunc f prog with
   | none => none
   | some cf =>
       match renderChecked f cf with
       | none => none
-      | some text => some (preamble prog ++ text)
+      | some text => some (retMarker f.retType ++ preamble prog ++ text)
 
 /-- Whole-program emission (D-7 option C, slice D2): one preamble for
 the program, then every function's body under its computed header.
@@ -401,7 +419,9 @@ def emitProg (prog : Program) : Option String :=
   match prog.funcs.mapM fun f => (emitFunc f prog).bind fun cf =>
     renderChecked f cf with
   | none => none
-  | some texts => some (preamble prog ++ texts.foldl (· ++ ·) "")
+  | some texts =>
+      some (retMarker (retTypeOfMain prog) ++ preamble prog ++
+        texts.foldl (· ++ ·) "")
 
 /-- The empty program emits the empty artifact. -/
 theorem emitProg_nil : emitProg { funcs := [] } = some "" := rfl
@@ -445,7 +465,7 @@ theorem emitClif_lowered (body : List Instr) (v : Nat) (hv : v ≠ 0)
     simp [h1]
   have h3 := renderChecked_of_slot
     (f := ⟨"main", [], [⟨0, .const 0 .unit :: body, .return_ v⟩], 0, .unitType⟩) hslot
-  simp [emitClif, h2, h3, Morph.Clif.abiName_main]
+  simp [emitClif, h2, h3, Morph.Clif.abiName_main, retMarker]
 
 /-- A unit-valued program is refused: its value is the prologue's register. -/
 theorem emitBlock_unit (id : Nat) (body : List Instr)
@@ -493,13 +513,14 @@ theorem emitFunc_sound {f : Func} {prog : Program} {cf : Morph.Clif.Func}
     · simp at h
   · simp at h
 
-/-- The artifact text is the preamble plus the computed-header rendering
-of the encoded function. -/
+/-- The artifact text is the return-kind marker, the preamble, and the
+computed-header rendering of the encoded function. -/
 theorem emitClif_sound {f : Func} {prog : Program} {s : String}
     (h : emitClif f prog = some s) :
     ∃ cf t, emitFunc f prog = some cf ∧
       bodySlotTyp cf.instrs cf.retSrc = some t ∧
-      s = preamble prog ++ Morph.Clif.renderFuncFor (Morph.Clif.abiName f.name) t cf := by
+      s = retMarker f.retType ++ preamble prog ++
+        Morph.Clif.renderFuncFor (Morph.Clif.abiName f.name) t cf := by
   unfold emitClif at h
   cases hf : emitFunc f prog with
   | none =>
@@ -517,15 +538,19 @@ theorem emitClif_sound {f : Func} {prog : Program} {s : String}
           dsimp only at h
           simp only [Option.some.injEq] at h
           obtain ⟨t, hslot, htext⟩ := renderChecked_some hr
-          exact ⟨cf, t, rfl, hslot, by rw [htext] at h; exact h.symm⟩
+          refine ⟨cf, t, rfl, hslot, ?_⟩
+          rw [htext] at h
+          exact h.symm
 
 /-- A successful program emission renders every function under its
-computed header, and the text is the preamble plus the renderings. -/
+computed header, and the text is the return-kind marker, the preamble,
+and the renderings. -/
 theorem emitProg_sound {prog : Program} {s : String}
     (h : emitProg prog = some s) :
     ∃ texts, (prog.funcs.mapM fun f => (emitFunc f prog).bind fun cf =>
         renderChecked f cf) = some texts ∧
-      s = preamble prog ++ texts.foldl (· ++ ·) "" := by
+      s = retMarker (retTypeOfMain prog) ++ preamble prog ++
+        texts.foldl (· ++ ·) "" := by
   unfold emitProg at h
   cases hm : (prog.funcs.mapM fun f => (emitFunc f prog).bind fun cf =>
     renderChecked f cf) with

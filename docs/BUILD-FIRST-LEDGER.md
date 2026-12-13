@@ -1780,6 +1780,34 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Gates: 512 jobs exit 0, 0 sorries, 24/24 native, 32/32 corpus (the
   graduated reject), 6/6 store rows, 32/32 conformance.
 
+## Landed: the string-return ABI — the string builtins agree natively (C8's first slice, 2026-12-13)
+
+- The gap: `len`/`concat`/`str` lowered and ran, but a program whose
+  **final value is a string** printed the raw table pointer (`94284494180368`)
+  — the marshal table maps a string result to the i64 pointer slot, so the
+  artifact's `-> i64` header cannot tell the driver's runner which kind it
+  holds. (The existing len/concat/str corpus rows end in int values —
+  `print n; 0` — so the string-return channel was never exercised.)
+- `Morph/ClifEmit.lean`: `retMarker` — the return-kind marker line
+  (`# returns str`) the emitter prepends for a string-typed entry, empty
+  for every other type (the int programs' artifacts are byte-identical to
+  the historic form); `retTypeOfMain` feeds it on the multi-function
+  path; `emitClif_sound`/`emitProg_sound` carry the marker in their
+  conclusions.
+- `codegen/src/main.rs`: the driver consumes `#` lines before the reader
+  sees the text; `RetKind::Str` selects the string runner — the entry's
+  i64 result is the pointer to a NUL-terminated, runtime-owned buffer
+  (the string table's ABI), so the runner dereferences and prints the
+  content, the same bytes the oracle's printer writes.
+- The corpus: `builtin_concat.hum`/`builtin_str.hum` — string-final
+  values, native agreement (oracle `abcd` = native `abcd`, `42` = `42`);
+  the new `str-return` feature in the feature map. (`builtin_len` dropped:
+  the existing `len.hum` covers it — an int return.)
+- Gates: 512 jobs exit 0, 0 sorries, 26/26 native, 34/34 corpus, 6/6 store
+  rows, 34/34 conformance (26 features).
+- Remaining C8: `find` (string search — no runner step, no runtime symbol
+  yet) and slices.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

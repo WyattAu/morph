@@ -27,3 +27,4 @@ str-concat	concat.hum
 str-len	len.hum
 paren-call	paren_call.hum
 unary-minus	unary_minus.hum
+str-return	builtin_concat.hum,builtin_str.hum

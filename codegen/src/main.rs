@@ -100,13 +100,29 @@ int main(void) {
 }
 ";
 
-/// The result kinds the stage B subset emits: integers (i64) and booleans
-/// (i8 — Cranelift's `icmp` result type).
+/// The result kinds the stage B subset emits: integers (i64), booleans
+/// (i8 — Cranelift's `icmp` result type), and strings (the i64 pointer
+/// slot, refined by the artifact's `# returns str` marker — the marshal
+/// table maps a string result to the pointer, so the header alone cannot
+/// distinguish the two).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RetKind {
     I64,
     I8,
+    Str,
 }
+
+/// The string-return runner: the entry's i64 result is the pointer to a
+/// NUL-terminated, runtime-owned buffer (the string table's ABI), so the
+/// runner dereferences and prints the content — the same bytes `morph
+/// run`'s printer writes for a string value.
+const RUNNER_SOURCE_STR: &str = "#include <stdio.h>
+extern long morph_main(void);
+int main(void) {
+    printf(\"%s\\n\", (char*)morph_main());
+    return 0;
+}
+";
 
 fn usage() -> String {
     "usage: morph-clif <input.clif> [-o <executable>]\n".to_string()
@@ -164,9 +180,18 @@ fn run() -> Result<(), String> {
         .collect();
 
     let mut uses_runtime = false;
+    let mut returns_str = false;
     let mut out_lines: Vec<String> = Vec::new();
     for l in text.lines() {
         let t = l.trim_start();
+        // The return-kind marker (C8): the Lean emitter's `#`-prefixed
+        // line — consumed here, before the reader sees the text.
+        if t.starts_with('#') {
+            if t.contains("returns str") {
+                returns_str = true;
+            }
+            continue;
+        }
         if t.starts_with("function ") && !t.contains('{') {
             continue; // ABI documentation line, not a definition
         }
@@ -221,7 +246,13 @@ fn run() -> Result<(), String> {
         );
     }
     let ret_ty = match funcs[main_idx].signature.returns.as_slice() {
-        [t] if t.value_type == types::I64 => RetKind::I64,
+        [t] if t.value_type == types::I64 => {
+            if returns_str {
+                RetKind::Str
+            } else {
+                RetKind::I64
+            }
+        }
         [t] if t.value_type == types::I8 => RetKind::I8,
         _ => {
             return Err(format!(
@@ -307,6 +338,7 @@ fn run() -> Result<(), String> {
     let runner_source = match ret_ty {
         RetKind::I64 => RUNNER_SOURCE_I64,
         RetKind::I8 => RUNNER_SOURCE_I8,
+        RetKind::Str => RUNNER_SOURCE_STR,
     };
     let runner_path = obj_path.with_extension("runner.c");
     fs::write(&runner_path, runner_source)
