@@ -56,6 +56,11 @@ const RUNTIME_BUILTINS: &[(&str, &[types::Type], Option<types::Type>)] = &[
         Some(types::I64),
     ),
     ("morph_str_len", &[types::I64], Some(types::I64)),
+    (
+        "morph_str_search",
+        &[types::I64, types::I64],
+        Some(types::I64),
+    ),
     // ADR-043: the store operations the compiled pipeline calls. The store
     // lives in the runtime (`morph-runtime`'s staticlib, `store_ffi.rs`);
     // refusals are values (-1 / 1), not crashes.

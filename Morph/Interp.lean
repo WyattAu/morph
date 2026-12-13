@@ -180,6 +180,60 @@ def lenStep (env : List (String × Expr)) (e : Expr) : Option Expr :=
       else none
   | _ => none
 
+/-- The UTF-8 bytes of one character (the standard 1-4 byte shapes; the
+same encoding the encoder's `utf8Bytes` materializes and the runtime's
+string table stores — duplicated here because the runner sits below the
+encoder's imports). -/
+def charUtf8Bytes (c : Char) : List Nat :=
+  let cp := c.toNat
+  if cp < 0x80 then [cp]
+  else if cp < 0x800 then
+    [0xC0 + cp / 64, 0x80 + cp % 64]
+  else if cp < 0x10000 then
+    [0xE0 + cp / 4096, 0x80 + (cp / 64) % 64, 0x80 + cp % 64]
+  else
+    [0xF0 + cp / 262144, 0x80 + (cp / 4096) % 64, 0x80 + (cp / 64) % 64,
+      0x80 + cp % 64]
+
+/-- The UTF-8 byte view of a string. -/
+def strBytesView (s : String) : List Nat := s.data.flatMap charUtf8Bytes
+
+/-- Whether a byte list starts with the needle. -/
+def bytesStartWith (hay : List Nat) (needle : List Nat) : Bool :=
+  match needle with
+  | [] => true
+  | n :: ns =>
+      match hay with
+      | [] => false
+      | h :: hs => n == h && bytesStartWith hs ns
+
+/-- The byte index of the first occurrence of `needle` in `hay`, or -1
+when absent; the empty needle occurs at index 0. -/
+def strFindIdx (hay : List Nat) (needle : List Nat) : Int :=
+  match hay with
+  | [] => if needle.isEmpty then 0 else -1
+  | h :: hs =>
+      if bytesStartWith (h :: hs) needle then 0
+      else
+        match strFindIdx hs needle with
+        | -1 => -1
+        | k => k + 1
+
+/-- The find builtin's step: an unbound two-actual `find` whose actuals
+evaluate to string values yields the byte index of the first occurrence
+of the needle in the hay, or -1 when absent — the same search the
+runtime's `morph_str_search` runs. `none` = not a find step. -/
+def findStep (env : List (String × Expr)) (e : Expr) : Option Expr :=
+  match e with
+  | .app (.fvar x) [argH, argN] =>
+      if x = "find" ∧ (env.find? (fun p => p.1 == x)).isNone then
+        match eval (ctxOf env) argH, eval (ctxOf env) argN with
+        | some (.lit (.string sh)), some (.lit (.string sn)) =>
+            some (.lit (.int (strFindIdx (strBytesView sh) (strBytesView sn))))
+        | _, _ => none
+      else none
+  | _ => none
+
 mutual
 
 /-- Run statements to completion. `acc` carries the most recent expression
@@ -211,6 +265,10 @@ def runStmts : Nat → List (String × Expr) → List Stmt → Flow → Ran
               runStmts fuel ((x.name, .lit (.string sv)) :: env) rest acc
           | none =>
           match lenStep env init with
+          | some nv =>
+              runStmts fuel ((x.name, nv) :: env) rest acc
+          | none =>
+          match findStep env init with
           | some nv =>
               runStmts fuel ((x.name, nv) :: env) rest acc
           | none =>

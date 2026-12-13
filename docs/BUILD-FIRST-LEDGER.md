@@ -1808,6 +1808,36 @@ some f → f.name = fid`) is the only supporting fact needed.
 - Remaining C8: `find` (string search — no runner step, no runtime symbol
   yet) and slices.
 
+## Landed: the find builtin — string search end to end (C8's second slice, 2026-12-13)
+
+- The oracle: `Morph/Interp.lean` — `findStep` (an unbound two-actual
+  `find` whose actuals are string values yields the first occurrence's
+  UTF-8 byte index, or -1 when absent; the empty needle occurs at 0),
+  over `strBytesView`/`charUtf8Bytes`/`bytesStartWith`/`strFindIdx` (the
+  byte view mirroring the encoder's `utf8Bytes` — the same encoding the
+  runtime's string table stores); wired into the varDecl step chain.
+- The call fragment: `Morph/HIRFunc.lean` — `findHead` (free:find), the
+  two-actual special case lowering to `morph_str_search`, and the
+  `builtinResultTys` row (intType); the two-actual inference case is
+  generic over the result row, so it accepts find unchanged.
+- The encoder/driver/runtime: `ClifLower.builtinCall`'s search arm; the
+  driver's `morph_str_search` import; `runtime/src/ffi.rs`'s
+  `morph_str_search` (the naive first-occurrence scan over the
+  NUL-terminated byte views).
+- The proof chain repaired along the way: the builtin family's
+  disjunction grew a member in `ClifLower` (builtinCall_some's
+  case chain + instrEncode_call's hypothesis + callResolved), in
+  `ClifCfgEncode`, and in `ClifEmit` (the allI64 gate's call case — the
+  search builtin is gate-admitted, its result int-typed, closing by
+  rfl); `stmtNoPrint`'s varDecl case grew the find exclusion and both
+  emission-lemma sites carry its negation.
+- The corpus: `builtin_find.hum` (6) / `builtin_find_none.hum` (-1) —
+  native agreement; the `str-find` feature.
+- Gates: 512 jobs exit 0, 0 sorries, 28/28 native, 36/36 corpus, 6/6
+  store rows, 36/36 conformance (27 features).
+- Remaining C8: slices (the str substring builtin — the ABI and the
+  corpus rows).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

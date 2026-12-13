@@ -27,59 +27,12 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build & Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Install Rust toolchain
-      uses: dtolnay/rust-toolchain@stable
-
-    - name: Cache Cargo
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        restore-keys: |
-          cargo-${{ runner.os }}-
-
-    - name: Check formatting
-      run: cargo fmt --all -- --check
-
-    - name: Clippy
-      run: cargo clippy --all-targets -- -D warnings
-
-    - name: Build
-      run: cargo build --workspace
-
-    - name: Run tests
-      run: cargo test --workspace
-
-    - name: Check compiler crate
-      run: cargo test -p morph-compiler --verbose
-
-    - name: Check runtime crate
-      run: cargo test -p morph-runtime --verbose
-
-    - name: Check CLI crate
-      run: cargo test -p morph --verbose
-
-    - name: Loom model checks (runtime deque)
-      run: |
-        RUSTFLAGS="--cfg loom" cargo test -p morph-runtime --release loom -- --test-threads 1
-
-    - name: Upload test results
-      uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: rust-test-results
-        path: target/debug/.fingerprint/
-        retention-days: 7
+  gate:
+    # CI-CORE C1: the estate's shared gate matrix (the per-crate verbose
+    # test steps were redundant with --workspace coverage).
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@kit-v1

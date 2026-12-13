@@ -211,10 +211,14 @@ def builtinArgTyp : String → Option Typ
   | "morph_str_len" => some Typ.stringType
   | _ => none
 
-/-- The HIR head name an unbound one-actual `len` carries (the free-var
-prefixing, like `strHead`): the string-length builtin, the UTF-8 byte
-count — the same count the runtime's ABI works in. -/
+-- The HIR head name an unbound one-actual `len` carries (the free-var
+-- prefixing, like `strHead`): the string-length builtin, the UTF-8 byte
+-- count — the same count the runtime's ABI works in.
 def lenHead : String := "free:len"
+
+/-- The HIR head name an unbound two-actual `find` carries: the string
+search builtin, the first occurrence's byte index (or -1). -/
+def findHead : String := "free:find"
 
 /-- A print builtin's expected actual-type row, position-wise: the int and
 bool builtins take one actual, the string builtin takes (address-of-
@@ -232,6 +236,7 @@ def builtinResultTys : String → Option Typ
   | "morph_int_to_string" => some Typ.stringType
   | "morph_str_concat" => some Typ.stringType
   | "morph_str_len" => some Typ.intType
+  | "morph_str_search" => some Typ.intType
   | _ => none
 
 
@@ -544,7 +549,21 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
                             ias ++ [.call (some s1) "morph_str_len" [v]] ++ ia', s2)
                       | none => none
                   | _ => none
-                else none
+                else
+                  -- the find builtin: a two-actual call to the unbound
+                  -- `find` lowers to the runtime search (the first
+                  -- occurrence's byte index, or -1).
+                  if fid.name = findHead ∧ args.length = 2 then
+                    match lowerArgs ρ supply args with
+                    | none => none
+                    | some ([vh, vn], ias, s1) =>
+                        match lowerCallStmts tab ((id, s1) :: ρ) (s1 + 1) lastVal rest with
+                        | some (ρ', v', ia', s2) =>
+                            some (ρ', v',
+                              ias ++ [.call (some s1) "morph_str_search" [vh, vn]] ++ ia', s2)
+                        | none => none
+                    | _ => none
+                  else none
       | some f =>
           if f.params.length = args.length ∧ exprNoApp f.body then
             match lowerArgs ρ supply args with

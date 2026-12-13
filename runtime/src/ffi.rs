@@ -62,7 +62,9 @@ pub extern "C" fn morph_str_concat(a: i64, b: i64) -> i64 {
             let mut out = Vec::new();
             loop {
                 let byte = *ptr;
-                if byte == 0 { break; }
+                if byte == 0 {
+                    break;
+                }
                 out.push(byte);
                 ptr = ptr.add(1);
             }
@@ -72,6 +74,40 @@ pub extern "C" fn morph_str_concat(a: i64, b: i64) -> i64 {
         buf.extend_from_slice(&read_cstr(b));
         buf.push(0);
         Box::into_raw(buf.into_boxed_slice()) as *mut u8 as i64
+    }
+}
+
+/// Finds the first occurrence of the NUL-terminated `needle` in the
+/// NUL-terminated `hay` (the UTF-8 byte views) and returns its byte
+/// index, or -1 when absent; the empty needle occurs at 0 — the find
+/// builtin's ABI, the same search the interpreter computes.
+#[no_mangle]
+pub extern "C" fn morph_str_search(hay: i64, needle: i64) -> i64 {
+    unsafe {
+        let read_cstr = |p: i64| -> Vec<u8> {
+            let mut ptr = p as *const u8;
+            let mut out = Vec::new();
+            loop {
+                let byte = *ptr;
+                if byte == 0 {
+                    break;
+                }
+                out.push(byte);
+                ptr = ptr.add(1);
+            }
+            out
+        };
+        let h = read_cstr(hay);
+        let n = read_cstr(needle);
+        if n.len() > h.len() {
+            return -1;
+        }
+        for i in 0..=(h.len() - n.len()) {
+            if h[i..i + n.len()] == n[..] {
+                return i as i64;
+            }
+        }
+        -1
     }
 }
 

@@ -27,3 +27,5 @@ paren_call.hum	5
 unary_minus.hum	-7
 builtin_concat.hum	abcd
 builtin_str.hum	42
+builtin_find.hum	6
+builtin_find_none.hum	-1

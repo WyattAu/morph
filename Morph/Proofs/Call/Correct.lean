@@ -1671,7 +1671,7 @@ def stmtNoPrint : HIR.Stmt → Prop
   -- executor-agreement scope.
   | .varDecl _ _ (.app fid _) =>
       fid.name ≠ readHead ∧ fid.name ≠ strHead ∧ fid.name ≠ concatHead ∧
-        fid.name ≠ lenHead
+        fid.name ≠ lenHead ∧ fid.name ≠ findHead
   | _ => True
 
 /-! ## The emission lemma: print-free statements lower sentinel-free
@@ -1935,8 +1935,11 @@ theorem lowerCallStmts_noSentinel (tab : List Func)
                 have hnc : ¬(fid.name = concatHead ∧ args.length = 2) := fun hcon =>
                   hnp_vd.2.2.1 hcon.1
                 have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
-                  hnp_vd.2.2.2 hcon.1
-                rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl] at h
+                  hnp_vd.2.2.2.1 hcon.1
+                have hnf : ¬(fid.name = findHead ∧ args.length = 2) := fun hcon =>
+                  hnp_vd.2.2.2.2 hcon.1
+                rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl,
+                  if_neg hnf] at h
                 simp at h
             | some f =>
                 rw [hf0] at h
@@ -2272,8 +2275,11 @@ theorem lowerCallStmts_total (tab : List Func) (prog : MIR.Program)
             have hnc : ¬(fid.name = concatHead ∧ args.length = 2) := fun hcon =>
               hnp_vd.2.2.1 hcon.1
             have hnl : ¬(fid.name = lenHead ∧ args.length = 1) := fun hcon =>
-              hnp_vd.2.2.2 hcon.1
-            rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl] at h
+              hnp_vd.2.2.2.1 hcon.1
+            have hnf : ¬(fid.name = findHead ∧ args.length = 2) := fun hcon =>
+              hnp_vd.2.2.2.2 hcon.1
+            rw [hf0, if_neg hnr, if_neg hns, if_neg hnc, if_neg hnl,
+              if_neg hnf] at h
             simp at h
         | some f =>
           rw [hf0] at h
