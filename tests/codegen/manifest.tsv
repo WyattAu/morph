@@ -34,3 +34,5 @@ branch_match_bind.hum	1
 branch_match_wild.hum	20
 branch_if_value.hum	10
 branch_while.hum	3
+builtin_slice.hum	world
+builtin_slice_prefix.hum	abc

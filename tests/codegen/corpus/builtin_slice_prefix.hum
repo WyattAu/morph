@@ -1,0 +1,3 @@
+let s = "abcdef";
+let w = slice s 0 3;
+w

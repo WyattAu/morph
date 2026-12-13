@@ -1925,6 +1925,38 @@ string-return channel landed in the first C8 slice carries it). The
 find slice's committed state is the template: copy its commit's shape
 member-for-member.
 
+## Landed: the slice builtin — string slicing end to end (C8's third slice, 2026-12-13)
+
+- The oracle: `Morph/Interp.lean` — `sliceStep` (an unbound three-actual
+  `slice` whose hay is a string value and whose bounds are ints yields
+  the UTF-8 byte range `[from, to)` as a string — `String.fromUTF8!` on
+  the reconstructed bytes, the drop/take bounds discipline), over the
+  byte view mirroring the encoder's contract; wired into the varDecl
+  step chain.
+- The call fragment: `Morph/HIRFunc.lean` — `sliceHead` (free:slice),
+  the three-actual case lowering to `morph_str_slice`, the
+  `builtinResultTys` row (stringType), and the inference's three-actual
+  arm (string/int/int) in `inferBody` and `substPrintCalls`.
+- The encoder/driver/runtime: `ClifLower.builtinCall`'s arm; the driver's
+  `morph_str_slice` import; the runtime's clamp-and-copy.
+- The proof chain: the family's NINTH member — `ClifLower`'s
+  `builtinCall_some` (the arity ≤ 3 with the per-case `by simp` proofs;
+  the Or positions: member k = `Or.inr^(k-1) (Or.inl rfl)`, the last =
+  `Or.inr^8 rfl`), `ClifEmit`'s allI64 gate's call case (the slice
+  admitted, int-typed), `ClifCfgEncode`'s disjunctions, and
+  `Correct.lean`'s varDecl emission lemma (stmtNoPrint's slice
+  exclusion, the 6-fold negation accessor, the residual discharged by
+  `simp [if_neg hnslice] at h` — the slice-if's true-branch refuted
+  INSIDE the simp's rewrite context, which avoids the case-split the
+  disjoined negation needed — the parking note's blocker's resolution).
+- The corpus: `builtin_slice.hum` (world) / `builtin_slice_prefix.hum`
+  (abc) — native agreement; the `str-slice` feature.
+- Gates: 513 jobs exit 0, 0 sorries, 35/35 native, 43/43 corpus, 6/6
+  store rows, 43/43 conformance (32 features).
+- **C8 is complete**: len, concat, str (the conversions), find (the
+  search), slice — every builtin with its runtime symbol and its corpus
+  rows.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

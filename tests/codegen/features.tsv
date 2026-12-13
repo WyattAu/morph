@@ -33,3 +33,4 @@ branch-if	branch_if.hum
 branch-match	branch_match_bind.hum,branch_match_wild.hum
 branch-if-value	branch_if_value.hum
 branch-while	branch_while.hum
+str-slice	builtin_slice.hum,builtin_slice_prefix.hum

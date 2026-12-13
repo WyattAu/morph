@@ -1,0 +1,3 @@
+let s = "hello world";
+let w = slice s 6 11;
+w
