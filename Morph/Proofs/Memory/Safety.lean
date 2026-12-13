@@ -352,7 +352,7 @@ theorem evalStore_heapSafe (fuel : Nat) :
               | lit val =>
                   simp [hsub] at heval
                   obtain ⟨-, rfl⟩ := heval
-                  exact allocate_preserves m1 1 1 hsafe1
+                  exact allocate_preserves m1 (Morph.Memory.layoutOf t).1 1 hsafe1
               | _ => simp [hsub] at heval
       | refLoad a ha =>
           unfold Morph.StoreEval.evalStore at heval
