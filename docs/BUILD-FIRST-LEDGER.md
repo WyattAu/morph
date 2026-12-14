@@ -2232,6 +2232,55 @@ M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
   DAP/step-through debugger remains future work, out of the row's
   current scope.
 
+## Landed: the store agreement — M3 slice 1, the two-axis groundwork (c91795b, 2026-12-14)
+
+- `Morph/Proofs/Memory/Agree.lean` (new module): the state-axis
+  agreement **`MemAgree P m1 m2`** — the id counters equal (allocation
+  stays in lockstep) and every policy-classified block found equal
+  (`getBlock?`); the hidden blocks (P = false) may differ arbitrarily —
+  the attacker's blind spot. The three authority operations preserve
+  it: **allocate** (equal counters mint the same fresh id; the fresh
+  blocks are identical, so the head-match closes both sides), **free**
+  and **writeByte** unconditionally in the touched id (for a policy
+  block both runs hold the same block, so the gate decides identically
+  and the scrub/write lands identical bytes; any other policy block's
+  lookup is untouched).
+- The lookup-wise helpers: `findBlock?_cons_ne/_cons_self`,
+  `findBlock?_updateBlock_ne/_self`, `getBlock?_free_eq/_free_ne`,
+  `getBlock?_writeByte_eq/_writeByte_ne`, and the counter-preservation
+  lemmas (`free_nextBlockId`, `writeByte_nextBlockId`).
+- **`evalStore_two_axis`** — the two-axis theorem over the ref-free
+  fragment: two runs of the store-threaded evaluator from contexts
+  agreeing on the attacker-visible bindings (the value axis,
+  `CtxAgreeLow`) and arbitrary stores return the same value with each
+  store threaded unchanged (the state axis via the frame lemma's
+  store-threading). The proof is the frame lemma + `eval_low_agree`
+  composition — two rewrites per side.
+- The executable boundary pins (`Morph/Tests/StoreEvalExec.lean`): the
+  two runs' stores genuinely differ on block 0's byte (7 vs 200), the
+  ref-free program returns the same value, and the secret byte survives
+  the ref-free run (the store-threading, observably).
+- Tactic lessons (new): the pair-pattern-match lambda (updateBlock's
+  map) does NOT iota-reduce under full simp — its ite-congruence
+  produces junk residuals (`¬bid = id → bid = id ∧ b0 = b'`); the fix is
+  `unfold` + `simp only [List.map_cons]` + `show` (the iota-reduced
+  head) + `rw [if_pos/if_neg]` + an explicit `rfl` (updateBlock's delta
+  is not reducible-transparent). `split` on a goal with two ites
+  sharing one condition handles BOTH sides in one split. `absurd hg h`
+  elaborates to the goal's type directly — no `.elim`.
+- **Slice 2 (recorded, the ref-full store axis)**: the agreement
+  induction over `evalStore`'s ref arms. The invariant: the location
+  values produced during the evaluation are equal between the runs, and
+  the P-classified blocks agree throughout (MemAgree + the groundwork's
+  three lemmas are its base). The reads of non-P blocks are what would
+  diverge — the static fragment decision (`LocPub`): every refLoad/
+  refStore/refFree/refCast's address is syntactically a refCreate-chain
+  (fresh ids, lockstep-equal by the counter premise) or a pub-fvar
+  (whose block the policy classifies — the per-context premise). The
+  value-axis agreement over the ref-full fragment does NOT come from
+  `eval_low_agree` (it has no ref arms) — the slice extends the
+  agreement induction with the store-axis premise. XL, its own session.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

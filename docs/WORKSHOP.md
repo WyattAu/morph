@@ -52,7 +52,7 @@ definition of done (§3).
 |---|---|---|---|---|
 | ✅ M1 | The store-threaded `DeadlockWitness` (the D4 design: the store's refusal reasons are more than the actor's) | L | - | the witness type + the stuck bridge on `stepActorStore` |
 | ✅ M2 | `stepActorStore` progress: the fragment whose store evaluation cannot refuse, and `actors_progress` on it | XL | ✅ M1 | the theorem |
-| M3 | The OCap noninterference's value-taint axis (the low projection composed with `eval_low_agree`) | XL | - | the two-axis theorem |
+| ◐ M3 | The OCap noninterference's value-taint axis — slice 1 landed (the store agreement `MemAgree` + the authority lemmas + `evalStore_two_axis` over the ref-free fragment, 2026-12-14); the ref-full store axis is slice 2 (the LocPub fragment decision recorded in the ledger) |
 | ✅ M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
 | ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
 | ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
