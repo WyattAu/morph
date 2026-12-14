@@ -2013,6 +2013,36 @@ member-for-member.
   after C7's machinery, the lam-argument → a generated MIR function +
   allocClosure/callClosure), M7 (borrow checker, XL), T1 (LSP, XL).
 
+## Scoped: C6 — closures in argument position (2026-12-14)
+
+The design note from the earlier pass (the lam-argument → a generated
+MIR function + `allocClosure`/`callClosure`) understates the slice: the
+call fragment's own executor (`execInstrsCall`, `Morph/MIR.lean`) has
+NO `allocClosure`/`callClosure` arms — the model does not execute
+closures in the call fragment yet (the Loop-8 `evalInstrFull` stubs
+them, and the emission lemma's cases discharge on the stubs). The
+lowering is the LAST step, not the first. The slice order:
+
+1. **The executor's closure arms**: `execInstrsCall` gains
+   `allocClosure`/`callClosure` arms over the `FullEnv` (the closure
+   cell per ADR-012: the closure's fn-id + the captured registers), plus
+   the agreement theorems (the executor-agreement chain in
+   `Correct.lean` grows the cases).
+2. **The runtime's closure ABI**: `morph_closure_alloc(fn_id,
+   captures…) → i64` and `morph_closure_call(clo, args…) → i64` over a
+   runtime-owned closure table (the same pattern as the string table).
+3. **The encoding**: `ClifLower.instrEncode`'s arms, the allI64 gate's
+   admission, the family disjunction's 10th member (the mechanical chain
+   the find/slice slices established).
+4. **The lowering**: the lam argument → a generated `Func` (a
+   synthesized `free:lamN` name, the body's lowering via the existing
+   machinery) + `allocClosure` at the capture site; `callClosure` at
+   the invocation site.
+5. **The emission chain + the corpus rows** (`f (fn x -> x * 2) 5`).
+
+XL-adjacent — the executor machinery is its own semantic slice. Its own
+session, after the desugar-identity machinery C7 landed.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
