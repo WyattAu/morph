@@ -2281,6 +2281,51 @@ M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
   `eval_low_agree` (it has no ref arms) — the slice extends the
   agreement induction with the store-axis premise. XL, its own session.
 
+## Landed: the two-axis theorem over the store fragment — M3 slice 2 (bbd4fcc, 2026-12-14)
+
+- **`evalStore_low_agree_full`** (Morph/Proofs/Memory/Agree.lean): two
+  runs of the store-threaded evaluator from contexts agreeing on the
+  attacker-visible bindings (the secret bindings may differ but are
+  never read — the `hrefs` premise), stores agreeing on every block and
+  the id counters (`MemAgree` under the trivial policy), return the same
+  value and leave the stores in the agreement. The fuel induction over
+  the five ref arms plus the frame-shaped catch-all.
+- **The fragment discovery: `FirstOrder` already covers the five ref
+  arms** (the refCreate/refLoad/refStore/refFree/refCast constructors
+  landed with the C1 store work) — a dedicated store-fragment predicate
+  was redundant and the draft's `StoreFrag` is dropped. The per-arm
+  inversion is `cases hfo with | refCreate _ _ _ hsub => ...` (the
+  sub-proof rides the constructor).
+- The new lemmas: `readByte_eq_of_blockEq` (a read is a function of the
+  block alone), `castAt_agree` (the same operand value means the same
+  rights-test and the same narrowing — the loc-case splits on the shared
+  block lookup and the shared rights-test), and
+  `evalWithFuel_map_agree` (the catch-all: `eval_low_agree` decides the
+  value, the store threads unchanged — extracted as a lemma because the
+  cases-e catch-all eliminates the `e` identifier).
+- The executable pins (StoreEvalExec.lean): the differing secret
+  bindings 100 vs 200 leave both the arithmetic value and the minted
+  location identical across the runs.
+- Tactic finds (the do-notation): `let (av, m1) ← X; body` desugars to
+  `X >>= fun __discr => body[av := __discr.fst, m1 := __discr.snd]` —
+  the extraction is `cases hsub : X` + `rw` +
+  `simp only [Bind.bind, Option.bind_some]` (the instance-projection
+  blocks `Option.bind_some` alone); the projections reduce in the
+  subsequent dsimp after the value-cases; `simp only [evalStore]` does
+  NOT cascade on a variable fuel (the succ-pattern's unification fails)
+  — one-level unfold, exactly what the induction needs; the
+  `List.mem_append` bridges need explicit `.mpr`.
+- **Slice 3 (recorded, the general-policy version)**: `MemAgree P` for
+  P ≠ ⊤ — the stores agree on the attacker-visible blocks only (the
+  secret store-data may diverge). The obstacle: a fresh mint's block is
+  identical regardless of P (the allocate lemma's head-match), but
+  MemAgree's lookup does not cover it — the induction must track the
+  minted ids (a threaded list, or the Excepted-set formulation with
+  D's ids all below the initial counter). The reads' agreement then
+  needs the address-locations to be either minted or P-classified —
+  the static `LocPub` fragment decision (the refCreate-chains and the
+  pub-fvars whose blocks P classifies). XL, its own session.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
