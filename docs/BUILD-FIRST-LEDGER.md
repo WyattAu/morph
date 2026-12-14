@@ -2148,6 +2148,47 @@ session, after the desugar-identity machinery C7 landed.
   earlier C6 entry) remains the recorded path for closures that ESCAPE
   (returned, stored, passed through variables) — XL, its own session.
 
+## Scoped: M8 — the Specs/MemoryModel projection (2026-12-14)
+
+ADR-037's classification requirement: each of the module's lemmas is
+either (a) **bridged** to a concrete fact via `HeapView`-style
+translation, or (b) **superseded**, marked in the module header with
+the counterpart named. No lemma deleted without its classification.
+The surfaces, enumerated (the classification reads against them):
+
+- The spec surface: `Morph/Specs/MemoryModel/Lemmas.lean` — 38 theorems
+  (the loop-14/26 restorations: the four `spec_memory_*` properties,
+  the `*_holds` fourteen over `isMemorySafe`, the aliasing/free
+  triples, and the `project*` bridge family) + `Spec.lean`'s five.
+  `Spec.lean` imports `Morph.Memory` — the module speaks the concrete
+  vocabulary throughout.
+- The concrete counterpart surface: `Morph/Proofs/Memory/Safety.lean` —
+  the store facts (`write_bytes_size`, the `write_state/backed/scrubbed`
+  family, the `make_*` family, `freeBlock_*`, `all_mono`,
+  `updateBlock_*`, `allocate_preserves`, `free_preserves`,
+  `findBlock?_all`, `writeByte_preserves`, the rights family,
+  `castAt_heapSafe`, `evalStore(_Seq)_heapSafe`). `Morph/Memory.lean`
+  itself carries definitions only (`HeapSafe` at line 425) — no
+  theorems.
+- The bridge family inside Lemmas.lean (`projectBlock_wellformed`,
+  `project_mem`, `project_free_fst/none`, `read_after_morph_free_none`,
+  `allocate_fresh_present`, `allocate_noninterfering`,
+  `getBlock_writeByte`, `write_read_strong`) is (a) by construction —
+  they ARE the HeapView-style translations.
+- The classification recipe: for each remaining lemma, match its
+  statement to the Safety.lean fact (the `*_holds` family maps to
+  `allocate_preserves`/`free_preserves`/`writeByte_preserves` and the
+  `HeapSafe` assembly); a lemma whose statement is fully subsumed by a
+  concrete fact is (b) — marked superseded in the module header with
+  the counterpart named; a lemma stating something the concrete surface
+  consumes through the projection is (a). The note lands as the module
+  header's classification table + this ledger's bridged list.
+- Watch the counts: the workshop row's 27/7 predates loop-26 — classify
+  the CURRENT 38, not the historical 34.
+
+M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
+(XL), T3's demo.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
