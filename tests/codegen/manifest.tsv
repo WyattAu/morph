@@ -41,3 +41,7 @@ nested_call_value.hum	28
 closure_apply.hum	6\n0
 closure_twice.hum	7\n0
 closure_higher2.hum	100\n0
+fnarg_apply.hum	6\n0
+fnarg_mixed.hum	100\n0
+fnarg_residual.hum	103\n0
+fnarg_multiuse.hum	22\n0

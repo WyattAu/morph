@@ -887,158 +887,291 @@ argument positions reduce before the application itself, so `f (f 5)`
 reduces through), then substitute the reduced arguments for the lam's
 own parameters — with σ still in scope BEHIND them (first-match lookup:
 the lam's parameters shadow σ, everything else resolves in the caller's
-environment, exactly the model's `binds ++ env`). The site's result must
-be app-free and lam-free — the post-check refuses residual applications
-(a slice-2 shape: a static call surviving the reduction) and any lam
-substituted into value position. A head resolving to a non-lam, or not
-resolving at all, refuses (slice 1: no transitive higher-order flow,
-no residual calls); so does any lam in value position. -/
+environment, exactly the model's `binds ++ env`).
+
+Slice 2 widens the walk: a head resolving to a table function's NAME
+(a named-function argument) becomes a residual static call with the
+head replaced, and a σ-miss head over the callee's own table survives
+as a residual static call (`h (g 3)` inside a higher-order callee —
+the argument reduces, the call survives). Applications that would land
+in a sub-position hoist into fresh `free:lam` bindings (a
+straight-line statement's expression positions cannot lower calls);
+the bindings precede the statement, in evaluation order. The site's
+reduced body re-enters the walk with sites OFF — a σ-hit head there
+would be a capture (a lambda body referencing the caller's lam-bound
+parameter), refused, which also keeps the walk terminating. Every
+walked result's applications are residual static calls (table-named
+heads, walked arguments); the final `exprNoLam` check in `betaCall`
+refuses any lam that did not reduce (a returned closure — the escape
+case, the indirect-call path's scope). -/
+
+/-- Whether an expression is a `var` naming a table function (slice 2:
+named-function arguments are beta targets too). -/
+def argIsTabVar (tab : List Func) : HIR.Expr → Bool
+  | .var v => (findHIRFunc tab v).isSome
+  | _ => false
+
+/-- The fresh identifier for the idx-th hoisted residual call. -/
+def freshLamId (idx : Nat) : HIR.Id :=
+  ⟨idx, "free:lam" ++ toString idx⟩
+
+/-- Hoist one walked sub-result: an application cannot lower in a
+sub-position of a straight-line statement's expression, so it binds to
+a fresh `free:lam` name and the position takes the variable. App-free
+results pass through. -/
+def hoistOne (c : Nat) (e : HIR.Expr) : List HIR.Stmt × HIR.Expr × Nat :=
+  if exprNoApp e then ([], e, c)
+  else
+    let f := freshLamId c
+    ([HIR.Stmt.varDecl f .intType e], .var f, c + 1)
+
+/-- Hoist a walked argument list, threading the fresh-name counter. -/
+def hoistArgs (c : Nat) (args : List HIR.Expr) :
+    List HIR.Stmt × List HIR.Expr × Nat :=
+  match args with
+  | [] => ([], [], c)
+  | a :: as =>
+      let (b1, a', c1) := hoistOne c a
+      let (bs, as', c2) := hoistArgs c1 as
+      (b1 ++ bs, a' :: as', c2)
+
+/- The sites-off walk: the β site's reduced body re-enters here, so a
+σ-hit head (a capture) refuses instead of looping. -/
 mutual
-def betaExpr (σ : List (HIR.Id × HIR.Expr)) : HIR.Expr → Option HIR.Expr
+def residualWalk (tab : List Func) (σ : List (HIR.Id × HIR.Expr))
+    (c : Nat) : HIR.Expr → Option (List HIR.Stmt × HIR.Expr × Nat)
   | .var v =>
       match substLookup σ v with
-      | none => some (.var v)
+      | none => some ([], .var v, c)
       | some (.lam _ _) => none
-      | some w => some w
+      | some w => some ([], w, c)
+  | .app fid args =>
+      match residualWalks tab σ c args with
+      | none => none
+      | some (bs, args', c1) =>
+          let (bs2, args'', c2) := hoistArgs c1 args'
+          if (findHIRFunc tab fid).isSome then
+            some (bs ++ bs2, .app fid args'', c2)
+          else none
+  | .binop op a b =>
+      match residualWalk tab σ c a with
+      | none => none
+      | some (bs1, a', c1) =>
+          let (b1, a'', c1') := hoistOne c1 a'
+          match residualWalk tab σ c1' b with
+          | none => none
+          | some (bs2, b', c2) =>
+              let (b2, b'', c2') := hoistOne c2 b'
+              some (bs1 ++ b1 ++ bs2 ++ b2, .binop op a'' b'', c2')
+  | .unop op a =>
+      match residualWalk tab σ c a with
+      | none => none
+      | some (bs, a', c1) =>
+          let (b1, a'', c1') := hoistOne c1 a'
+          some (bs ++ b1, .unop op a'', c1')
+  | e => some ([], e, c)
+def residualWalks (tab : List Func) (σ : List (HIR.Id × HIR.Expr))
+    (c : Nat) :
+    List HIR.Expr → Option (List HIR.Stmt × List HIR.Expr × Nat)
+  | [] => some ([], [], c)
+  | a :: as =>
+      match residualWalk tab σ c a with
+      | none => none
+      | some (bs, a', c1) =>
+          match residualWalks tab σ c1 as with
+          | none => none
+          | some (bs2, as', c2) => some (bs ++ bs2, a' :: as', c2)
+end
+
+mutual
+def betaExpr (tab : List Func) (σ : List (HIR.Id × HIR.Expr)) (sites : Bool)
+    (c : Nat) : HIR.Expr → Option (List HIR.Stmt × HIR.Expr × Nat)
+  | .var v =>
+      match substLookup σ v with
+      | none => some ([], .var v, c)
+      | some (.lam _ _) => none
+      | some w => some ([], w, c)
   | .app fid args =>
       match substLookup σ fid with
       | some (.lam ps body) =>
-          match betaExprs σ args with
-          | none => none
-          | some args' =>
-              if ps.length = args.length then
+          if sites ∧ ps.length = args.length then
+            match betaExprs tab σ sites c args with
+            | none => none
+            | some (bs, args', c1) =>
+                let (bs2, args'', c2) := hoistArgs c1 args'
                 -- the model's beta binds params[j] to argv[n - 1 - j]
                 -- (the argument list reversed, mirroring
                 -- `lowerCallStmts`'s `vs.reverse` on the MIR side); the
                 -- lam's own parameters lead the combined σ, so they
                 -- shadow the caller's bindings under first-match lookup
-                let r := substMany (ps.zip args'.reverse ++ σ) body
-                if exprNoApp r && exprNoLam r then some r else none
+                let r := substMany (ps.zip args''.reverse ++ σ) body
+                residualWalk tab σ c2 r
+          else none
+      | some (.var w) =>
+          -- a parameter bound to a table function's name: the residual
+          -- static call with the head replaced (slice 2: named-function
+          -- arguments)
+          match betaExprs tab σ sites c args with
+          | none => none
+          | some (bs, args', c1) =>
+              let (bs2, args'', c2) := hoistArgs c1 args'
+              if (findHIRFunc tab w).isSome then
+                some (bs ++ bs2, .app w args'', c2)
               else none
-      | _ => none
+      | _ =>
+          -- a σ-miss head: the callee body's own call survives as a
+          -- residual static call (slice 2)
+          match betaExprs tab σ sites c args with
+          | none => none
+          | some (bs, args', c1) =>
+              let (bs2, args'', c2) := hoistArgs c1 args'
+              if (findHIRFunc tab fid).isSome then
+                some (bs ++ bs2, .app fid args'', c2)
+              else none
   | .binop op a b =>
-      match betaExpr σ a, betaExpr σ b with
-      | some a', some b' => some (.binop op a' b')
-      | _, _ => none
-  | .unop op a =>
-      match betaExpr σ a with
+      match betaExpr tab σ sites c a with
       | none => none
-      | some a' => some (.unop op a')
-  | .ifThenElse c t f =>
-      match betaExpr σ c, betaExpr σ t, betaExpr σ f with
-      | some c', some t', some f' => some (.ifThenElse c' t' f')
-      | _, _, _ => none
-  | e => some e
-def betaExprs (σ : List (HIR.Id × HIR.Expr)) :
-    List HIR.Expr → Option (List HIR.Expr)
-  | [] => some []
+      | some (bs1, a', c1) =>
+          let (b1, a'', c1') := hoistOne c1 a'
+          match betaExpr tab σ sites c1' b with
+          | none => none
+          | some (bs2, b', c2) =>
+              let (b2, b'', c2') := hoistOne c2 b'
+              some (bs1 ++ b1 ++ bs2 ++ b2, .binop op a'' b'', c2')
+  | .unop op a =>
+      match betaExpr tab σ sites c a with
+      | none => none
+      | some (bs, a', c1) =>
+          let (b1, a'', c1') := hoistOne c1 a'
+          some (bs ++ b1, .unop op a'', c1')
+  | e => some ([], e, c)
+def betaExprs (tab : List Func) (σ : List (HIR.Id × HIR.Expr))
+    (sites : Bool) (c : Nat) :
+    List HIR.Expr → Option (List HIR.Stmt × List HIR.Expr × Nat)
+  | [] => some ([], [], c)
   | a :: as =>
-      match betaExpr σ a, betaExprs σ as with
-      | some a', some as' => some (a' :: as')
-      | _, _ => none
+      match betaExpr tab σ sites c a with
+      | none => none
+      | some (bs, a', c1) =>
+          match betaExprs tab σ sites c1 as with
+          | none => none
+          | some (bs2, as', c2) => some (bs ++ bs2, a' :: as', c2)
 end
 
-/-- The statement-level beta: `fid args` with at least one lam argument
-reduces to the callee's body under the parameters' substitution, every
-resulting lam application reduced. Refuses when `fid` is not a table
-function, the arity mismatches, or the scope fails. -/
-def betaCall (tab : List Func) (fid : HIR.Id) (args : List HIR.Expr) :
-    Option HIR.Expr :=
+/-- The statement-level beta: `fid args` with at least one lam or
+named-function argument reduces to the callee's body under the
+parameters' substitution, the walk's residual bindings hoisted ahead of
+the result. Refuses when `fid` is not a table function, the arity
+mismatches, the scope fails, or a lam survives the reduction (a
+returned closure — the escape case). -/
+def betaCall (tab : List Func) (fid : HIR.Id) (c : Nat)
+    (args : List HIR.Expr) : Option (List HIR.Stmt × HIR.Expr × Nat) :=
   match findHIRFunc tab fid with
   | none => none
   | some f =>
       if f.params.length = args.length then
         -- the model's convention: params[j] receives argv[n - 1 - j]
-        betaExpr (f.params.zip args.reverse) f.body
+        match betaExpr tab (f.params.zip args.reverse) true c f.body with
+        | none => none
+        | some (bs, e, c') =>
+            if exprNoLam e && bs.all (fun b =>
+                match b with
+                | .varDecl _ _ i => exprNoLam i
+                | _ => true) then
+              some (bs, e, c')
+            else none
       else none
 
 /-- The beta pass over main's statements (after the C7 hoisting, so the
-only lam-bearing calls left are statement-level): every statement-level
-call whose arguments carry a lam literal reduces to the substituted,
-beta-reduced callee body. Control-flow statements pass through — the
-call fragment's `main` is straight-line (`lowerCallStmts` refuses
-them), so no lam can hide in an arm. -/
-def betaStmts (tab : List Func) : List HIR.Stmt → Option (List HIR.Stmt)
-  | [] => some []
-  | .nop :: rest =>
-      match betaStmts tab rest with
+only lam-bearing or function-bearing calls left are statement-level):
+every statement-level call whose arguments carry a lam literal or a
+table-function name reduces to the substituted, beta-reduced callee
+body, the walk's residual bindings hoisted ahead of the statement. The
+fresh-name counter threads through. Control-flow statements pass
+through — the call fragment's `main` is straight-line
+(`lowerCallStmts` refuses them), so no call can hide in an arm. -/
+def betaStmts (tab : List Func) :
+    Nat → List HIR.Stmt → Option (List HIR.Stmt × Nat)
+  | c, [] => some ([], c)
+  | c, .nop :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (.nop :: ss)
-  | .exprStmt (.app fid args) :: rest =>
-      if args.any argIsLam then
-        match betaCall tab fid args with
+      | some (ss, c') => some (.nop :: ss, c')
+  | c, .exprStmt (.app fid args) :: rest =>
+      if args.any (fun a => argIsLam a || argIsTabVar tab a) then
+        match betaCall tab fid c args with
         | none => none
-        | some e =>
-            match betaStmts tab rest with
+        | some (bs, e, c1) =>
+            match betaStmts tab c1 rest with
             | none => none
-            | some ss => some (.exprStmt e :: ss)
+            | some (ss, c2) => some (bs ++ [.exprStmt e] ++ ss, c2)
       else
-        match betaStmts tab rest with
+        match betaStmts tab c rest with
         | none => none
-        | some ss => some (.exprStmt (.app fid args) :: ss)
-  | .exprStmt e :: rest =>
-      match betaStmts tab rest with
+        | some (ss, c') => some (.exprStmt (.app fid args) :: ss, c')
+  | c, .exprStmt e :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (.exprStmt e :: ss)
-  | .varDecl id τ (.app fid args) :: rest =>
-      if args.any argIsLam then
-        match betaCall tab fid args with
+      | some (ss, c') => some (.exprStmt e :: ss, c')
+  | c, .varDecl id τ (.app fid args) :: rest =>
+      if args.any (fun a => argIsLam a || argIsTabVar tab a) then
+        match betaCall tab fid c args with
         | none => none
-        | some e =>
-            match betaStmts tab rest with
+        | some (bs, e, c1) =>
+            match betaStmts tab c1 rest with
             | none => none
-            | some ss => some (.varDecl id τ e :: ss)
+            | some (ss, c2) => some (bs ++ [.varDecl id τ e] ++ ss, c2)
       else
-        match betaStmts tab rest with
+        match betaStmts tab c rest with
         | none => none
-        | some ss => some (.varDecl id τ (.app fid args) :: ss)
-  | .varDecl id τ init :: rest =>
-      match betaStmts tab rest with
+        | some (ss, c') => some (.varDecl id τ (.app fid args) :: ss, c')
+  | c, .varDecl id τ init :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (.varDecl id τ init :: ss)
-  | .assign id (.app fid args) :: rest =>
-      if args.any argIsLam then
-        match betaCall tab fid args with
+      | some (ss, c') => some (.varDecl id τ init :: ss, c')
+  | c, .assign id (.app fid args) :: rest =>
+      if args.any (fun a => argIsLam a || argIsTabVar tab a) then
+        match betaCall tab fid c args with
         | none => none
-        | some e =>
-            match betaStmts tab rest with
+        | some (bs, e, c1) =>
+            match betaStmts tab c1 rest with
             | none => none
-            | some ss => some (.assign id e :: ss)
+            | some (ss, c2) => some (bs ++ [.assign id e] ++ ss, c2)
       else
-        match betaStmts tab rest with
+        match betaStmts tab c rest with
         | none => none
-        | some ss => some (.assign id (.app fid args) :: ss)
-  | .assign id e :: rest =>
-      match betaStmts tab rest with
+        | some (ss, c') => some (.assign id (.app fid args) :: ss, c')
+  | c, .assign id e :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (.assign id e :: ss)
-  | .returnStmt (.app fid args) :: rest =>
-      if args.any argIsLam then
-        match betaCall tab fid args with
+      | some (ss, c') => some (.assign id e :: ss, c')
+  | c, .returnStmt (.app fid args) :: rest =>
+      if args.any (fun a => argIsLam a || argIsTabVar tab a) then
+        match betaCall tab fid c args with
         | none => none
-        | some e =>
-            match betaStmts tab rest with
+        | some (bs, e, c1) =>
+            match betaStmts tab c1 rest with
             | none => none
-            | some ss => some (.returnStmt e :: ss)
+            | some (ss, c2) => some (bs ++ [.returnStmt e] ++ ss, c2)
       else
-        match betaStmts tab rest with
+        match betaStmts tab c rest with
         | none => none
-        | some ss => some (.returnStmt (.app fid args) :: ss)
-  | .returnStmt e :: rest =>
-      match betaStmts tab rest with
+        | some (ss, c') => some (.returnStmt (.app fid args) :: ss, c')
+  | c, .returnStmt e :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (.returnStmt e :: ss)
-  | s :: rest =>
-      match betaStmts tab rest with
+      | some (ss, c') => some (.returnStmt e :: ss, c')
+  | c, s :: rest =>
+      match betaStmts tab c rest with
       | none => none
-      | some ss => some (s :: ss)
+      | some (ss, c') => some (s :: ss, c')
 
 /-- The beta pass is the identity on `stmtsNoApp` mains: every statement
 there is call-free (`exprNoApp` excludes `.app` entirely), so no
 statement-level call exists to carry a lam argument and every case
 passes through unchanged. -/
-theorem betaStmts_id (tab : List Func) {sts : List HIR.Stmt}
-    (h : stmtsNoApp sts) : betaStmts tab sts = some sts := by
+theorem betaStmts_id (tab : List Func) {c : Nat} {sts : List HIR.Stmt}
+    (h : stmtsNoApp sts) : betaStmts tab c sts = some (sts, c) := by
   induction sts with
   | nil => simp [betaStmts]
   | cons s rest ih =>
@@ -1080,9 +1213,9 @@ entry under first-match resolution. -/
 def lowerCallProg (p : CallProg) : Option MIR.Program :=
   if p.funcs.any (fun f => f.name.name == "main") then none
   else
-    match betaStmts p.funcs (desugarNested 0 p.main) with
+    match betaStmts p.funcs 0 (desugarNested 0 p.main) with
     | none => none
-    | some main' =>
+    | some (main', _) =>
     match (p.funcs.filter (fun f => exprNoApp f.body)).mapM lowerFunc with
     | none => none
     | some funcsMIR =>

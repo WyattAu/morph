@@ -1,0 +1,4 @@
+let double = fn x -> x * 2;
+let twice2 = fn g -> g 5 + g 6;
+print (twice2 (double));
+0

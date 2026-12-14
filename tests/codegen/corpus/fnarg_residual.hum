@@ -1,0 +1,4 @@
+let h = fn x -> x + 100;
+let apply = fn g -> g 3;
+print (apply (fn x -> h x));
+0

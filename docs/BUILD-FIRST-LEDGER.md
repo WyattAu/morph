@@ -2104,16 +2104,49 @@ session, after the desugar-identity machinery C7 landed.
 - Gates: the Lean build green (the full `morph` target), 0 sorries,
   40/40 native, 48/48 corpus, 6/6 store rows, 48/48 conformance
   (34 features), the runtime's 78+11 cargo tests pass.
-- **C6 slice 1 is complete.** Remaining C6 (slice 2, recorded): residual
-  static calls with beta'd arguments (`h (g 3)` inside a higher-order
-  callee — the argument beta-reduces to a value but the call survives;
-  hoist it to a `free:lamN` binding like `bindArgs`) and named-function
-  arguments (`apply (double)` — the model passes the function's lam
-  value; the desugar can substitute var-heads statically). The
-  indirect-call plan (the earlier C6 entry) remains the general path for
-  closures that ESCAPE (returned, stored, passed through variables) —
-  the beta slice covers exactly "closures in argument position", the
-  workshop item's title.
+- **C6 slice 1 is complete** (slice 2 landed below — named-function
+  arguments and residual static calls).
+
+## Landed: C6 slice 2 — named-function arguments + residual static calls (2026-12-14)
+
+- The walk widened: a head Id resolving through σ to a table function's
+  NAME becomes a residual static call with the head replaced
+  (`apply (double)` — σ binds g := var double, the body's `g 3` becomes
+  `double 3`), and a σ-miss head over the callee's own table survives as
+  a residual static call (`apply (fn x -> h x)` — the site reduces to
+  `h 3`). The trigger extends: `args.any (argIsLam ∨ argIsTabVar)`.
+- The hoisting: applications cannot lower in a sub-position of a
+  straight-line statement's expression, so the walk carries
+  (bindings, expr, counter) — every app-bearing sub-result binds to a
+  fresh `free:lamN` name (`hoistOne`/`hoistArgs`; the counter threads
+  through `betaStmts`, distinct from C7's `free:tmpN`). The multi-use
+  parameter case is safe by construction: the β site's arguments hoist
+  BEFORE the substitution (`twice2 (double)` → `let f0 = double 5;
+  let f1 = double 6; f0 + f1` — the model calls double once per site,
+  the desugar too; 22 agrees natively).
+- Termination: the site's reduced body re-enters `residualWalk` (sites
+  OFF) — a σ-hit head there is a CAPTURE (a lambda body referencing the
+  caller's lam-bound parameter) and refuses; that refusal is also what
+  keeps the walk terminating (the first draft re-entered `betaExpr` and
+  the termination checker correctly refused it: a self-referential body
+  would loop). `betaExpr`'s own recursion stays structural (the re-walk
+  call leaves the mutual block).
+- The scope (refusals): captures (the store-based closure conversion is
+  the XL path), returned closures (the final `exprNoLam` check — the
+  escape case, the indirect-call path's scope), non-table residual
+  heads, let/match/block/if expressions in walked terms (`lowerExpr`
+  has no forms), bare higher-order statement calls whose reduction ends
+  in a residual call (the D-4 value-lost contract).
+- The corpus: `fnarg_apply` (apply (double) → 6), `fnarg_mixed`
+  (apply2 (double) 5 → 100), `fnarg_residual` (apply (fn x -> h x) →
+  103), `fnarg_multiuse` (twice2 (double) → 22 — the hoisting's
+  duplication guard). The `closure-fnarg` feature.
+- Gates: 44/44 native, 52/52 corpus, 6/6 store rows, 52/52 conformance
+  (35 features), 0 sorries, the runtime's 78+11 cargo tests pass, the
+  full Lean build green.
+- **C6 is COMPLETE for the beta family.** The indirect-call plan (the
+  earlier C6 entry) remains the recorded path for closures that ESCAPE
+  (returned, stored, passed through variables) — XL, its own session.
 
 ## Also open
 

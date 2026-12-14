@@ -1,0 +1,4 @@
+let double = fn x -> x * 2;
+let apply2 = fn g y -> g y * 10;
+print (apply2 (double) 5);
+0
