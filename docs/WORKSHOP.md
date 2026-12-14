@@ -7,7 +7,9 @@
 >
 > Written 2026-12-10 at `0df6ae6`. The inventory is meant to be exhaustive
 > over the current tree; a new item is added when it is discovered, never
-> silently dropped.
+> silently dropped. Inventory current as of 2026-12-14 at `f776322`: a ✅
+> ID marks the item landed — `docs/BUILD-FIRST-LEDGER.md` carries the
+> entry (the slices, the evidence, the gates). Unmarked rows are open.
 
 ---
 
@@ -48,60 +50,60 @@ definition of done (§3).
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
-| M1 | The store-threaded `DeadlockWitness` (the D4 design: the store's refusal reasons are more than the actor's) | L | - | the witness type + the stuck bridge on `stepActorStore` |
-| M2 | `stepActorStore` progress: the fragment whose store evaluation cannot refuse, and `actors_progress` on it | XL | M1 | the theorem |
+| ✅ M1 | The store-threaded `DeadlockWitness` (the D4 design: the store's refusal reasons are more than the actor's) | L | - | the witness type + the stuck bridge on `stepActorStore` |
+| ✅ M2 | `stepActorStore` progress: the fragment whose store evaluation cannot refuse, and `actors_progress` on it | XL | ✅ M1 | the theorem |
 | M3 | The OCap noninterference's value-taint axis (the low projection composed with `eval_low_agree`) | XL | - | the two-axis theorem |
-| M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
-| M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
-| M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | C1 | the encoding + the roundtrip theorem |
+| ✅ M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
+| ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
+| ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
 | M7 | The borrow checker: the algorithm over the HIR and its soundness (`WFBorrow2` as the invariant) | XL | - | the checker + the soundness theorem |
 | M8 | The `Specs/MemoryModel` projection: keep the 27 spec-standalone lemmas, record the 7 bridged ones (ADR-037) | M | - | the projection note + the bridged list |
-| M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
-| M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
-| M11 | The send-form store dispatch's invariant (the operand fragment's store facts) | M | - | the invariant |
-| M12 | The multi-step store invariant: a `List` of steps keeps `HeapSafe` + rights monotone | S | - | the iteration theorem |
-| M13 | The store-free differential: for every expression with `hasRef = false`, `evalStore` = `evalWithFuel` (the frame lemma exercised as a test corpus) | S | - | the pins |
-| M14 | The `RefStmtsStrict` minting bound applied to the NI's premises (the go-live property documented) | S | - | the note |
+| ✅ M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
+| ✅ M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
+| ✅ M11 | The send-form store dispatch's invariant (the operand fragment's store facts) | M | - | the invariant |
+| ✅ M12 | The multi-step store invariant: a `List` of steps keeps `HeapSafe` + rights monotone | S | - | the iteration theorem |
+| ✅ M13 | The store-free differential: for every expression with `hasRef = false`, `evalStore` = `evalWithFuel` (the frame lemma exercised as a test corpus) | S | - | the pins |
+| ✅ M14 | The `RefStmtsStrict` minting bound applied to the NI's premises (the go-live property documented) | S | - | the note |
 
 ### 2.2 The compiler surface (C)
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
-| C1 | **The reference lowering**: the runtime reference representation and the Cranelift arms for `refCreate/refLoad/refStore/refFree/refCast` | XL | - | the store programs agree natively |
-| C2 | The typed ABI lowering (sizes from `Typ`, alignment, the value encoding) | XL | C1, M6 | the typed programs agree |
-| C3 | The parser: the paren-comma multi-actual call form | S | - | the case in the corpus |
-| C4 | Unary minus | S | - | the case in the corpus |
-| C5 | `match` at statement level | L | - | the case in the corpus |
-| C6 | Closures in argument position | L | - | the case |
-| C7 | Nested calls in argument position | M | - | the case |
-| C8 | The stdlib builtins: `len`, slices, string search, conversions | L | - | each with its runtime symbol and its corpus case |
-| C9 | The diagnostics: spans and messages for the common errors | M | - | the error corpus |
-| C10 | The differential corpus generator and the per-feature cases | M | - | every feature has a case |
-| C11 | The conformance suite v1 (the corpus as a public artifact) | M | C10 | the suite |
-| C12 | The incremental compilation cache | L | - | the warm/cold build times |
-| C13 | Float and pointer source syntax | L | - | the cases |
+| ✅ C1 | **The reference lowering**: the runtime reference representation and the Cranelift arms for `refCreate/refLoad/refStore/refFree/refCast` | XL | - | the store programs agree natively |
+| ✅ C2 | The typed ABI lowering (sizes from `Typ`, alignment, the value encoding) | XL | C1, M6 | the typed programs agree |
+| ✅ C3 | The parser: the paren-comma multi-actual call form | S | - | the case in the corpus |
+| ✅ C4 | Unary minus | S | - | the case in the corpus |
+| ✅ C5 | `match` at statement level | L | - | the case in the corpus |
+| ✅ C6 | Closures in argument position | L | - | the case |
+| ✅ C7 | Nested calls in argument position | M | - | the case |
+| ✅ C8 | The stdlib builtins: `len`, slices, string search, conversions | L | - | each with its runtime symbol and its corpus case |
+| ✅ C9 | The diagnostics: spans and messages for the common errors | M | - | the error corpus |
+| ✅ C10 | The differential corpus generator and the per-feature cases | M | - | every feature has a case |
+| ✅ C11 | The conformance suite v1 (the corpus as a public artifact) | M | ✅ C10 | the suite |
+| ✅ C12 | The incremental compilation cache | L | - | the warm/cold build times |
+| ✅ C13 | Float and pointer source syntax | L | - | the cases |
 
 ### 2.3 The runtime surface (R)
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
-| R1 | The store representation in Rust (blocks with rights) | L | - | the type + the tests |
-| R2 | The actor step over the store | L | R1, C1 | the integration test |
-| R3 | The scheduler fairness tests and the stress harness | M | - | the harness |
-| R4 | The MPSC and deque property tests | M | - | the tests |
-| R5 | The FFI boundary: `marshal`/`unmarshal` completed and matched by the model | M | - | the tests |
-| R6 | The benchmark suite (the compiler, the runtime, the proofs' build) | M | - | the report |
+| ✅ R1 | The store representation in Rust (blocks with rights) | L | - | the type + the tests |
+| ✅ R2 | The actor step over the store | L | R1, C1 | the integration test |
+| ✅ R3 | The scheduler fairness tests and the stress harness | M | - | the harness |
+| ✅ R4 | The MPSC and deque property tests | M | - | the tests |
+| ✅ R5 | The FFI boundary: `marshal`/`unmarshal` completed and matched by the model | M | - | the tests |
+| ✅ R6 | The benchmark suite (the compiler, the runtime, the proofs' build) | M | - | the report |
 
 ### 2.4 The tooling surface (T)
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
 | T1 | The LSP MVP: diagnostics, hover, go-to-definition | XL | - | the editor demo |
-| T2 | The formatter | L | - | the stable output |
-| T3 | The debugger (DAP or the minimal trace) | XL | - | the demo |
-| T4 | The profiler | L | - | the report |
-| T5 | The docs site (the API and the language guide) | M | - | the site builds |
-| T6 | The benchmark dashboard | S | R6 | the page |
+| ✅ T2 | The formatter | L | - | the stable output |
+| ◐ T3 | The debugger (DAP or the minimal trace) — the REPL/minimal-trace core landed (2026-12-10); the demo remains | XL | - | the demo |
+| ✅ T4 | The profiler | L | - | the report |
+| ✅ T5 | The docs site (the API and the language guide) | M | - | the site builds |
+| ✅ T6 | The benchmark dashboard | S | ✅ R6 | the page |
 
 ### 2.5 The workshop surface (X)
 
@@ -147,7 +149,7 @@ file.
 | L-codegen | `codegen/src/main.rs` | C1, C2, C3-C7, C12, C13 |
 | L-runtime | `runtime/src/` | R1-R6 |
 | L-corpus | `tests/codegen/`, `tests/` | C10, C11 |
-| L-stdlib | the stdlib modules + the runtime symbols | C8 |
+| L-stdlib | the stdlib modules + the runtime symbols | ✅ C8 |
 | L-dx | the editor/formatter/debugger crates | T1-T4 |
 | L-docs | `docs/`, `LONGTERM_ROADMAP.md`, the site | T5, T6, X1-X7 |
 
