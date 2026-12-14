@@ -66,6 +66,46 @@ real statements, all proved or refuted here:
   nothing; the strong write-then-read form is not claimed.
 -/
 
+/-!
+## The ADR-037 classification (2026-12-14, M8)
+
+ADR-037 requires: every lemma is either **(a) bridged** to the concrete
+surface via the `HeapView`-style translation (live — the runtime proofs
+consume the statement or its projection), or **(b) superseded** — marked
+here with the counterpart named. No lemma is deleted. The count is the
+CURRENT 34 (the ADR's 36 and the workshop's 27+7 predate loop-26/70).
+
+**(a) bridged — 28.** The spec's four advertised properties
+(`allocation_spec`, `deallocation_spec`, the bounds pair +
+`access_spec`); the safety family (`empty_memory_well_formed_holds`,
+`allocation/deallocation/write_preserves_safety_holds`,
+`memory_safety_invariant_holds` — the model's `isMemorySafe` assembly,
+the counterpart of the runtime's `HeapSafe` discipline in
+`Morph/Proofs/Memory/Safety.lean`: `allocate_preserves`,
+`free_preserves`, `writeByte_preserves`, `evalStore(_Seq)_heapSafe`);
+the loop-65 injection family (`projectBlock_wellformed`, `project_mem`,
+`freeBlock_not_allocated`, `project_free_fst`, `project_free_none`,
+`read_after_morph_free_none` — the runtime's use-after-free theorem);
+the freshness pair (`allocate_fresh_present`,
+`allocate_noninterfering`, `unique_block_identifiers_holds`); the
+write-read family (`write_read_strong`, `getBlock_writeByte`,
+`write_read_consistency_holds`, `write_modifies_only_target_holds`);
+and the supporting plumbing (`getBlock_some_mem`,
+`block_data_integrity_holds`, `aliases_refl` — with
+`allocate_noninterfering` as the aliasing model's allocation half).
+
+**(b) superseded — 6, counterparts named:**
+
+| Lemma | Verdict | Counterpart |
+|---|---|---|
+| `read_preserves_memory` | the historical tautology, kept as the cautionary record | `readByte_out_of_bounds` — the bounds statement it was supposed to be about |
+| `read_does_not_modify_holds` | definitional (`rfl` over the stateful wrapper) | the `readByte` definition itself; the runtime's `.refLoad` arm threads the store unchanged |
+| `ref_count_increment_holds` | the runtime never consults refcounts | the affine discipline: `projectBlock`'s `refCount := 1` |
+| `ref_count_decrement_holds` | the runtime never consults refcounts | same — `projectBlock`'s `refCount := 1` |
+| `zero_ref_count_allows_deallocation_holds` | `deallocation_spec` verbatim (a one-line delegation) | `deallocation_spec` |
+| `non_zero_ref_count_prevents_deallocation_holds` | the honest refutation (the claim is false) | the runtime's use-after-free protection is the scrub + the rights model, not refcounting: `freeBlock_not_allocated` + Safety.lean's `blockScrubbed_rights`/`freeBlock_scrubbed` |
+-/
+
 namespace Morph.Specs.MemoryModel
 
 open Morph.Core

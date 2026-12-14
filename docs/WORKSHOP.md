@@ -57,7 +57,7 @@ definition of done (§3).
 | ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
 | ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
 | M7 | The borrow checker: the algorithm over the HIR and its soundness (`WFBorrow2` as the invariant) | XL | - | the checker + the soundness theorem |
-| M8 | The `Specs/MemoryModel` projection: keep the 27 spec-standalone lemmas, record the 7 bridged ones (ADR-037) | M | - | the projection note + the bridged list |
+| ✅ M8 | The `Specs/MemoryModel` projection: keep the 27 spec-standalone lemmas, record the 7 bridged ones (ADR-037) | M | - | the projection note + the bridged list |
 | ✅ M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
 | ✅ M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
 | ✅ M11 | The send-form store dispatch's invariant (the operand fragment's store facts) | M | - | the invariant |

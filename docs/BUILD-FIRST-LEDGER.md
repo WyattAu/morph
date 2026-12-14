@@ -2189,6 +2189,32 @@ The surfaces, enumerated (the classification reads against them):
 M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
 (XL), T3's demo.
 
+## Landed: the Specs/MemoryModel projection (M8, 2026-12-14)
+
+- The ADR-037 classification landed as the module header's table
+  (`Morph/Specs/MemoryModel/Lemmas.lean`): every one of the CURRENT 34
+  theorems classified, none deleted. **(a) bridged — 28**: the spec's
+  four advertised properties, the safety family (the model's
+  `isMemorySafe` assembly, the counterpart of the runtime's `HeapSafe`
+  discipline in `Morph/Proofs/Memory/Safety.lean`), the loop-65
+  injection family (`project*` + `freeBlock_not_allocated` +
+  `read_after_morph_free_none` — the runtime's use-after-free theorem),
+  the freshness pair, the write-read family, and the supporting
+  plumbing. **(b) superseded — 6, counterparts named**: the historical
+  tautology (`read_preserves_memory` → `readByte_out_of_bounds`), the
+  definitional read (`read_does_not_modify_holds` → the `readByte`
+  definition), the refcount family (the runtime never consults
+  refcounts — `projectBlock`'s `refCount := 1` is the honest statement),
+  the verbatim delegation (`zero_ref_count_allows_deallocation_holds` =
+  `deallocation_spec`), and the refutation
+  (`non_zero_ref_count_prevents_deallocation_holds` — the runtime's
+  use-after-free protection is the scrub + the rights model:
+  `blockScrubbed_rights`/`freeBlock_scrubbed`, not refcounting).
+- The counts drift documented: the ADR's 36 and the workshop's 27+7
+  predate loop-26/70 — the classification reads the CURRENT 34.
+- The build: `Morph.Specs.MemoryModel.Lemmas` green (the table is a
+  header comment; no statement changed).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
