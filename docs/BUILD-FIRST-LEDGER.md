@@ -2023,11 +2023,20 @@ closures in the call fragment yet (the Loop-8 `evalInstrFull` stubs
 them, and the emission lemma's cases discharge on the stubs). The
 lowering is the LAST step, not the first. The slice order:
 
-1. **The executor's closure arms**: `execInstrsCall` gains
-   `allocClosure`/`callClosure` arms over the `FullEnv` (the closure
-   cell per ADR-012: the closure's fn-id + the captured registers), plus
-   the agreement theorems (the executor-agreement chain in
-   `Correct.lean` grows the cases).
+**The refined prerequisite (verified against the tree)**: the
+executor already runs closures — `execInstrsCall`'s catch-all delegates
+to `evalInstrFull`, whose `allocClosure`/`callClosure` arms execute over
+the `Store` (the closure cell per ADR-012). The model side is ready.
+The REAL prerequisite is the **CLIF text's indirect-call form**: the
+subset's call grammar names static callees only (`call fnN(args)` via
+the driver's `u0:N` rewrite), and a closure's invocation is an INDIRECT
+call (the fn-id read from the closure cell at runtime). The slice
+order:
+
+1. **The indirect-call form**: the text grammar + the Rust driver's
+   reader (cranelift's `call` operand forms; the closure table's
+   fn-pointer dispatch), the model's step (`ClifTarget`'s indirect-call
+   instruction + the store-threaded step), and the round trip.
 2. **The runtime's closure ABI**: `morph_closure_alloc(fn_id,
    captures…) → i64` and `morph_closure_call(clo, args…) → i64` over a
    runtime-owned closure table (the same pattern as the string table).
