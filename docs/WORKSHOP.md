@@ -57,7 +57,7 @@ definition of done (§3).
 | ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
 | ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
 | M7 | The borrow checker: the algorithm over the HIR and its soundness (`WFBorrow2` as the invariant) | XL | - | the checker + the soundness theorem |
-| ✅ M8 | The `Specs/MemoryModel` projection: keep the 27 spec-standalone lemmas, record the 7 bridged ones (ADR-037) | M | - | the projection note + the bridged list |
+| ✅ M8 | The `Specs/MemoryModel` projection: all 34 theorems classified (28 bridged, 6 superseded with counterparts named) in the module header (ADR-037) | M | - | the classification table + the bridged list |
 | ✅ M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
 | ✅ M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
 | ✅ M11 | The send-form store dispatch's invariant (the operand fragment's store facts) | M | - | the invariant |
@@ -100,7 +100,7 @@ definition of done (§3).
 |---|---|---|---|---|
 | T1 | The LSP MVP: diagnostics, hover, go-to-definition | XL | - | the editor demo |
 | ✅ T2 | The formatter | L | - | the stable output |
-| ◐ T3 | The debugger (DAP or the minimal trace) — the REPL/minimal-trace core landed (2026-12-10); the demo remains | XL | - | the demo |
+| ✅ T3 | The debugger (DAP or the minimal trace) — the REPL/minimal-trace core (2026-12-10) + the worked demo (`docs/DEBUGGER-DEMO.md`, 2026-12-14); DAP/step-through remains future work | XL | - | the demo |
 | ✅ T4 | The profiler | L | - | the report |
 | ✅ T5 | The docs site (the API and the language guide) | M | - | the site builds |
 | ✅ T6 | The benchmark dashboard | S | ✅ R6 | the page |

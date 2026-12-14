@@ -2215,6 +2215,23 @@ M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
 - The build: `Morph.Specs.MemoryModel.Lemmas` green (the table is a
   header comment; no statement changed).
 
+## Landed: the debugging surfaces demo (T3's demo, 2026-12-14)
+
+- `docs/DEBUGGER-DEMO.md`: a worked debugging session captured verbatim
+  from the binary at `9f79ded` — the type error (check, exit 1, the C9
+  explainer), the AST view (parse, the precedence binding), the runtime
+  refusal (run --store on the store corpus's use-after-free row, exit 1
+  vs the roundtrip's 0), the REPL (blank-line skip, :quit), the
+  profiler, and the formatter. The exit codes are part of the surface
+  (scriptable).
+- The honest limitations recorded in the doc: `--hir`/`--store` are
+  value-only paths (a `print`-bearing program reports stuck there while
+  the default run handles it); the REPL's exit code does not reflect a
+  stuck line; the store path is not threaded through the profiler.
+- T3's row: the REPL/minimal-trace core (2026-12-10) + this demo — the
+  DAP/step-through debugger remains future work, out of the row's
+  current scope.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
