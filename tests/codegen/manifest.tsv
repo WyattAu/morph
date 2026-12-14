@@ -45,3 +45,9 @@ fnarg_apply.hum	6\n0
 fnarg_mixed.hum	100\n0
 fnarg_residual.hum	103\n0
 fnarg_multiuse.hum	22\n0
+neg_var.hum	-5\n0
+neg_lit.hum	-7\n0
+neg_prec.hum	-2\n0
+paren2.hum	5\n0
+paren3.hum	7\n0
+paren_nested.hum	21\n0

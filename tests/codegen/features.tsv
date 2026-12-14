@@ -37,3 +37,5 @@ str-slice	builtin_slice.hum,builtin_slice_prefix.hum
 nested-call	nested_call_print.hum,nested_call_value.hum
 closure-beta	closure_apply.hum,closure_twice.hum,closure_higher2.hum
 closure-fnarg	fnarg_apply.hum,fnarg_mixed.hum,fnarg_residual.hum,fnarg_multiuse.hum
+unary-minus	neg_var.hum,neg_lit.hum,neg_prec.hum
+call-paren-comma	paren2.hum,paren3.hum,paren_nested.hum
