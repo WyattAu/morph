@@ -373,4 +373,369 @@ theorem evalStore_two_axis (fuel : Nat)
       ← eval_low_agree l fuel hlow e hfo hrefs, hval]
     rfl
 
+/-! ## The two-axis theorem over the store fragment -/
+
+/-- The reads agree on equal blocks: readByte is a function of the
+block alone. -/
+theorem readByte_eq_of_blockEq {m1 m2 : Memory} {id : Core.BlockId}
+    {off : Nat} (h : m1.getBlock? id = m2.getBlock? id) :
+    m1.readByte id off = m2.readByte id off := by
+  unfold Memory.readByte
+  rw [h]
+
+/-- The cast agrees: the same operand value means the same location and
+hence the same rights-test and the same narrowing. -/
+theorem castAt_agree (m1 m2 : Memory)
+    (hmem : MemAgree (fun _ => true) m1 m2)
+    (av : Syntax.Expr) (cap : Core.Capability)
+    (v1 v2 : Syntax.Expr) (m1' m2' : Memory)
+    (h1 : castAt av m1 cap = some (v1, m1'))
+    (h2 : castAt av m2 cap = some (v2, m2')) :
+    v1 = v2 ∧ MemAgree (fun _ => true) m1' m2' := by
+  obtain ⟨hctr, hfind⟩ := hmem
+  unfold castAt at h1 h2
+  cases av with
+  | lit l =>
+      cases l with
+      | loc id =>
+          simp at h1 h2
+          have hlook : m1.getBlock? ⟨id⟩ = m2.getBlock? ⟨id⟩ := hfind ⟨id⟩ rfl
+          rw [← hlook] at h2
+          cases hmb : m1.getBlock? ⟨id⟩ with
+          | none =>
+              rw [hmb] at h1 h2
+              simp at h1 h2
+          | some b =>
+              rw [hmb] at h1 h2
+              dsimp only at h1 h2
+              cases hg : b.rights.contains cap with
+              | false =>
+                  rw [hg] at h1 h2
+                  simp at h1 h2
+              | true =>
+                  rw [hg] at h1 h2
+                  simp at h1 h2
+                  obtain ⟨rfl, rfl⟩ := h1
+                  obtain ⟨rfl, rfl⟩ := h2
+                  refine ⟨rfl, ⟨hctr, ?_⟩⟩
+                  intro id' _
+                  simp only [Memory.getBlock?]
+                  have hmb2 : m2.getBlock? ⟨id⟩ = some b := by
+                    rw [← hlook]; exact hmb
+                  by_cases hI : (⟨id⟩ : Core.BlockId) = id'
+                  · subst hI
+                    rw [findBlock?_updateBlock_self m1.blocks ⟨id⟩
+                        ({ b with rights := [cap] } : Block) ⟨b, hmb⟩,
+                        findBlock?_updateBlock_self m2.blocks ⟨id⟩
+                        ({ b with rights := [cap] } : Block) ⟨b, hmb2⟩]
+                  · rw [findBlock?_updateBlock_ne m1.blocks ⟨id⟩ id'
+                        ({ b with rights := [cap] } : Block) (by simpa using hI),
+                        findBlock?_updateBlock_ne m2.blocks ⟨id⟩ id'
+                        ({ b with rights := [cap] } : Block) (by simpa using hI)]
+                    exact hfind id' rfl
+      | _ =>
+          simp at h1 h2
+          obtain ⟨rfl, rfl⟩ := h1
+          obtain ⟨rfl, rfl⟩ := h2
+          exact ⟨rfl, ⟨hctr, hfind⟩⟩
+  | _ =>
+      simp at h1 h2
+      obtain ⟨rfl, rfl⟩ := h1
+      obtain ⟨rfl, rfl⟩ := h2
+      exact ⟨rfl, ⟨hctr, hfind⟩⟩
+
+/-- The catch-all arms' agreement: the pure evaluator decides the value
+(`eval_low_agree`), the store threads unchanged (the frame's shape). -/
+theorem evalWithFuel_map_agree
+    (l : String → Morph.Specs.TaintFlow.Label)
+    (ctx1 ctx2 : Morph.Executable.Context) (hlow : CtxAgreeLow l ctx1 ctx2)
+    {e : Syntax.Expr} (hfo : FirstOrder e)
+    (hrefs : ∀ n ∈ fvars e, Morph.Specs.TaintFlow.Label.le (l n)
+      Morph.Specs.TaintFlow.Label.pub)
+    (m1 m2 : Memory) (hmem : MemAgree (fun _ => true) m1 m2)
+    (v1 v2 : Syntax.Expr) (m1' m2' : Memory)
+    (h1 : (evalWithFuel (fuel + 1) ctx1 e).map (fun x => (x, m1)) = some (v1, m1'))
+    (h2 : (evalWithFuel (fuel + 1) ctx2 e).map (fun x => (x, m2)) = some (v2, m2')) :
+    v1 = v2 ∧ MemAgree (fun _ => true) m1' m2' := by
+  cases hw1 : evalWithFuel (fuel + 1) ctx1 e with
+  | none => rw [hw1] at h1; simp at h1
+  | some w1 =>
+      rw [hw1] at h1
+      rw [← eval_low_agree l (fuel + 1) hlow e hfo hrefs, hw1] at h2
+      have h1' : Option.map (fun x => (x, m1)) (some w1) = some (v1, m1') := h1
+      have h2' : Option.map (fun x => (x, m2)) (some w1) = some (v2, m2') := h2
+      simp only [Option.map_some] at h1' h2'
+      simp at h1' h2'
+      obtain ⟨rfl, rfl⟩ := h1'
+      obtain ⟨rfl, rfl⟩ := h2'
+      exact ⟨rfl, hmem⟩
+
+/-- **The two-axis theorem over the store fragment (the full-agreement
+base).** Two runs of the store-threaded evaluator from contexts agreeing
+on the attacker-visible bindings (the secret bindings may differ but
+are never read — the `hrefs` premise), stores agreeing on every block
+and the id counters (`MemAgree` under the trivial policy), return the
+same value and leave the stores in the agreement. `FirstOrder` already
+covers the five ref arms; each arm is carried by the authority lemmas
+(allocate/free/writeByte preserve `MemAgree`, the reads and the cast
+agree on equal blocks); every other arm is the frame-shaped catch-all,
+carried by `eval_low_agree` plus the store-threading. The
+general-policy version (the attacker-visible blocks only, the minted
+ids tracked so their fresh blocks stay identical) is the recorded next
+slice. -/
+theorem evalStore_low_agree_full (fuel : Nat)
+    (l : String → Morph.Specs.TaintFlow.Label)
+    (ctx1 ctx2 : Morph.Executable.Context) (hlow : CtxAgreeLow l ctx1 ctx2) :
+    ∀ (e : Syntax.Expr), FirstOrder e →
+      (∀ n ∈ fvars e, Morph.Specs.TaintFlow.Label.le (l n)
+        Morph.Specs.TaintFlow.Label.pub) →
+      ∀ (m1 m2 : Memory), MemAgree (fun _ => true) m1 m2 →
+        ∀ v1 v2 : Syntax.Expr, ∀ m1' m2' : Memory,
+          evalStore fuel m1 ctx1 e = some (v1, m1') →
+          evalStore fuel m2 ctx2 e = some (v2, m2') →
+          v1 = v2 ∧ MemAgree (fun _ => true) m1' m2' := by
+  induction fuel with
+  | zero =>
+      intro e hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
+      simp [evalStore] at h1
+  | succ fuel ih =>
+      intro e hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
+      cases e with
+      | bvar n =>
+          simp only [evalStore] at h1 h2
+          have hbv : Morph.Executable.Context.getBv? ctx1 n
+              = Morph.Executable.Context.getBv? ctx2 n :=
+            congrArg
+              (fun bvs => (⟨bvs, ctx1.fvs⟩ : Morph.Executable.Context).getBv? n)
+              hlow.1
+          rw [hbv] at h1
+          cases hw : Morph.Executable.Context.getBv? ctx2 n with
+          | none => rw [hw] at h1 h2; simp at h1 h2
+          | some w =>
+              rw [hw] at h1 h2
+              simp only [Option.map_some] at h1 h2
+              obtain ⟨rfl, rfl⟩ := h1
+              obtain ⟨rfl, rfl⟩ := h2
+              exact ⟨rfl, hmem⟩
+      | fvar name =>
+          simp only [evalStore] at h1 h2
+          have hfv : ctx1.getFv? name = ctx2.getFv? name :=
+            hlow.2 name (hrefs name (by simp [fvars]))
+          rw [hfv] at h1
+          cases hw : ctx2.getFv? name with
+          | none => rw [hw] at h1 h2; simp at h1 h2
+          | some w =>
+              rw [hw] at h1 h2
+              simp only [Option.map_some] at h1 h2
+              obtain ⟨rfl, rfl⟩ := h1
+              obtain ⟨rfl, rfl⟩ := h2
+              exact ⟨rfl, hmem⟩
+      | lit v =>
+          simp only [evalStore] at h1 h2
+          simp at h1 h2
+          obtain ⟨rfl, rfl⟩ := h1
+          obtain ⟨rfl, rfl⟩ := h2
+          exact ⟨rfl, hmem⟩
+      | none_ =>
+          simp only [evalStore] at h1 h2
+          simp at h1 h2
+          obtain ⟨rfl, rfl⟩ := h1
+          obtain ⟨rfl, rfl⟩ := h2
+          exact ⟨rfl, hmem⟩
+      | lam n body => cases hfo
+      | refCreate a cap t =>
+          cases hfo with
+          | refCreate _ _ _ hsub =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree⟩ :=
+                        ih a hsub
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact hn))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      cases av1 with
+                      | lit lv =>
+                          dsimp only at h1 h2
+                          simp only [Option.some_inj, Prod.mk.injEq] at h1 h2
+                          obtain ⟨rfl, rfl⟩ := h1
+                          obtain ⟨rfl, rfl⟩ := h2
+                          obtain ⟨hmem2, hid⟩ :=
+                            MemAgree_allocate (fun _ => true) nm1 nm2
+                              (Morph.Memory.layoutOf t).1 1 hmagree
+                          refine ⟨?_, hmem2⟩
+                          exact congrArg
+                            (fun bid => Syntax.Expr.lit (Core.Value.loc bid.id)) hid
+                      | _ => simp at h1 h2
+      | refLoad a =>
+          cases hfo with
+          | refLoad _ hsub =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree⟩ :=
+                        ih a hsub
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact hn))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      cases av1 with
+                      | lit l =>
+                          cases l with
+                          | loc id =>
+                              dsimp only at h1 h2
+                              have hread : nm1.readByte ⟨id⟩ 0
+                                  = nm2.readByte ⟨id⟩ 0 :=
+                                readByte_eq_of_blockEq (hmagree.2 ⟨id⟩ rfl)
+                              rw [hread] at h1
+                              cases hr : nm2.readByte ⟨id⟩ 0 with
+                              | none => rw [hr] at h1 h2; simp at h1 h2
+                              | some b =>
+                                  rw [hr] at h1 h2
+                                  simp at h1 h2
+                                  obtain ⟨rfl, rfl⟩ := h1
+                                  obtain ⟨rfl, rfl⟩ := h2
+                                  exact ⟨rfl, hmagree⟩
+                          | _ => simp at h1 h2
+                      | _ => simp at h1 h2
+      | refStore a v t =>
+          cases hfo with
+          | refStore _ _ _ hsuba hsubv =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree⟩ :=
+                        ih a hsuba
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact List.mem_append.mpr (Or.inl hn)))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      cases av1 with
+                      | lit l =>
+                          cases l with
+                          | loc id =>
+                              try dsimp only at h1 h2
+                              cases hsub3 : evalStore fuel nm1 ctx1 v with
+                              | none => rw [hsub3] at h1; simp at h1
+                              | some p3 =>
+                                  obtain ⟨vv1, nm3⟩ := p3
+                                  rw [hsub3] at h1
+                                  simp only [Bind.bind, Option.bind_some] at h1
+                                  cases hsub4 : evalStore fuel nm2 ctx2 v with
+                                  | none => rw [hsub4] at h2; simp at h2
+                                  | some p4 =>
+                                      obtain ⟨vv2, nm4⟩ := p4
+                                      rw [hsub4] at h2
+                                      simp only [Bind.bind, Option.bind_some] at h2
+                                      obtain ⟨hvv, hmagree2⟩ :=
+                                        ih v hsubv
+                                          (fun n hn => hrefs n (by
+                                            simp only [fvars]; exact List.mem_append.mpr (Or.inr hn)))
+                                          nm1 nm2 hmagree vv1 vv2 nm3 nm4 hsub3 hsub4
+                                      rw [← hvv] at h2
+                                      cases vv1 with
+                                      | lit w =>
+                                          dsimp only at h1 h2
+                                          obtain ⟨rfl, rfl⟩ := h1
+                                          obtain ⟨rfl, rfl⟩ := h2
+                                          exact ⟨rfl,
+                                            MemAgree_writeByte (fun _ => true) nm3 nm4
+                                              ⟨id⟩ 0 (valueToByte w) hmagree2⟩
+                                      | _ => simp at h1 h2
+                          | _ => simp at h1 h2
+                      | _ => simp at h1 h2
+      | refFree a =>
+          cases hfo with
+          | refFree _ hsub =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree⟩ :=
+                        ih a hsub
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact hn))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      cases av1 with
+                      | lit l =>
+                          cases l with
+                          | loc id =>
+                              dsimp only at h1 h2
+                              obtain ⟨rfl, rfl⟩ := h1
+                              obtain ⟨rfl, rfl⟩ := h2
+                              exact ⟨rfl,
+                                MemAgree_free (fun _ => true) nm1 nm2 ⟨id⟩ hmagree⟩
+                          | _ => simp at h1 h2
+                      | _ => simp at h1 h2
+      | refCast a cap =>
+          cases hfo with
+          | refCast _ _ hsub =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree⟩ :=
+                        ih a hsub
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact hn))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      exact castAt_agree nm1 nm2 hmagree av1 cap v1 v2 m1' m2' h1 h2
+      | _ =>
+          -- the frame-shaped catch-all: the pure evaluator decides, the
+          -- store threads unchanged
+          simp only [evalStore] at h1 h2
+          exact evalWithFuel_map_agree l ctx1 ctx2 hlow hfo hrefs
+            m1 m2 hmem v1 v2 m1' m2' h1 h2
+
 end Morph.Proofs.Memory.Agree

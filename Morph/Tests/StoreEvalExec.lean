@@ -141,4 +141,32 @@ example : (((do
     some (some (MemByte.value 7))) = true := by
   native_decide
 
+/-! ## The two-axis pins, the value axis (M3 slice 2)
+
+The theorem's executable boundary (`evalStore_low_agree_full`): the
+contexts differ on a secret binding (never read — the fvars are pub),
+the stores agree — the same value comes back. -/
+
+example :
+    ((evalStore 10 Memory.empty
+        { bvs := [], fvs := [("x", Expr.lit (Value.int 5)), ("s", Expr.lit (Value.int 100))] }
+        (Expr.binop Operator.add (Expr.fvar "x") (Expr.lit (Value.int 1)))).map
+        (fun p => p.1) ==
+    (evalStore 10 Memory.empty
+        { bvs := [], fvs := [("x", Expr.lit (Value.int 5)), ("s", Expr.lit (Value.int 200))] }
+        (Expr.binop Operator.add (Expr.fvar "x") (Expr.lit (Value.int 1)))).map
+        (fun p => p.1)) = true := by
+  native_decide
+
+/-- The secret binding differing does not disturb a ref-chain either:
+both runs mint location 0 and read it back. -/
+example :
+    ((evalStore 10 Memory.empty
+        { bvs := [], fvs := [("s", Expr.lit (Value.int 100))] }
+        (.refCreate (.lit (.int 1)) .iso .intType)).map (fun p => p.1) ==
+    (evalStore 10 Memory.empty
+        { bvs := [], fvs := [("s", Expr.lit (Value.int 200))] }
+        (.refCreate (.lit (.int 1)) .iso .intType)).map (fun p => p.1)) = true := by
+  native_decide
+
 end Tests.StoreEvalExec
