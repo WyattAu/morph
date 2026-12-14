@@ -82,4 +82,63 @@ example : (((do
     Option (Expr × Memory)).isNone) = true := by
   native_decide
 
+/-! ## The two-axis pins (M3 slice 1)
+
+Block 0's byte is the secret: the two runs below build stores that
+differ on it (7 vs 200). A ref-free program cannot tell — the same
+value comes back — and each run's store threads through unchanged
+(the frame's store-threading, `Morph/Proofs/Memory/Agree.lean`'s
+`evalStore_two_axis`). -/
+
+/-- The two runs' values agree although the hidden byte differs. -/
+example : ((((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m7) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
+    evalStore 4 m7 Context.empty
+      (.binop .add (.lit (.int 1)) (.lit (.int 2)))) :
+    Option (Expr × Memory)).map (fun p => p.1)) ==
+    (((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m200) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 200)) .intType)
+    evalStore 4 m200 Context.empty
+      (.binop .add (.lit (.int 1)) (.lit (.int 2)))) :
+    Option (Expr × Memory)).map (fun p => p.1))) = true := by
+  native_decide
+
+/-- The two stores genuinely differ on the hidden byte. -/
+example : (((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m7) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
+    pure (m7.readByte ⟨0⟩ 0)) : Option (Option MemByte)) ==
+    some (some (MemByte.value 7))) = true := by
+  native_decide
+
+example : (((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m200) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 200)) .intType)
+    pure (m200.readByte ⟨0⟩ 0)) : Option (Option MemByte)) ==
+    some (some (MemByte.value 200))) = true := by
+  native_decide
+
+/-- The ref-free run threads the store unchanged: the secret byte
+survives the evaluation (the frame's store-threading, observably). -/
+example : (((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m7) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
+    let (_, m7') ← evalStore 4 m7 Context.empty
+      (.binop .add (.lit (.int 1)) (.lit (.int 2)))
+    pure (m7'.readByte ⟨0⟩ 0)) : Option (Option MemByte)) ==
+    some (some (MemByte.value 7))) = true := by
+  native_decide
+
 end Tests.StoreEvalExec
