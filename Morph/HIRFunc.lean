@@ -786,19 +786,307 @@ theorem desugarNested_id {idx : Nat} {sts : List HIR.Stmt}
           | _ => simp only [desugarNested, hno, ih hpair.2]
       | _ => simp only [desugarNested, ih hpair.2]
 
+/-! ## C6 slice 1: closures in argument position, by beta-reduction
+
+A lam literal in call-argument position (`f (fn x -> b)`) is a value the
+model applies natively (`evalHIR`'s beta, including calls through
+parameters); the fragment's lowering has no form for it (`lowerArgs`
+refuses non-app-free arguments, and a callee body calling its parameter
+violates `FuncOk`). The desugar makes the higher-order call STATIC: the
+callee's body is substituted (every parameter := its argument) and every
+resulting application of a lam literal is beta-reduced
+(`(fn p -> l) a` → `l[p := a]`) — call-by-value beta at statement
+level, exactly the model's own reduction. The rewrite's scope:
+
+- Only statement-level calls (`varDecl`/`assign`/`returnStmt`/bare
+  `exprStmt`) rewrite; nested calls hoist first (the C7 machinery runs
+  below, so a print argument is already a fresh binding).
+- Every argument is app-free and lam-free except the lam literals
+  themselves (`bindArgs` hoisted the call arguments away; the walk
+  refuses anything else).
+- A lam literal's body is app-free and lam-free (no higher-order
+  lambdas, so substitution cannot capture).
+- The callee's body uses a lam-bound parameter only at application
+  heads (`g a`); any other use (a lam in value position, a residual
+  static call after substitution) refuses. Nested parameter calls
+  reduce through the argument recursion (`f (f 5)`).
+
+Callees whose bodies are not call-free (the higher-order ones, e.g.
+`fn g -> g 3`) become DEAD after the rewrite — no surviving call can
+target them (a call to a call-bearing body refuses in `lowerCallStmts`)
+— so `lowerCallProg` filters them out of the `lowerFunc` walk and
+`lowerCallStmts` keeps the original table (its own gates refuse the
+dead names). The desugar is trusted-compiler frontend code, gated by
+the differential corpus's rows (the oracle betas natively). -/
+
+/-- Whether an expression is a lam literal (the beta desugar's target). -/
+def argIsLam : HIR.Expr → Bool
+  | .lam _ _ => true
+  | _ => false
+
+/- No lam literal anywhere in the subtree (same explicit-match shape as
+`exprNoApp`; the app head is an Id, so only the arguments matter). -/
+mutual
+def exprNoLam : HIR.Expr → Bool
+  | .lam _ _ => false
+  | .app _ args => exprsNoLam args
+  | .unop _ e => exprNoLam e
+  | .binop _ a b => exprNoLam a && exprNoLam b
+  | .«let» _ init body => exprNoLam init && exprNoLam body
+  | .ifThenElse c t f => exprNoLam c && exprNoLam t && exprNoLam f
+  | .whileLoop c body => exprNoLam c && exprsNoLam body
+  | .match s arms => exprNoLam s && matchExprsNoLam arms
+  | .block es => exprsNoLam es
+  | _ => true
+def exprsNoLam : List HIR.Expr → Bool
+  | [] => true
+  | e :: es => exprNoLam e && exprsNoLam es
+def matchExprsNoLam : List (Pattern × HIR.Expr) → Bool
+  | [] => true
+  | (_, e) :: arms => exprNoLam e && matchExprsNoLam arms
+end
+
+/-- The substitution's lookup (first match, mirroring `lookupHEnv`). -/
+def substLookup (σ : List (HIR.Id × HIR.Expr)) (v : HIR.Id) : Option HIR.Expr :=
+  match σ with
+  | [] => none
+  | (j, w) :: rest => if j = v then some w else substLookup rest v
+
+/- Parallel substitution `σ`: every `var` naming a σ-domain entry
+becomes its image. Lam binders stop the walk (their parameters shadow),
+and application heads stay (a head is an Id, never a substituted
+expression — the beta walk resolves heads through σ itself). Explicit
+list recursion: the termination checker sees the constructor arguments
+directly (the file's convention). -/
+mutual
+def substMany (σ : List (HIR.Id × HIR.Expr)) : HIR.Expr → HIR.Expr
+  | .var v => match substLookup σ v with | some w => w | none => .var v
+  | .lam ps body => .lam ps body
+  | .binop op a b => .binop op (substMany σ a) (substMany σ b)
+  | .unop op a => .unop op (substMany σ a)
+  | .«let» id init body => .let id (substMany σ init) (substMany σ body)
+  | .ifThenElse c t f =>
+      .ifThenElse (substMany σ c) (substMany σ t) (substMany σ f)
+  | .whileLoop c body => .whileLoop (substMany σ c) (substExprs σ body)
+  | .match scr arms => .match (substMany σ scr) (substArms σ arms)
+  | .block es => .block (substExprs σ es)
+  | .app fid args => .app fid (substExprs σ args)
+  | e => e
+def substExprs (σ : List (HIR.Id × HIR.Expr)) : List HIR.Expr → List HIR.Expr
+  | [] => []
+  | e :: es => substMany σ e :: substExprs σ es
+def substArms (σ : List (HIR.Id × HIR.Expr)) :
+    List (Pattern × HIR.Expr) → List (Pattern × HIR.Expr)
+  | [] => []
+  | (p, e) :: arms => (p, substMany σ e) :: substArms σ arms
+end
+
+/- The beta reduction under substitution `σ`: reduce every application
+whose head Id resolves through σ to a lam literal, innermost-first (the
+argument positions reduce before the application itself, so `f (f 5)`
+reduces through), then substitute the reduced arguments for the lam's
+own parameters — with σ still in scope BEHIND them (first-match lookup:
+the lam's parameters shadow σ, everything else resolves in the caller's
+environment, exactly the model's `binds ++ env`). The site's result must
+be app-free and lam-free — the post-check refuses residual applications
+(a slice-2 shape: a static call surviving the reduction) and any lam
+substituted into value position. A head resolving to a non-lam, or not
+resolving at all, refuses (slice 1: no transitive higher-order flow,
+no residual calls); so does any lam in value position. -/
+mutual
+def betaExpr (σ : List (HIR.Id × HIR.Expr)) : HIR.Expr → Option HIR.Expr
+  | .var v =>
+      match substLookup σ v with
+      | none => some (.var v)
+      | some (.lam _ _) => none
+      | some w => some w
+  | .app fid args =>
+      match substLookup σ fid with
+      | some (.lam ps body) =>
+          match betaExprs σ args with
+          | none => none
+          | some args' =>
+              if ps.length = args.length then
+                -- the model's beta binds params[j] to argv[n - 1 - j]
+                -- (the argument list reversed, mirroring
+                -- `lowerCallStmts`'s `vs.reverse` on the MIR side); the
+                -- lam's own parameters lead the combined σ, so they
+                -- shadow the caller's bindings under first-match lookup
+                let r := substMany (ps.zip args'.reverse ++ σ) body
+                if exprNoApp r && exprNoLam r then some r else none
+              else none
+      | _ => none
+  | .binop op a b =>
+      match betaExpr σ a, betaExpr σ b with
+      | some a', some b' => some (.binop op a' b')
+      | _, _ => none
+  | .unop op a =>
+      match betaExpr σ a with
+      | none => none
+      | some a' => some (.unop op a')
+  | .ifThenElse c t f =>
+      match betaExpr σ c, betaExpr σ t, betaExpr σ f with
+      | some c', some t', some f' => some (.ifThenElse c' t' f')
+      | _, _, _ => none
+  | e => some e
+def betaExprs (σ : List (HIR.Id × HIR.Expr)) :
+    List HIR.Expr → Option (List HIR.Expr)
+  | [] => some []
+  | a :: as =>
+      match betaExpr σ a, betaExprs σ as with
+      | some a', some as' => some (a' :: as')
+      | _, _ => none
+end
+
+/-- The statement-level beta: `fid args` with at least one lam argument
+reduces to the callee's body under the parameters' substitution, every
+resulting lam application reduced. Refuses when `fid` is not a table
+function, the arity mismatches, or the scope fails. -/
+def betaCall (tab : List Func) (fid : HIR.Id) (args : List HIR.Expr) :
+    Option HIR.Expr :=
+  match findHIRFunc tab fid with
+  | none => none
+  | some f =>
+      if f.params.length = args.length then
+        -- the model's convention: params[j] receives argv[n - 1 - j]
+        betaExpr (f.params.zip args.reverse) f.body
+      else none
+
+/-- The beta pass over main's statements (after the C7 hoisting, so the
+only lam-bearing calls left are statement-level): every statement-level
+call whose arguments carry a lam literal reduces to the substituted,
+beta-reduced callee body. Control-flow statements pass through — the
+call fragment's `main` is straight-line (`lowerCallStmts` refuses
+them), so no lam can hide in an arm. -/
+def betaStmts (tab : List Func) : List HIR.Stmt → Option (List HIR.Stmt)
+  | [] => some []
+  | .nop :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (.nop :: ss)
+  | .exprStmt (.app fid args) :: rest =>
+      if args.any argIsLam then
+        match betaCall tab fid args with
+        | none => none
+        | some e =>
+            match betaStmts tab rest with
+            | none => none
+            | some ss => some (.exprStmt e :: ss)
+      else
+        match betaStmts tab rest with
+        | none => none
+        | some ss => some (.exprStmt (.app fid args) :: ss)
+  | .exprStmt e :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (.exprStmt e :: ss)
+  | .varDecl id τ (.app fid args) :: rest =>
+      if args.any argIsLam then
+        match betaCall tab fid args with
+        | none => none
+        | some e =>
+            match betaStmts tab rest with
+            | none => none
+            | some ss => some (.varDecl id τ e :: ss)
+      else
+        match betaStmts tab rest with
+        | none => none
+        | some ss => some (.varDecl id τ (.app fid args) :: ss)
+  | .varDecl id τ init :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (.varDecl id τ init :: ss)
+  | .assign id (.app fid args) :: rest =>
+      if args.any argIsLam then
+        match betaCall tab fid args with
+        | none => none
+        | some e =>
+            match betaStmts tab rest with
+            | none => none
+            | some ss => some (.assign id e :: ss)
+      else
+        match betaStmts tab rest with
+        | none => none
+        | some ss => some (.assign id (.app fid args) :: ss)
+  | .assign id e :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (.assign id e :: ss)
+  | .returnStmt (.app fid args) :: rest =>
+      if args.any argIsLam then
+        match betaCall tab fid args with
+        | none => none
+        | some e =>
+            match betaStmts tab rest with
+            | none => none
+            | some ss => some (.returnStmt e :: ss)
+      else
+        match betaStmts tab rest with
+        | none => none
+        | some ss => some (.returnStmt (.app fid args) :: ss)
+  | .returnStmt e :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (.returnStmt e :: ss)
+  | s :: rest =>
+      match betaStmts tab rest with
+      | none => none
+      | some ss => some (s :: ss)
+
+/-- The beta pass is the identity on `stmtsNoApp` mains: every statement
+there is call-free (`exprNoApp` excludes `.app` entirely), so no
+statement-level call exists to carry a lam argument and every case
+passes through unchanged. -/
+theorem betaStmts_id (tab : List Func) {sts : List HIR.Stmt}
+    (h : stmtsNoApp sts) : betaStmts tab sts = some sts := by
+  induction sts with
+  | nil => simp [betaStmts]
+  | cons s rest ih =>
+      have hpair : stmtNoApp s ∧ stmtsNoApp rest := by
+        simp only [stmtsNoApp, Bool.and_eq_true] at h
+        exact h
+      cases s with
+      | exprStmt e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [betaStmts, ih hpair.2]
+      | varDecl id τ init =>
+          have hno : exprNoApp init = true := hpair.1
+          cases init with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [betaStmts, ih hpair.2]
+      | assign id e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [betaStmts, ih hpair.2]
+      | returnStmt e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [betaStmts, ih hpair.2]
+      | _ => simp only [betaStmts, ih hpair.2]
+
 /-- Lower a whole call program: every function through `lowerFunc`, then
 `main` through `lowerCallStmts` wrapped as the `"main"` MIR function
 (mirroring `lowerProgram`'s unit prologue), with the nested-call
-arguments desugared to fresh bindings first (C7, above). Refuses a
-`Func` named `"main"`: it would shadow the entry under first-match
-resolution. -/
+arguments desugared to fresh bindings first (C7) and the lam-bearing
+statement calls beta-reduced (C6, above). `lowerFunc` walks only the
+call-free bodies (the higher-order callees are dead after the beta —
+a surviving call to one refuses in `lowerCallStmts`, whose table stays
+the original). Refuses a `Func` named `"main"`: it would shadow the
+entry under first-match resolution. -/
 def lowerCallProg (p : CallProg) : Option MIR.Program :=
   if p.funcs.any (fun f => f.name.name == "main") then none
   else
-    match p.funcs.mapM lowerFunc with
+    match betaStmts p.funcs (desugarNested 0 p.main) with
+    | none => none
+    | some main' =>
+    match (p.funcs.filter (fun f => exprNoApp f.body)).mapM lowerFunc with
     | none => none
     | some funcsMIR =>
-        match lowerCallStmts p.funcs [] 1 0 (desugarNested 0 p.main) with
+        match lowerCallStmts p.funcs [] 1 0 main' with
         | none => none
         | some (_, v, is, _) =>
         let rets := funcsMIR.map (fun mf => (mf.name, mf.retType))

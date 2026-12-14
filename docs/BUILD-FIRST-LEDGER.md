@@ -2052,6 +2052,69 @@ order:
 XL-adjacent — the executor machinery is its own semantic slice. Its own
 session, after the desugar-identity machinery C7 landed.
 
+## Landed: closures in argument position — C6 slice 1, the beta desugar (2026-12-14)
+
+- The design shifted from the indirect-call plan below: the ORACLE already
+  runs closures natively (`evalHIR`'s beta: lookup → lam → `binds ++ env`,
+  including calls through parameters), so the differential target exists
+  without any model or runtime change. The native path makes the
+  higher-order call STATIC by beta-reduction — call-by-value beta at
+  statement level, exactly the model's own reduction — trusted-compiler
+  frontend code gated by the differential corpus, the same class as C5/C7.
+- The desugar (`Morph/HIRFunc.lean`): `desugarNested` hoists nested calls
+  first (the C7 machinery — the lams survive in the fresh bindings), then
+  `betaStmts` rewrites every statement-level call whose arguments carry a
+  lam literal: `betaExpr` walks the callee's body under the parameters'
+  substitution (`f.params.zip args.reverse` — the model's convention:
+  params[j] receives argv[n−1−j], mirroring `lowerCallStmts`'s
+  `vs.reverse`; the reversal is invisible for single-param callees and
+  was caught by the two-param callee row), reduces every application
+  whose head Id resolves through σ to a lam literal (innermost-first —
+  `f (f 5)` reduces through the argument recursion), and substitutes the
+  reduced arguments for the lam's own parameters with σ still in scope
+  BEHIND them (first-match lookup: the lam's binders shadow — HIRLower
+  renames all binders to `bv` ids, and the shadowing falls out of the
+  lookup order).
+- The scope (everything else refuses): lam literals with app-free,
+  lam-free bodies; callees whose lam-bound parameters appear only at
+  application heads; arguments app-free and lam-free; the beta site's
+  result app-free and lam-free (the post-check refuses residual static
+  calls — slice 2 — and lams in value position). Control-flow statements
+  pass through (the call fragment's `main` is straight-line). `betaExpr`
+  refuses let/match/block/loop expressions in the walked terms.
+- The pruning: callees with call-bearing bodies (the higher-order ones,
+  e.g. `fn g -> g 3`) become DEAD after the rewrite — no surviving call
+  can target them (a call to a call-bearing body refuses in
+  `lowerCallStmts`) — so `lowerCallProg` filters them out of the
+  `lowerFunc` walk and keeps the ORIGINAL table for `lowerCallStmts`
+  (its own gates refuse the dead names; the refusal channel is
+  unchanged).
+- The proof cost: ONE identity lemma (`betaStmts_id`: the pass is the
+  identity on `stmtsNoApp` mains — the same shape as
+  `desugarNested_id`) plus two rewrites in `lowerCallProg_correct`
+  (`betaStmts_id` + `List.filter_eq_self` under `CallProgOk` — the
+  filter vanishes, so the rest of the proof text is untouched). `hna`'s
+  scope unchanged.
+- The corpus: `closure_apply.hum` (print (apply (fn x -> x*2)) with
+  apply = fn g -> g 3 → 6), `closure_twice.hum` (twice (fn x -> x+1)
+  with twice = fn f -> f (f 5) → 7 — nested parameter calls),
+  `closure_higher2.hum` (apply2 (fn x -> x*2) 5 with
+  apply2 = fn g y -> g y * 10 → 100 — a multi-param callee; the
+  reversal bug's catch). The `closure-beta` feature.
+- Gates: the Lean build green (the full `morph` target), 0 sorries,
+  40/40 native, 48/48 corpus, 6/6 store rows, 48/48 conformance
+  (34 features), the runtime's 78+11 cargo tests pass.
+- **C6 slice 1 is complete.** Remaining C6 (slice 2, recorded): residual
+  static calls with beta'd arguments (`h (g 3)` inside a higher-order
+  callee — the argument beta-reduces to a value but the call survives;
+  hoist it to a `free:lamN` binding like `bindArgs`) and named-function
+  arguments (`apply (double)` — the model passes the function's lam
+  value; the desugar can substitute var-heads statically). The
+  indirect-call plan (the earlier C6 entry) remains the general path for
+  closures that ESCAPE (returned, stored, passed through variables) —
+  the beta slice covers exactly "closures in argument position", the
+  workshop item's title.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

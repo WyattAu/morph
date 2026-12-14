@@ -2836,6 +2836,12 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
       execFuncCall prog (fuelM + 1) mf ⟨fun _ => none, store⟩ = some w := by
   simp only [lowerCallProg] at h
   rw [desugarNested_id hna] at h
+  -- C6: on a stmtsNoApp main the beta pass is the identity, and under
+  -- CallProgOk every body is call-free, so the lowerFunc filter keeps
+  -- the whole table
+  have hok' : ∀ f ∈ p.funcs, exprNoApp f.body = true := fun f hf => _hok f hf
+  rw [betaStmts_id p.funcs hna] at h
+  rw [List.filter_eq_self.2 hok'] at h
   cases hg : p.funcs.any (fun f => f.name.name == "main") with
   | true =>
     rw [if_pos hg] at h

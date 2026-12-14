@@ -38,3 +38,6 @@ builtin_slice.hum	world
 builtin_slice_prefix.hum	abc
 nested_call_print.hum	20\n0
 nested_call_value.hum	28
+closure_apply.hum	6\n0
+closure_twice.hum	7\n0
+closure_higher2.hum	100\n0

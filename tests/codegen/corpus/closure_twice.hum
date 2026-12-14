@@ -1,0 +1,3 @@
+let twice = fn f -> f (f 5);
+print (twice (fn x -> x + 1));
+0
