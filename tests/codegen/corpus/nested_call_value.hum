@@ -1,0 +1,3 @@
+let double = fn x -> x * 2;
+let r = double (double 7);
+r

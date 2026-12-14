@@ -656,17 +656,149 @@ def lowerCallStmts (tab : List Func) (ρ : List (HIR.Id × ValId))
   | .nop :: rest => lowerCallStmts tab ρ supply lastVal rest
   | _ :: _ => none
 
+/-! ## C7: nested calls in argument position, by desugaring
+
+`f (g x)` refuses in `lowerArgs` (the argument lowering is app-free by
+design — the single-level ceiling). The desugar rewrites the nested
+call's arguments into fresh let-bindings that the varDecl machinery
+already lowers: `f (g x)` becomes `let fresh = g x; f fresh` — the
+same evaluation the runner's beta performs, one binding per nested
+argument, in argument order, the bindings preceding the call. The
+fresh names are `free:`-prefixed (HIR identifiers cannot contain `:`),
+so no user binding can collide. The first slice is ONE level of
+nesting: the nested call's own arguments must be app-free
+(`exprNoApp`); deeper nesting refuses. The control-flow statements pass
+through — the loop machinery's own gates refuse nested calls in loop
+bodies. The desugar is trusted-compiler frontend code, gated by the
+differential corpus's row. -/
+
+/-- Whether an argument is itself a call (the desugar's target). -/
+def argIsCall : HIR.Expr → Bool
+  | .app _ _ => true
+  | _ => false
+
+/-- The fresh identifier for the `idx`-th nested argument. -/
+def freshArgId (idx : Nat) : HIR.Id :=
+  ⟨idx, "free:tmp" ++ toString idx⟩
+
+/-- Bind the call-typed arguments: each app argument becomes a fresh
+`varDecl` (the binding's init is the call, whose own arguments must be
+app-free — one level of nesting), and the argument position becomes the
+fresh variable. The non-call arguments pass through. -/
+def bindArgs (idx : Nat) (args : List HIR.Expr) :
+    List HIR.Stmt × List HIR.Expr × Nat :=
+  match args with
+  | [] => ([], [], idx)
+  | a :: as =>
+      match a, argIsCall a with
+      | .app fid cargs, true =>
+          let fresh := freshArgId idx
+          match bindArgs (idx + 1) cargs with
+          | (inner, cvs, idx') =>
+              -- the inner bindings first (the nested call's own
+              -- arguments), then this call's binding over the rewritten
+              -- arguments — the fresh indices never collide
+              let binding := HIR.Stmt.varDecl fresh .intType (.app fid cvs)
+              let (bs, vs, idx'') := bindArgs idx' as
+              (inner ++ binding :: bs, HIR.Expr.var fresh :: vs, idx'')
+      | _, false =>
+          let (bs, vs, idx') := bindArgs idx as
+          (bs, a :: vs, idx')
+      | _, true => ([], [], idx)  -- a non-app call: unreachable
+
+/-- The nested-call desugar over the main's statements: every
+statement's call-typed arguments bind to fresh names first, and the
+recursion descends into the control-flow bodies. -/
+def desugarNested (idx : Nat) : List HIR.Stmt → List HIR.Stmt
+  | [] => []
+  | .nop :: rest => .nop :: desugarNested idx rest
+  | .exprStmt (.app fid args) :: rest =>
+      if args.any argIsCall then
+        match bindArgs idx args with
+        | (bs, vs, idx') =>
+            bs ++ [HIR.Stmt.exprStmt (.app fid vs)] ++
+              desugarNested idx' rest
+      else .exprStmt (.app fid args) :: desugarNested idx rest
+  | .exprStmt e :: rest => .exprStmt e :: desugarNested idx rest
+  | .varDecl id τ (.app fid args) :: rest =>
+      if args.any argIsCall then
+        match bindArgs idx args with
+        | (bs, vs, idx') =>
+            bs ++ [HIR.Stmt.varDecl id τ (.app fid vs)] ++
+              desugarNested idx' rest
+      else .varDecl id τ (.app fid args) :: desugarNested idx rest
+  | .varDecl id τ init :: rest =>
+      .varDecl id τ init :: desugarNested idx rest
+  | .assign id (.app fid args) :: rest =>
+      if args.any argIsCall then
+        match bindArgs idx args with
+        | (bs, vs, idx') =>
+            bs ++ [HIR.Stmt.assign id (.app fid vs)] ++
+              desugarNested idx' rest
+      else .assign id (.app fid args) :: desugarNested idx rest
+  | .assign id e :: rest => .assign id e :: desugarNested idx rest
+  | .returnStmt (.app fid args) :: rest =>
+      if args.any argIsCall then
+        match bindArgs idx args with
+        | (bs, vs, idx') =>
+            bs ++ [HIR.Stmt.returnStmt (.app fid vs)] ++
+              desugarNested idx' rest
+      else .returnStmt (.app fid args) :: desugarNested idx rest
+  | .returnStmt e :: rest => .returnStmt e :: desugarNested idx rest
+  -- the control-flow statements pass through: the loop machinery's own
+  -- gates refuse nested calls in loop bodies, so desugaring them would
+  -- be dead work
+  | s :: rest => s :: desugarNested idx rest
+
+/-- The desugar is the identity on `stmtsNoApp` programs: every call
+argument there is app-free (`exprNoApp`), so no argument is itself a
+call (`argIsCall` is false for every non-app form and the app form is
+excluded by `exprNoApp` being true) and every case passes through
+unchanged. -/
+theorem desugarNested_id {idx : Nat} {sts : List HIR.Stmt}
+    (h : stmtsNoApp sts) : desugarNested idx sts = sts := by
+  induction sts generalizing idx with
+  | nil => simp [desugarNested]
+  | cons s rest ih =>
+      have hpair : stmtNoApp s ∧ stmtsNoApp rest := by
+        simp only [stmtsNoApp, Bool.and_eq_true] at h
+        exact h
+      cases s with
+      | exprStmt e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [desugarNested, hno, ih hpair.2]
+      | varDecl id τ init =>
+          have hno : exprNoApp init = true := hpair.1
+          cases init with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [desugarNested, hno, ih hpair.2]
+      | assign id e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [desugarNested, hno, ih hpair.2]
+      | returnStmt e =>
+          have hno : exprNoApp e = true := hpair.1
+          cases e with
+          | app fid args => simp [exprNoApp] at hno
+          | _ => simp only [desugarNested, hno, ih hpair.2]
+      | _ => simp only [desugarNested, ih hpair.2]
+
 /-- Lower a whole call program: every function through `lowerFunc`, then
 `main` through `lowerCallStmts` wrapped as the `"main"` MIR function
-(mirroring `lowerProgram`'s unit prologue). Refuses a `Func` named
-`"main"`: it would shadow the entry under first-match resolution. -/
+(mirroring `lowerProgram`'s unit prologue), with the nested-call
+arguments desugared to fresh bindings first (C7, above). Refuses a
+`Func` named `"main"`: it would shadow the entry under first-match
+resolution. -/
 def lowerCallProg (p : CallProg) : Option MIR.Program :=
   if p.funcs.any (fun f => f.name.name == "main") then none
   else
     match p.funcs.mapM lowerFunc with
     | none => none
     | some funcsMIR =>
-        match lowerCallStmts p.funcs [] 1 0 p.main with
+        match lowerCallStmts p.funcs [] 1 0 (desugarNested 0 p.main) with
         | none => none
         | some (_, v, is, _) =>
         let rets := funcsMIR.map (fun mf => (mf.name, mf.retType))

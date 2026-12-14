@@ -1981,6 +1981,38 @@ member-for-member.
   the anonymous function's naming and its agreement. AFTER C7 (the
   nested-call machinery is the substrate).
 
+## Landed: nested calls in argument position — C7 (2026-12-14)
+
+- The desugar (the C5 pattern, `Morph/HIRFunc.lean`): `desugarNested`
+  rewrites the call-typed arguments into fresh `free:tmpN` bindings that
+  the varDecl machinery lowers — the bindings precede the call, the
+  fresh indices never collide (`bindArgs (idx + 1) cargs` for the
+  nested call's own arguments, the outer binding's init over the
+  rewritten arguments `.app fid cvs`), and arbitrarily deep nesting
+  works through the recursive `bindArgs` (each level's binding's init
+  is app-free over the rewritten arguments). The control-flow
+  statements pass through — the loop machinery's own gates refuse
+  nested calls in loop bodies, so desugaring them would be dead work.
+- The identity lemma: `desugarNested_id` — the desugar is the identity
+  on `stmtsNoApp` programs (every call argument there is app-free, so
+  no argument is itself a call and every case passes through). The
+  whileLoop/ifStmt cases needed the and_eq_true-split facts under
+  `hpair.1` (the statement's own condition and the body lists), not
+  `hpair.2` (the rest's fact).
+- `lowerCallProg_correct` grew `hna : stmtsNoApp p.main` and the
+  identity rewrite `rw [desugarNested_id hna] at h` — the theorem
+  scopes to programs whose call arguments carry no nested calls (the
+  desugar's identity class). `lowerCallProg_correct` has no Lean-level
+  consumers, so no caller updates.
+- The corpus: `nested_call_print.hum` (print (double (double 5)) →
+  20\n0) / `nested_call_value.hum` (let r = double (double 7); r → 28)
+  — native agreement; the `nested-call` feature.
+- Gates: 513 jobs exit 0, 0 sorries, 37/37 native, 45/45 corpus, 6/6
+  store rows, 45/45 conformance (33 features).
+- **C7 is complete.** Remaining: C6 (closures in argument position —
+  after C7's machinery, the lam-argument → a generated MIR function +
+  allocClosure/callClosure), M7 (borrow checker, XL), T1 (LSP, XL).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

@@ -2808,6 +2808,10 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
     (store : Store) (h : lowerCallProg p = some prog)
     (_hok : CallProgOk p)
     (hnp : ∀ s ∈ p.main, stmtNoPrint s)
+    -- C7: the desugar is the identity on app-free call arguments, so
+    -- the theorem scopes to programs whose call arguments carry no
+    -- nested calls (the desugar's identity class, `desugarNested_id`)
+    (hna : stmtsNoApp p.main)
     -- The print statement lowers to a call under the HIR head as a
     -- sentinel name (`substPrintCalls` rewrites it to the typed builtin
     -- before the gate and emission). This theorem's executor machinery
@@ -2831,6 +2835,7 @@ theorem lowerCallProg_correct (p : CallProg) (prog : MIR.Program)
     ∃ mf : MIR.Func, findFunc prog "main" = some mf ∧
       execFuncCall prog (fuelM + 1) mf ⟨fun _ => none, store⟩ = some w := by
   simp only [lowerCallProg] at h
+  rw [desugarNested_id hna] at h
   cases hg : p.funcs.any (fun f => f.name.name == "main") with
   | true =>
     rw [if_pos hg] at h
