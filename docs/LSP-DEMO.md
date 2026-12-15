@@ -36,7 +36,21 @@ below.)
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///demo.hum","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"message":"failed to parse"}]}}
 ```
 
-4. **shutdown** → `{"jsonrpc":"2.0","id":2,"result":null}`, then
+4. **textDocument/hover** on the `x` at line 1, character 7 (the
+   document is `let x = 5; print (x + 1); 0` — the second `x`):
+
+```json
+{"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"plaintext","value":"let-bound variable `x` (declared at line 1)"},"range":{"start":{"line":1,"character":7},"end":{"line":1,"character":8}}}}
+```
+
+5. **textDocument/definition** on the same symbol — the `let`-binding's
+   position (line 0, character 4):
+
+```json
+{"jsonrpc":"2.0","id":3,"result":{"uri":"file:///demo.hum","range":{"start":{"line":0,"character":4},"end":{"line":0,"character":4}}}}
+```
+
+6. **shutdown** → `{"jsonrpc":"2.0","id":2,"result":null}`, then
    **exit** → the server quits.
 
 Every frame above validates as JSON (checked mechanically during the
@@ -56,9 +70,11 @@ to a diagnostic by subtracting one from line and column (LSP is
   positions yet (`formatTypeError` is unpositioned), so type errors
   are not published. The C9 explainer's messages would map to
   diagnostics once the checker carries spans.
-- **Hover and go-to-definition are not implemented** — the workshop
-  row's remaining scope. The `TypeEnv.lookup`-based hover needs a
-  position-to-symbol map over the parsed AST.
+- **Hover text is lexical, not typed**: it reports the let-binding and
+  its declaration line (found by a token scan — `let` followed by the
+  identifier); the checker's types are not attached to symbols yet.
+  Type-carrying hover needs the position-to-symbol map over the
+  typechecked AST.
 - **JSON parsing is substring-based** (char-list search, not a real
   parser) — sufficient for the flat shapes this server consumes, and
   the emitter side is checked to be valid JSON mechanically.

@@ -391,11 +391,11 @@ def charPrefixOf (needle chars : List Char) : Bool :=
 
 /-- Consume the JSON string-body's chars until the closing quote,
 passing the two-char escapes through. -/
-def takeJsonChars (acc : List Char) : List Char → List Char
-  | [] => acc.reverse
-  | '\\' :: c :: rest' => takeJsonChars (c :: acc) rest'
-  | '"' :: _ => acc.reverse
-  | c :: rest' => takeJsonChars (c :: acc) rest'
+def takeJsonChars : List Char → List Char
+  | [] => []
+  | '\\' :: c :: rest' => '\\' :: c :: takeJsonChars rest'
+  | '"' :: _ => []
+  | c :: rest' => c :: takeJsonChars rest'
 
 /-- After the `"key"` match: skip whitespace, expect the colon, skip
 whitespace, expect the opening quote; return the rest. -/
@@ -423,7 +423,7 @@ partial def jsonStrFieldRaw (body : String) (key : String) : Option String :=
   let rec go (chars : List Char) : Option String :=
     if charPrefixOf keyChars chars then
       match afterKey (chars.drop keyChars.length) with
-      | some rest' => some (String.ofList (takeJsonChars [] rest'))
+      | some rest' => some (String.ofList (takeJsonChars rest'))
       | none => go (chars.drop keyChars.length)
     else
       match chars with
@@ -497,7 +497,7 @@ private partial def readHeaders (stdin : IO.FS.Stream) : IO (Option Nat) := do
   go
 
 def respondInitialize (id : String) : String :=
-  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"capabilities\":{\"textDocumentSync\":1}}}"
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true}}}"
 
 /-- The shutdown response: null result. -/
 def respondNull (id : String) : String :=
@@ -517,10 +517,98 @@ def frame (body : String) : String :=
 def publishDiagnostics (uri : String) (diags : String) : String :=
   "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" ++ jsonEscape uri ++ "\",\"diagnostics\":" ++ diags ++ "}}"
 
+/-- The symbol's hover text: the let-bound variable's name and where it
+was declared (1-based, as `morph run` prints positions). -/
+def hoverText (name : String) (line : Nat) : String :=
+  s!"let-bound variable `{name}` (declared at line {line})"
+
+/-- The identifier token under a 0-based LSP position, if any. -/
+def symbolAt (src : String) (line : Nat) (character : Nat) :
+    Option Morph.Frontend.Token :=
+  (Morph.Frontend.tokenize src).find? fun t =>
+    match t.kind with
+    | .identifier =>
+        t.line >= 1 && t.line - 1 == line &&
+          character >= t.col - 1 && character < t.col - 1 + t.lexeme.length
+    | _ => false
+
+/-- The first `let`-binding of `name`: the `let` keyword followed by the
+identifier, as 0-based position. -/
+def definitionPos (src : String) (name : String) : Option (Nat × Nat) :=
+  let rec go (prevLet : Bool) : List Morph.Frontend.Token → Option (Nat × Nat)
+    | [] => none
+    | t :: rest =>
+        match t.kind with
+        | .keyword k =>
+            if k == "let" then go true rest else go false rest
+        | .identifier =>
+            if prevLet && t.lexeme == name then
+              some (t.line - 1, t.col - 1)
+            else
+              go false rest
+        | _ => go false rest
+  go false (Morph.Frontend.tokenize src)
+
+/-- A hover response for the symbol under the cursor, or null when the
+cursor is not on an identifier. -/
+def hoverResponse (id : String) (name : String) (line : Nat)
+    (character : Nat) (declLine : Nat) : String :=
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" ++
+    jsonEscape (hoverText name declLine) ++
+    "\"},\"range\":{\"start\":{\"line\":" ++ toString line ++
+    ",\"character\":" ++ toString character ++ "},\"end\":{\"line\":" ++
+    toString line ++ ",\"character\":" ++ toString (character + name.length) ++ "}}}}"
+
+/-- A definition response: the declaration site's location in the
+current document, or null. -/
+def definitionResponse (id : String) (uri : String) (line : Nat) (col : Nat) : String :=
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"uri\":\"" ++
+    jsonEscape uri ++
+    "\",\"range\":{\"start\":{\"line\":" ++ toString line ++
+    ",\"character\":" ++ toString col ++ "},\"end\":{\"line\":" ++
+    toString line ++ ",\"character\":" ++ toString col ++ "}}}}"
+
+/-- The capabilities with hover and definition providers. -/
+def respondInitializeFull (id : String) : String :=
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true}}}"
+
+/-- The body's numeric field (whitespace-tolerant around the colon). -/
+def jsonNumField (body : String) (key : String) : Option Nat :=
+  let keyChars := ("\"" ++ key ++ "\"").data
+  let rec go (chars : List Char) : Option Nat :=
+    if charPrefixOf keyChars chars then
+      match digitsAfterColon (chars.drop keyChars.length) with
+      | some ds => some ds.toNat!
+      | none => none
+    else
+      match chars with
+      | [] => none
+      | _ :: rest' => go rest'
+  go body.data
+
+/-- The hover request's params: the document uri, the 0-based position. -/
+def extractPosition (body : String) : Option (String × Nat × Nat) := do
+  let line ← jsonNumField body "line"
+  let character ← jsonNumField body "character"
+  let uri ← jsonStrFieldRaw body "uri"
+  pure (uri, line, character)
+
+/-- The server's open-document store: the uri to the text. -/
+abbrev DocStore := IO.Ref (List (String × String))
+
+def docStoreGet (store : DocStore) (uri : String) : IO (Option String) := do
+  let docs ← store.get
+  pure (docs.lookup uri)
+
+def docStoreSet (store : DocStore) (uri : String) (text : String) : IO Unit := do
+  let docs ← store.get
+  store.set ((uri, text) :: (docs.filter fun p => p.1 != uri))
+
 /-- The LSP loop: frame, dispatch, repeat until `exit` or EOF. -/
 partial def lspLoop : IO UInt32 := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
+  let store ← IO.mkRef ([] : List (String × String))
   let rec go : IO UInt32 := do
     let mL ← readHeaders stdin
     match mL with
@@ -539,8 +627,47 @@ partial def lspLoop : IO UInt32 := do
         | some "exit" => return 0
         | some "textDocument/didOpen" | some "textDocument/didChange" =>
             match extractDoc body with
-            | some (uri, text) =>
+            | some (uri, text) => do
+                docStoreSet store uri text
                 stdout.write (frame (publishDiagnostics uri (diagnosticsJson text))).toUTF8
+                go
+            | none => go
+        | some "textDocument/hover" =>
+            match extractPosition body with
+            | some (uri, line, character) => do
+                let srcOpt ← docStoreGet store uri
+                let id := extractId body |>.getD "0"
+                let res :=
+                  match srcOpt with
+                  | none => respondNull id
+                  | some text =>
+                      match symbolAt text line character with
+                      | none => respondNull id
+                      | some tok =>
+                          match definitionPos text tok.lexeme with
+                          | some (dl, _) =>
+                              hoverResponse id tok.lexeme line character (dl + 1)
+                          | none => respondNull id
+                stdout.write (frame res).toUTF8
+                go
+            | none => go
+        | some "textDocument/definition" =>
+            match extractPosition body with
+            | some (uri, line, character) => do
+                let srcOpt ← docStoreGet store uri
+                let id := extractId body |>.getD "0"
+                let res :=
+                  match srcOpt with
+                  | none => respondNull id
+                  | some text =>
+                      match symbolAt text line character with
+                      | none => respondNull id
+                      | some tok =>
+                          match definitionPos text tok.lexeme with
+                          | some (dl, dc) =>
+                              definitionResponse id uri dl dc
+                          | none => respondNull id
+                stdout.write (frame res).toUTF8
                 go
             | none => go
         | _ => go

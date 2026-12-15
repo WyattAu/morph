@@ -2409,6 +2409,32 @@ theorem over WFBorrow2.
   go-to-definition (with the position-to-symbol map over the AST) are
   the next slice, then the editor demo completes the row.
 
+## Landed: LSP hover and go-to-definition — T1 slice 2 (2026-12-15)
+
+- The capabilities now advertise `hoverProvider` and
+  `definitionProvider`; the server keeps an open-document store
+  (`IO.Ref` over the uri→text list) fed by didOpen/didChange.
+- **Hover**: the identifier token under the cursor
+  (`symbolAt` — the tokenize's positioned tokens matched against the
+  0-based position) is resolved through `definitionPos` (the `let`
+  keyword followed by the identifier — a token-sequence scan) to the
+  declaration line; the response carries the plaintext contents and the
+  token's range.
+- **Go-to-definition**: the same resolution to the declaration site's
+  location in the current document.
+- The escape-chain find (the session's debugging story): the hover's
+  null was the stored document's newlines missing — the root cause was
+  `takeJsonChars` DISCARDING the backslash of a `\n` escape during the
+  string-body scan, so `jsonUnescapeChars` never saw an escape to
+  process (the raw value arrived pre-mangled as `5;nprint`). The fix:
+  takeJsonChars rewritten as direct recursion passing the two-char
+  escape through verbatim (`'\\' :: c :: rest' => '\\' :: c ::
+  takeJsonChars rest'`), letting the unescape layer own the escape
+  semantics.
+- T1's row: hover and go-to-definition landed; the editor demo (a real
+  editor driving the server) completes the row. Type-carrying hover
+  needs the checker's spans first.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
