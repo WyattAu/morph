@@ -201,4 +201,25 @@ example : ((((do
     pure v) : Option Expr)) == some (.lit (.int 200))) = true := by
   native_decide
 
+/-- The allowed regime (the general theorem's): the address is minted
+in-run (`refLoad (refCreate ...)`), so the hidden block 0's difference
+never reaches the value -- both runs read the fresh block identically. -/
+example : ((((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m2) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
+    let (v, _) ← evalStore 4 m2 Context.empty
+      (.refLoad (.refCreate (.lit (.int 1)) .iso .intType))
+    pure v) : Option Expr)) ==
+  (((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m2) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 200)) .intType)
+    let (v, _) ← evalStore 4 m2 Context.empty
+      (.refLoad (.refCreate (.lit (.int 1)) .iso .intType))
+    pure v) : Option Expr))) = true := by
+  native_decide
+
 end Tests.StoreEvalExec

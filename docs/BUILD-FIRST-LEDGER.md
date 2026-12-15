@@ -2586,6 +2586,37 @@ theorem over WFBorrow2.
 - Gates: `Morph.Proofs.Memory.Agree` + `Morph.Tests.StoreEvalExec`
   green on hosting01, 0 sorries.
 
+## Landed: the general-policy two-axis theorem (M3 slice 3, 2026-12-15)
+
+- **`evalStore_low_agree_general`** (`Morph/Proofs/Memory/AgreeGeneral.lean`,
+  green): the two-axis theorem for an arbitrary policy `P` over the
+  store fragment of `FirstOrder` with the address discipline
+  (`∀ a ∈ refOperands e, LocPub l a`): two runs from contexts agreeing
+  on the attacker-visible bindings (with the state context
+  location-clean, `CtxLocOK`) and stores agreeing on `MemAgreeFrom n0 P`
+  return the same value, leave the stores in the agreement, and any
+  address-shaped result is zone-clean (`LocPub l e → ValZone n0 P v1`).
+- The machinery: `refOperands` (the address collector, mutual with its
+  list/branch helpers), `LocPub` (pub fvar / refCreate / refCast), the
+  zone-parameterized `castAt_agree_zone` (the cast reads the block only at
+  a zone address), and the catch-all helpers
+  (`evalWithFuel_value_agree`, `evalWithFuel_map_mem`).
+- **The theorem's soundness was a find, not an assumption**: the naive
+  statement (a bare `MemAgreeFrom` premise) is FALSE, proven executably
+  by the nested-address pins (a container-hidden refCreate reads
+  location 0 through the placeholder path; hidden block 0 diverges 7 vs
+  200). The corrected statement's address discipline excludes exactly
+  that shape, and the positive pin exhibits the allowed regime (a
+  minted-address read agrees across differing hidden blocks).
+- Tactic lessons: `obtain ⟨rfl, rfl⟩` on a pair equality from a
+  `cases`-bound variable SUBSTITUTES that variable away (reference the
+  other component instead, or project with `Prod.mk.injEq`); a
+  `cases e` eliminates `e` so later `cases hw : f e` cannot mention it
+  (extract helpers taking `e` as a parameter); `change` on the
+  hypothesis reduces a constructor match definitionally.
+- Gates: full Lean build exit 0 on hosting01 (330 jobs for the tests
+  library), 0 sorries.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
