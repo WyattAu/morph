@@ -1,15 +1,17 @@
 # Morph 1.0 freeze list
 
 - Status: **Proposed freeze, sign-off-ready** (2026-12-05; evidence
-  re-verified 2026-12-09 at `13d1c52`). Items here are what `1.0`
+  re-verified 2026-12-15 at `e5d2f7a`). Items here are what `1.0`
   guarantees; everything else is explicitly out. The sign-off is the
   maintainer's; the checklist below is the package for it.
 - Evidence base: the gates below ran at commit `334fe38`
   (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0);
-  re-verified green at `13d1c52` (22/22 native, 30/30 corpus, 0 sorry,
-  full Lean suite exit 0) — every landing since is documented in
-  `docs/BUILD-FIRST-LEDGER.md` and verified outside the frozen surface,
-  see the out-of-1.0 list.
+  re-verified green at `13d1c52` (22/22 native, 30/30 corpus); current
+  at `e5d2f7a`: 50/50 native, 58/58 corpus, 6/6 store rows, 58/58
+  conformance over 36 features, 0 sorry, full Lean suite exit 0 (the
+  Lean suite now builds on hosting01 per the fleet's Lean rule). Every
+  landing since is documented in `docs/BUILD-FIRST-LEDGER.md` and
+  verified outside the frozen surface, see the out-of-1.0 list.
 
 ## The verified core (frozen)
 
@@ -50,9 +52,10 @@
 - **Builtins**: `print <int|bool|string>`, `read()`, `str <int>`,
   `concat <string> <string>`. Call syntax is space-separated for
   multi-actual calls (`concat a b`, like `add 2 3`); the paren form
-  is legal for zero/one-actual calls (`read()`, `str(42)`) — the
-  paren-comma multi-actual form collects only the first actual
-  (parser gap, tracked; do not rely on it).
+  is legal for zero/one-actual calls (`read()`, `str(42)`). The
+  paren-comma multi-actual form landed post-freeze (C3, corpus rows
+  `paren2`/`paren3`/`paren_nested`) and stays outside the frozen
+  surface until the D-5 scope call.
 - **Values**: i64 integers (decimal), booleans (`true`/`false`),
   strings (UTF-8, NUL-terminated at the ABI, runtime-owned buffers,
   `i64` handle registers). Unary minus lowers to `0 - e` in the HIR (landed post-freeze as C4; it stays outside the frozen surface).
@@ -77,12 +80,14 @@
   attenuation, rights monotonicity, OCap noninterference (contexts
   included) and evaluator-level `HeapSafe` preservation. Lands after
   the freeze, in 1.x).
-- `match`, closures in argument position, nested calls in any
-  argument position, float/pointer source syntax (unary minus landed
-  post-freeze and stays out of the frozen surface).
-- The paren-comma multi-actual call form (parser gap — fix lands
-  with the 1.x frontend pass).
-- stdlib growth beyond the builtin set above (len, slices, …).
+- `match` (expression and statement forms), float/pointer source
+  syntax. Closures in argument position, nested calls in any argument
+  position, unary minus, and the paren-comma multi-actual call form all
+  LANDED post-freeze (C6, C7, C4, C3) and stay out of the frozen
+  surface until the D-5 scope call pulls them in or not.
+- stdlib growth beyond the builtin set above (the `len`/slice builtins
+  landed post-freeze (C8); slices and further stdlib stay out pending
+  D-5).
 
 ## Sign-off checklist (the D6 package)
 
