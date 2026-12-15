@@ -501,4 +501,67 @@ example : ¬ WFBorrow2
     (by intro hh; cases hh)
   exact this ⟨by simp [Overlaps], fun hh => by cases hh.1⟩
 
+/-! ## The executable borrow checker (M7 slice 1)
+
+The `Borrows` judgment's Bool-level mirror: one instruction's transfer
+as a total function, `none` on a conflict, `some π'` on the (possibly
+loan-growing) continuation. The conflict checks are the executable
+halves the soundness lemmas already bridge (`noConflictingLoanBool_sound`
+for loads and closure dispatch). -/
+
+/-- No live loan overlaps the place: the store/free precondition at the
+Bool level. -/
+def noLoansBool (π : Provenances) (p : Place) : Bool :=
+  π.all (fun l => !(overlapsBool l.place p))
+
+/-- A capture set is admissible at the Bool level: every capture passes
+the no-conflict test at capability `κ`. -/
+def captureOKBool (π : Provenances) (captures : List ValId) (κ : Capability) : Bool :=
+  captures.all (fun c => noConflictingLoanBool π (.base c) κ)
+
+/-- One instruction's borrow-check transfer. -/
+def borrowCheckInstr (π : Provenances) (i : Instr) : Option Provenances :=
+  match i with
+  | .const _ _ | .copy _ _ | .unop _ _ _ _ | .binop _ _ _ _ _
+  | .alloc _ _ _ | .call _ _ _ | .phi _ _ _ | .cast _ _ _ => some π
+  | .load _ loc cap =>
+      if noConflictingLoanBool π (.base loc) cap then some π else none
+  | .store loc _ _ | .free loc =>
+      if noLoansBool π (.base loc) then some π else none
+  | .allocClosure _ fn captures =>
+      if captureOKBool π captures .iso then
+        some (π ++ closureLoans fn captures .iso 0)
+      else none
+  | .callClosure _ clo _ =>
+      if noConflictingLoanBool π (.base clo) .val then some π else none
+
+/-- A whole instruction sequence: the first conflict refuses the rest. -/
+def borrowCheckSeq (π : Provenances) (is : List Instr) : Option Provenances :=
+  match is with
+  | [] => some π
+  | i :: rest =>
+      match borrowCheckInstr π i with
+      | none => none
+      | some π' => borrowCheckSeq π' rest
+
+
+/-- The checker's pins (the expectations read off the evaluator). -/
+
+example :
+    (borrowCheckInstr []
+      (.load 5 0 .iso)) = some [] := by native_decide
+
+/-- The conflict pin: a `.store` to a place holding an outstanding
+`iso` loan refuses — the write-exclusivity check fires. -/
+example :
+    (borrowCheckInstr [{ place := .base 1, cap := .iso, lifetime := 0 }]
+      (.store 1 2 .iso)) = none := by native_decide
+
+/-- The sequence pin: a load of a never-allocated place passes the
+no-conflict check (the checker's scope is the loan discipline, not the
+allocation's provenance — the load's refusal there is the runtime's). -/
+example :
+    (borrowCheckSeq [] [.alloc 1 .iso .intType,
+      .load 3 1 .val]) = some [] := by native_decide
+
 end Morph.Borrows

@@ -2435,6 +2435,39 @@ theorem over WFBorrow2.
   editor driving the server) completes the row. Type-carrying hover
   needs the checker's spans first.
 
+## Landed: the executable borrow checker's transfer — M7 slice 1 (2026-12-15)
+
+- `Morph/Borrows.lean`'s checker section: **`borrowCheckInstr`** (the
+  `Borrows` judgment's Bool-level mirror — one instruction's transfer,
+  `none` on a conflict, `some π'` on the possibly loan-growing
+  continuation), **`borrowCheckSeq`** (the sequence walk, the first
+  conflict refuses), and the two check helpers the judgment's
+  premises needed at the Bool level: `noLoansBool` (the store/free
+  write-exclusivity precondition) and `captureOKBool` (the
+  capture-set admissibility). The load and closure-dispatch arms
+  consume `noConflictingLoanBool`, whose sound counterpart
+  (`noConflictingLoanBool_sound`) is already landed — the checker's
+  accept-verdicts are sound for those arms by the existing bridge.
+- The pins: the load's accept, the store's refusal under an
+  outstanding `iso` loan (the write-exclusivity firing), and the
+  sequence-level accept — all `native_decide`.
+- **The soundness theorem is deferred, with the tactical state
+  recorded**: `borrowCheckInstr_sound` (an accept keeps `WFBorrow2`)
+  reduces to the arms' invariant-preservation; the no-op arms are
+  trivial, and the loan-growing arm needs
+  **`WFBorrow2_allocClosure`** — the stage-2 analog of the landed
+  stage-1 `borrow_preservation_allocClosure`. This attempt's findings,
+  for the next pass: (1) the mixed case (an old loan vs a fresh one)
+  reduces to the capture's `CaptureOK` premise via
+  `closureLoans_spec`'s place/cap extraction, with the goal's conjunct
+  order swapped relative to `conflictWith` (`l₁.cap = val ∧ l₂.cap =
+  val` vs `κ = val ∧ l₁.cap = val` — an And-commutativity bridge);
+  (2) the fresh-vs-fresh case needs `c₁ ≠ c₂` derived from `l₁ ≠ l₂`
+  via the loans' structural equality; (3) the ite-arms in the
+  soundness proof behave better under `split at h` than
+  `rw [if_pos ...]` when the arm's value is `some π` (the rewrite
+  leaves the expected `WFBorrow2 π'` unreduced). XL, its own session.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
