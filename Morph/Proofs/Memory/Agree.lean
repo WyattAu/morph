@@ -738,4 +738,132 @@ theorem evalStore_low_agree_full (fuel : Nat)
           exact evalWithFuel_map_agree l ctx1 ctx2 hlow hfo hrefs
             m1 m2 hmem v1 v2 m1' m2' h1 h2
 
+/-! ## The general-policy form (split by the initial counter) -/
+
+/-- The state-axis agreement for an arbitrary policy, split by the
+initial counter `n0`: ids below it agree only where `P` classifies them
+(the attacker-visible blocks; hidden ones may differ); ids at or above
+it agree always — they are exactly the ids minted during the run
+(counters start at `n0` and never shrink), whose blocks are created
+identically in lockstep. No minted-list threading is needed: the zone is
+a constant parameter. -/
+def MemAgreeFrom (n0 : Nat) (P : Core.BlockId → Bool) (m1 m2 : Memory) : Prop :=
+  n0 ≤ m1.nextBlockId ∧
+  m1.nextBlockId = m2.nextBlockId ∧
+  ∀ id, (id.id < n0 ∧ P id = true) ∨ n0 ≤ id.id →
+    Memory.getBlock? m1 id = Memory.getBlock? m2 id
+
+/-- The trivial-policy instance recovers the full agreement. -/
+theorem memAgreeFrom_top {n0 : Nat} {m1 m2 : Memory}
+    (h : MemAgreeFrom n0 (fun _ => true) m1 m2) :
+    MemAgree (fun _ => true) m1 m2 := by
+  obtain ⟨-, hctr, hfind⟩ := h
+  refine ⟨hctr, fun id _ => hfind id ?_⟩
+  rcases Nat.lt_or_ge id.id n0 with hlt | hge
+  · exact Or.inl ⟨hlt, rfl⟩
+  · exact Or.inr hge
+
+/-- Allocation stays in lockstep: the fresh id is at or above `n0` (the
+counter never shrinks), the fresh blocks are identical, and every other
+id's lookup falls through to the tails. -/
+theorem MemAgreeFrom_allocate (n0 : Nat) (P : Core.BlockId → Bool)
+    (m1 m2 : Memory) (size alignment : Nat) (h : MemAgreeFrom n0 P m1 m2) :
+    MemAgreeFrom n0 P (m1.allocate size alignment).1 (m2.allocate size alignment).1 := by
+  obtain ⟨hle, hctr, hfind⟩ := h
+  refine ⟨Nat.le_trans hle (Nat.le_succ _), ?_, ?_⟩
+  · show m1.nextBlockId + 1 = m2.nextBlockId + 1
+    rw [hctr]
+  · intro id hz
+    simp only [Memory.allocate, Memory.getBlock?]
+    rw [hctr]
+    by_cases hmatch : (({ id := m2.nextBlockId } : Core.BlockId) == id) = true
+    · rw [findBlock?_cons_self id (eq_of_beq hmatch),
+        findBlock?_cons_self id (eq_of_beq hmatch)]
+    · have hne : ({ id := m2.nextBlockId } : Core.BlockId) ≠ id := by
+        simpa using hmatch
+      rw [findBlock?_cons_ne hne, findBlock?_cons_ne hne]
+      exact hfind id hz
+
+/-- Freeing preserves the agreement: for a zone id the runs hold the same
+block (or neither holds one) and scrub identically; an out-of-zone id's
+update leaves every zone lookup untouched. -/
+theorem MemAgreeFrom_free (n0 : Nat) (P : Core.BlockId → Bool)
+    (m1 m2 : Memory) (id : Core.BlockId) (h : MemAgreeFrom n0 P m1 m2) :
+    MemAgreeFrom n0 P (m1.free id) (m2.free id) := by
+  obtain ⟨hle, hctr, hfind⟩ := h
+  refine ⟨by rw [free_nextBlockId]; exact hle,
+    by rw [free_nextBlockId, free_nextBlockId]; exact hctr, ?_⟩
+  intro id' hz
+  by_cases hpid : (id == id') = true
+  · have hieq : id = id' := eq_of_beq hpid
+    subst hieq
+    have hres : Memory.findBlock? m1.blocks id = Memory.findBlock? m2.blocks id :=
+      hfind id hz
+    cases h1 : Memory.findBlock? m1.blocks id with
+    | none =>
+        have h2 : Memory.findBlock? m2.blocks id = none := by
+          rw [← hres]; exact h1
+        simp [Memory.free, Memory.getBlock?, h1, h2]
+    | some b =>
+        have h2 : Memory.getBlock? m2 id = some b := by
+          show Memory.findBlock? m2.blocks id = some b
+          rw [← hres]; exact h1
+        have h1' : Memory.getBlock? m1 id = some b := h1
+        rw [getBlock?_free_eq m1 id b h1', getBlock?_free_eq m2 id b h2]
+  · have hne : id ≠ id' := by
+      intro hcon; rw [hcon] at hpid; simp at hpid
+    rw [getBlock?_free_ne m1 id id' hne, getBlock?_free_ne m2 id id' hne]
+    exact hfind id' hz
+
+/-- Writing preserves the agreement: for a zone id the shared block makes
+the gate decide identically and the write lands identical bytes; an
+out-of-zone id's update leaves every zone lookup untouched. -/
+theorem MemAgreeFrom_writeByte (n0 : Nat) (P : Core.BlockId → Bool)
+    (m1 m2 : Memory) (id : Core.BlockId) (off : Nat) (byte : MemByte)
+    (h : MemAgreeFrom n0 P m1 m2) :
+    MemAgreeFrom n0 P (m1.writeByte id off byte) (m2.writeByte id off byte) := by
+  obtain ⟨hle, hctr, hfind⟩ := h
+  refine ⟨by rw [writeByte_nextBlockId]; exact hle,
+    by rw [writeByte_nextBlockId, writeByte_nextBlockId]; exact hctr, ?_⟩
+  intro id' hz
+  by_cases hpid : (id == id') = true
+  · have hieq : id = id' := eq_of_beq hpid
+    subst hieq
+    have hres : Memory.findBlock? m1.blocks id = Memory.findBlock? m2.blocks id :=
+      hfind id hz
+    cases h1 : Memory.findBlock? m1.blocks id with
+    | none =>
+        have h2 : Memory.findBlock? m2.blocks id = none := by
+          rw [← hres]; exact h1
+        simp [Memory.writeByte, Memory.getBlock?, h1, h2]
+    | some b =>
+        have h2 : Memory.getBlock? m2 id = some b := by
+          show Memory.findBlock? m2.blocks id = some b
+          rw [← hres]; exact h1
+        have h1' : Memory.getBlock? m1 id = some b := h1
+        by_cases hgate : (b.isAllocated && b.canWrite && off < b.size) = true
+        · rw [getBlock?_writeByte_eq m1 id off byte b h1' hgate,
+              getBlock?_writeByte_eq m2 id off byte b h2 hgate]
+        · have h2' : Memory.findBlock? m2.blocks id = some b := h2
+          unfold Memory.writeByte Memory.getBlock?
+          rw [h1, h2']
+          dsimp only
+          split
+          · rename_i hg
+            exact absurd hg hgate
+          · exact hres
+  · have hne : id ≠ id' := by
+      intro hcon; rw [hcon] at hpid; simp at hpid
+    rw [getBlock?_writeByte_ne m1 id id' off byte hne,
+        getBlock?_writeByte_ne m2 id id' off byte hne]
+    exact hfind id' hz
+
+/-- A zone id's read agrees across the agreeing stores. -/
+theorem MemAgreeFrom_readByte (n0 : Nat) (P : Core.BlockId → Bool)
+    (m1 m2 : Memory) (id : Core.BlockId) (off : Nat)
+    (h : MemAgreeFrom n0 P m1 m2)
+    (hz : (id.id < n0 ∧ P id = true) ∨ n0 ≤ id.id) :
+    m1.readByte id off = m2.readByte id off :=
+  readByte_eq_of_blockEq (h.2.2 id hz)
+
 end Morph.Proofs.Memory.Agree

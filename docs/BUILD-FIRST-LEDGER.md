@@ -2527,6 +2527,35 @@ theorem over WFBorrow2.
 - Gates: full Lean build exit 0 on hosting01, 0 sorries, 6/6 store rows,
   50/50 native, 58/58 corpus (local, the existing binary).
 
+## Landed: the general-policy agreement's groundwork (M3 slice 3's first part, 2026-12-15)
+
+- **`MemAgreeFrom n0 P m1 m2`** (Morph/Proofs/Memory/Agree.lean): the
+  state-axis agreement for an arbitrary policy, split by the initial
+  counter — ids below `n0` agree only where `P` classifies them (the
+  attacker-visible blocks; hidden ones may differ), ids at or above it
+  agree always (exactly the ids minted during the run: counters start
+  at `n0` and never shrink). **No minted-list threading**: the zone is
+  a constant parameter of the induction (the agreed design).
+- The invariant's components: `n0 ≤ nextBlockId` (the fresh id is always
+  in the always-zone), the counters equal, and the zoned lookup
+  agreement.
+- The authority lemmas: `MemAgreeFrom_allocate` (the fresh heads are
+  identical after the counter rewrite; other ids fall through),
+  `MemAgreeFrom_free` and `MemAgreeFrom_writeByte` (zone ids: the runs
+  hold the same block, so the gate decides identically and the update
+  lands identically; out-of-zone ids: `findBlock?_updateBlock_ne`
+  leaves every zone lookup untouched), `MemAgreeFrom_readByte` (the
+  zone id's read agrees), and `memAgreeFrom_top` (the trivial policy
+  recovers slice 2's `MemAgree`).
+- **Remaining for the slice's theorem** (the recorded design): the
+  environment invariant `CtxLocOK n0 P ctx` (every location bound in
+  the context is in-zone) threaded beside `CtxAgreeLow`, and the
+  static address discipline (each ref operand is a `refCreate`-chain or
+  a pub-classified fvar/bvar) so every evaluated location is in-zone.
+  Then the induction mirrors `evalStore_low_agree_full` with the zone
+  premises on the ref arms. XL's tail, its own sitting.
+- Gates: full Lean build exit 0 on hosting01, 0 sorries.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
