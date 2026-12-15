@@ -609,6 +609,11 @@ partial def lspLoop : IO UInt32 := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
   let store ← IO.mkRef ([] : List (String × String))
+  -- An interactive client keeps the pipe open: every frame must be
+  -- flushed, or the editor never sees it.
+  let emit (msg : String) : IO Unit := do
+    stdout.write msg.toUTF8
+    stdout.flush
   let rec go : IO UInt32 := do
     let mL ← readHeaders stdin
     match mL with
@@ -619,17 +624,17 @@ partial def lspLoop : IO UInt32 := do
         let body := String.fromUTF8! bytes
         match extractMethod body with
         | some "initialize" =>
-            stdout.write (frame (respondInitialize (extractId body |>.getD "0"))).toUTF8
+            emit (frame (respondInitialize (extractId body |>.getD "0")))
             go
         | some "shutdown" =>
-            stdout.write (frame (respondNull (extractId body |>.getD "0"))).toUTF8
+            emit (frame (respondNull (extractId body |>.getD "0")))
             go
         | some "exit" => return 0
         | some "textDocument/didOpen" | some "textDocument/didChange" =>
             match extractDoc body with
             | some (uri, text) => do
                 docStoreSet store uri text
-                stdout.write (frame (publishDiagnostics uri (diagnosticsJson text))).toUTF8
+                emit (frame (publishDiagnostics uri (diagnosticsJson text)))
                 go
             | none => go
         | some "textDocument/hover" =>
@@ -648,7 +653,7 @@ partial def lspLoop : IO UInt32 := do
                           | some (dl, _) =>
                               hoverResponse id tok.lexeme line character (dl + 1)
                           | none => respondNull id
-                stdout.write (frame res).toUTF8
+                emit (frame res)
                 go
             | none => go
         | some "textDocument/definition" =>
@@ -667,7 +672,7 @@ partial def lspLoop : IO UInt32 := do
                           | some (dl, dc) =>
                               definitionResponse id uri dl dc
                           | none => respondNull id
-                stdout.write (frame res).toUTF8
+                emit (frame res)
                 go
             | none => go
         | _ => go

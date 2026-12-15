@@ -98,7 +98,7 @@ definition of done (§3).
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
-| ◐ T1 | The LSP MVP — diagnostics + hover + go-to-definition landed (`morph lsp`, 2026-12-15: the parse diagnostics from structured positions, the let-bound hover, the token-scan go-to-definition; the demo in `docs/LSP-DEMO.md`); the editor demo remains (type-carrying hover needs the checker's spans first) |
+| ✅ T1 | The LSP MVP: diagnostics, hover, go-to-definition — the server (`morph lsp`) + the demo (`docs/LSP-DEMO.md`), the editor demo run with Neovim 0.13's LSP client (2026-12-15) |
 | ✅ T2 | The formatter | L | - | the stable output |
 | ✅ T3 | The debugger (DAP or the minimal trace) — the REPL/minimal-trace core (2026-12-10) + the worked demo (`docs/DEBUGGER-DEMO.md`, 2026-12-14); DAP/step-through remains future work | XL | - | the demo |
 | ✅ T4 | The profiler | L | - | the report |

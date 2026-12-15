@@ -2617,6 +2617,22 @@ theorem over WFBorrow2.
 - Gates: full Lean build exit 0 on hosting01 (330 jobs for the tests
   library), 0 sorries.
 
+## Landed: the editor demo (T1 complete, 2026-12-15)
+
+- `docs/lsp-demo.nvim.lua` + the verbatim session in `docs/LSP-DEMO.md`:
+  Neovim 0.13's built-in LSP client driving `morph lsp` headless — the
+  parse diagnostic through `vim.diagnostic`, the hover and
+  go-to-definition through `vim.lsp.buf_request`. T1's row is complete.
+- The driver fix the live session exposed: `lspLoop` now flushes stdout
+  after every frame (`emit`). An interactive client keeps the pipe open,
+  so an unflushed frame would never arrive; the earlier piped tests
+  passed only because the process exit flushed.
+- The interactive setup snippet (the FileType-morph autocmd) is in the
+  demo doc.
+- Gates: full morph exe build exit 0 on hosting01, 6/6 store rows,
+  50/50 native, 58/58 corpus, 58/58 conformance (36 features) with the
+  rebuilt binary.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

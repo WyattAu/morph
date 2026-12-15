@@ -64,6 +64,37 @@ to a diagnostic by subtracting one from line and column (LSP is
 0-based). The parser's positions are the same ones `morph run` prints
 (`line 1, col 1: failed to parse`) — one source of truth.
 
+## The editor demo (T1's last row): a real Neovim session
+
+The server driven by Neovim 0.13's built-in LSP client, headless, via
+`docs/lsp-demo.nvim.lua` (`nvim --headless -u NONE -l docs/lsp-demo.nvim.lua`
+from the repo root). Captured 2026-12-15:
+
+```console
+demo_bad.hum diagnostics (from nvim.diagnostic):
+  diagnostic: [ERROR] 0:0 failed to parse
+hover at 1:7 -> let-bound variable `x` (declared at line 1)
+definition at 1:7 -> file:///tmp/opencode/demo_ok.hum 0:4
+```
+
+The diagnostics arrive through Neovim's own diagnostic pipeline
+(`vim.diagnostic.get`), the hover and the definition through
+`vim.lsp.buf_request` on the real document. For interactive use, attach
+the client on the filetype:
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'morph',
+  callback = function()
+    vim.lsp.start({ name = 'morph', cmd = { 'morph', 'lsp' }, root_dir = vim.fn.getcwd() })
+  end,
+})
+```
+
+(One driver fix made the live session possible: the server now flushes
+stdout after every frame — an interactive client keeps the pipe open,
+so an unflushed frame is invisible.)
+
 ## The honest limitations (as of the diagnostics MVP)
 
 - **Parse diagnostics only.** The type checker's messages carry no
