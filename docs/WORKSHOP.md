@@ -52,7 +52,7 @@ definition of done (§3).
 |---|---|---|---|---|
 | ✅ M1 | The store-threaded `DeadlockWitness` (the D4 design: the store's refusal reasons are more than the actor's) | L | - | the witness type + the stuck bridge on `stepActorStore` |
 | ✅ M2 | `stepActorStore` progress: the fragment whose store evaluation cannot refuse, and `actors_progress` on it | XL | ✅ M1 | the theorem |
-| ◐ M3 | The OCap noninterference's value-taint axis — slices 1-2 landed (the store agreement + the two-axis theorems over both fragments, 2026-12-14), slice 3's groundwork landed (`MemAgreeFrom n0 P` + the authority lemmas, 2026-12-15); the general-policy theorem's remaining design (the environment invariant + the address discipline) is recorded in the ledger |
+| ✅ M3 | The OCap noninterference's value-taint axis: the two-axis theorem in both policies (the full-agreement base over the store fragment, then the general policy with the address discipline; 2026-12-14/15) |
 | ✅ M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
 | ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
 | ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
