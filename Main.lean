@@ -157,6 +157,7 @@ def main (args : List String) : IO UInt32 := do
       | .unsupported msg => IO.println msg
       return 0
   | ["repl"] => replLoop
+  | ["lsp"] => lspLoop
   | ["doc", path] => finish (docSource (← IO.FS.readFile path))
   | ["test", path] => do
       let targets : List String ← try

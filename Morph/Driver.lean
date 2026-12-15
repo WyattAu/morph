@@ -192,6 +192,7 @@ def usage : String :=
   "  profile <file>  time the pipeline's stages over the file\n" ++
   "  doc <file>    render the file's /// docs as Markdown\n" ++
   "  repl          read expressions on stdin, evaluate each (blank line or EOF exits)\n" ++
+  "  lsp           run the Language Server (parse diagnostics over stdio JSON-RPC)\n" ++
   "  test <file|dir>  run .hum test files through the HIR interpreter\n" ++
   "  version       print the Morph version\n"
 
@@ -345,5 +346,204 @@ def report (out : Outcome) : String :=
   | .stuck => "stuck: evaluation got stuck or exhausted its fuel"
   | .typeError s => s
   | .unsupported s => s
+
+/-! ## The LSP server (the workshop item T1's MVP: diagnostics)
+
+A minimal Language Server Protocol server over stdio: Content-Length
+framing, hand-rolled JSON (no dependencies), diagnostics for parse
+errors — the structured `ParseError` positions map directly to LSP
+ranges. Type errors have no positions yet (the checker's messages are
+unpositioned), so the MVP publishes parse diagnostics only; the
+limitation is documented in the demo doc.
+
+Protocol subset: `initialize` (the capabilities: full sync, no
+providers yet), `initialized` and unknown notifications ignored,
+`textDocument/didOpen` and `textDocument/didChange` publish the
+document's parse diagnostics, `shutdown` responds null, `exit` quits.
+-/
+
+/-- Escape a string for JSON: the two mandatory escapes plus the
+whitespace controls an editor sends. -/
+def jsonEscape (s : String) : String :=
+  s.data.foldl (fun acc c =>
+    match c with
+    | '\\' => acc ++ "\\\\"
+    | '"' => acc ++ "\\\""
+    | '\n' => acc ++ "\\n"
+    | '\r' => acc ++ "\\r"
+    | '\t' => acc ++ "\\t"
+    | c => acc ++ String.singleton c) ""
+
+/-- One parse error as an LSP diagnostic. LSP positions are 0-based;
+the parser's line/col are 1-based. -/
+def diagnosticJson (e : Morph.Frontend.ParseError) : String :=
+  let line := e.line - 1
+  let col := e.col - 1
+  let pos := "{\"line\":" ++ toString line ++ ",\"character\":" ++ toString col ++ "}"
+  "{\"range\":{\"start\":" ++ pos ++ ",\"end\":" ++ pos ++ "},\"severity\":1,\"message\":\"" ++ jsonEscape e.message ++ "\"}"
+
+/-- The diagnostics array for a document: the parse errors, in order. -/
+def charPrefixOf (needle chars : List Char) : Bool :=
+  match needle, chars with
+  | [], _ => true
+  | _ :: _, [] => false
+  | n :: ns, c :: cs => n == c && charPrefixOf ns cs
+
+/-- Consume the JSON string-body's chars until the closing quote,
+passing the two-char escapes through. -/
+def takeJsonChars (acc : List Char) : List Char → List Char
+  | [] => acc.reverse
+  | '\\' :: c :: rest' => takeJsonChars (c :: acc) rest'
+  | '"' :: _ => acc.reverse
+  | c :: rest' => takeJsonChars (c :: acc) rest'
+
+/-- After the `"key"` match: skip whitespace, expect the colon, skip
+whitespace, expect the opening quote; return the rest. -/
+def afterColon (chars : List Char) : Option (List Char) :=
+  match chars with
+  | [] => none
+  | c :: rest' =>
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n' then afterColon rest'
+      else if c == '"' then some rest'
+      else none
+
+def afterKey (chars : List Char) : Option (List Char) :=
+  match chars with
+  | [] => none
+  | c :: rest' =>
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n' then afterKey rest'
+      else if c == ':' then afterColon rest'
+      else none
+
+/-- Find `"key": "value"` in a JSON body (whitespace-tolerant around the
+colon) and return the raw (still escaped) value. Char-list search —
+good enough for the flat shapes this server consumes. -/
+partial def jsonStrFieldRaw (body : String) (key : String) : Option String :=
+  let keyChars := ("\"" ++ key ++ "\"").data
+  let rec go (chars : List Char) : Option String :=
+    if charPrefixOf keyChars chars then
+      match afterKey (chars.drop keyChars.length) with
+      | some rest' => some (String.ofList (takeJsonChars [] rest'))
+      | none => go (chars.drop keyChars.length)
+    else
+      match chars with
+      | [] => none
+      | _ :: rest' => go rest'
+  go body.data
+
+/-- Unescape the JSON string escapes the MVP's writer emits. -/
+def jsonUnescapeChars (chars : List Char) : List Char :=
+  match chars with
+  | [] => []
+  | '\\' :: c :: rest' =>
+      let ch := match c with
+        | 'n' => '\n' | 'r' => '\r' | 't' => '\t'
+        | other => other
+      ch :: jsonUnescapeChars rest'
+  | c :: rest' => c :: jsonUnescapeChars rest'
+
+/-- The body's `method` field. -/
+def extractMethod (body : String) : Option String :=
+  (jsonStrFieldRaw body "method").map (fun raw => String.ofList (jsonUnescapeChars raw.data))
+
+/-- The body's numeric `id` field (requests only). -/
+def digitsAfterColon (chars : List Char) : Option String :=
+  match chars with
+  | [] => none
+  | c :: rest' =>
+      if c == ' ' || c == '\t' || c == '\r' || c == '\n' then digitsAfterColon rest'
+      else if c == ':' then digitsAfterColon rest'
+      else if c.isDigit then
+        some (String.ofList ((c :: rest').takeWhile fun ch => ch.isDigit))
+      else none
+
+/-- The body's numeric `id` field (requests only). -/
+def extractId (body : String) : Option String :=
+  let keyChars := "\"id\"".data
+  let rec go (chars : List Char) : Option String :=
+    if charPrefixOf keyChars chars then
+      digitsAfterColon (chars.drop keyChars.length)
+    else
+      match chars with
+      | [] => none
+      | _ :: rest' => go rest'
+  go body.data
+
+/-- The didOpen/didChange params' uri and the document's text (from the
+full-sync change). -/
+def extractDoc (body : String) : Option (String × String) := do
+  let uri ← jsonStrFieldRaw body "uri"
+  let text ← jsonStrFieldRaw body "text"
+  pure (String.ofList (jsonUnescapeChars uri.data),
+        String.ofList (jsonUnescapeChars text.data))
+
+/-- Read the LSP header block (the lines up to the empty one) and
+return the Content-Length value, or none at EOF. -/
+private partial def readHeaders (stdin : IO.FS.Stream) : IO (Option Nat) := do
+  let rec go : IO (Option Nat) := do
+    let line ← stdin.getLine
+    if line == "" then
+      return none
+    let t := line.trim
+    if t == "" then
+      return some 0
+    match t.splitOn ": " with
+    | ["Content-Length", n] =>
+        let rest ← go
+        match rest with
+        | some 0 => return some n.toNat!
+        | other => return other
+    | _ => go
+  go
+
+def respondInitialize (id : String) : String :=
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":{\"capabilities\":{\"textDocumentSync\":1}}}"
+
+/-- The shutdown response: null result. -/
+def respondNull (id : String) : String :=
+  "{\"jsonrpc\":\"2.0\",\"id\":" ++ id ++ ",\"result\":null}"
+
+/-- Frame a message body with the Content-Length header the protocol
+requires. -/
+def diagnosticsJson (src : String) : String :=
+  match Morph.Frontend.parseProgram src with
+  | .error errs =>
+      "[" ++ String.intercalate "," (errs.map diagnosticJson) ++ "]"
+  | .ok _ => "[]"
+def frame (body : String) : String :=
+  "Content-Length: " ++ toString body.length ++ "\r\n\r\n" ++ body
+
+/-- The char-prefix test. -/
+def publishDiagnostics (uri : String) (diags : String) : String :=
+  "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" ++ jsonEscape uri ++ "\",\"diagnostics\":" ++ diags ++ "}}"
+
+/-- The LSP loop: frame, dispatch, repeat until `exit` or EOF. -/
+partial def lspLoop : IO UInt32 := do
+  let stdin ← IO.getStdin
+  let stdout ← IO.getStdout
+  let rec go : IO UInt32 := do
+    let mL ← readHeaders stdin
+    match mL with
+    | none => return 0
+    | some 0 => go
+    | some len =>
+        let bytes ← stdin.read (len.toUSize)
+        let body := String.fromUTF8! bytes
+        match extractMethod body with
+        | some "initialize" =>
+            stdout.write (frame (respondInitialize (extractId body |>.getD "0"))).toUTF8
+            go
+        | some "shutdown" =>
+            stdout.write (frame (respondNull (extractId body |>.getD "0"))).toUTF8
+            go
+        | some "exit" => return 0
+        | some "textDocument/didOpen" | some "textDocument/didChange" =>
+            match extractDoc body with
+            | some (uri, text) =>
+                stdout.write (frame (publishDiagnostics uri (diagnosticsJson text))).toUTF8
+                go
+            | none => go
+        | _ => go
+  go
 
 end Morph.Driver

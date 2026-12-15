@@ -345,6 +345,7 @@ example : usage =
     "  profile <file>  time the pipeline's stages over the file\n" ++
     "  doc <file>    render the file's /// docs as Markdown\n" ++
     "  repl          read expressions on stdin, evaluate each (blank line or EOF exits)\n" ++
+    "  lsp           run the Language Server (parse diagnostics over stdio JSON-RPC)\n" ++
     "  test <file|dir>  run .hum test files through the HIR interpreter\n" ++
     "  version       print the Morph version\n" := by
   native_decide

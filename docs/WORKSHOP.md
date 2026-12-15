@@ -98,7 +98,7 @@ definition of done (§3).
 
 | ID | Item | Size | Depends on | Done means |
 |---|---|---|---|---|
-| T1 | The LSP MVP: diagnostics, hover, go-to-definition | XL | - | the editor demo |
+| ◐ T1 | The LSP MVP — the diagnostics slice landed (`morph lsp`: stdio JSON-RPC, parse diagnostics with structured positions, the demo in `docs/LSP-DEMO.md`, 2026-12-15); hover and go-to-definition + the editor demo remain |
 | ✅ T2 | The formatter | L | - | the stable output |
 | ✅ T3 | The debugger (DAP or the minimal trace) — the REPL/minimal-trace core (2026-12-10) + the worked demo (`docs/DEBUGGER-DEMO.md`, 2026-12-14); DAP/step-through remains future work | XL | - | the demo |
 | ✅ T4 | The profiler | L | - | the report |

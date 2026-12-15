@@ -2378,6 +2378,37 @@ store's BlockIds — the bridge the checker's minted loans need). The
 soundness goal stays the workshop's: the checker + its soundness
 theorem over WFBorrow2.
 
+## Landed: the LSP server's diagnostics MVP — T1 slice 1 (2026-12-15)
+
+- `morph lsp` (Main.lean's dispatch, the logic in Morph/Driver.lean's
+  LSP section): a Language Server Protocol server over stdio —
+  Content-Length framing, hand-rolled JSON (no dependencies), parse
+  diagnostics. Protocol subset: `initialize` (full text sync), didOpen/
+  didChange publish the document's parse diagnostics, `shutdown`
+  responds null, `exit` quits; `initialized`/unknown notifications are
+  ignored.
+- The diagnostics: `Morph.Frontend.parseProgram`'s structured
+  `ParseError {message, line, col}` map directly to LSP ranges (the
+  1-based parser positions minus one) — the same positions `morph run`
+  prints, one source of truth.
+- `docs/LSP-DEMO.md`: the worked session captured verbatim (the
+  clean-open's empty diagnostics, the didChange-to-broken's live
+  parse-diagnostic publish, the shutdown), every frame validated as
+  JSON mechanically. The honest limitations documented: parse-only (the
+  type checker's messages are unpositioned), hover/go-to-definition
+  remain (the row's remaining scope), substring-based JSON parsing,
+  full-sync only.
+- The build finds (the Lean-IO/JSON): the `s!"..."` interpolator
+  rejects `\"` escapes — the JSON builders are `++`-concatenations of
+  plain string literals; `String.drop` returns a Slice (the char-list
+  parsers work on `.data` throughout); `stdout.write` takes a
+  ByteArray (`.toUTF8` at the write sites); the field extraction is
+  whitespace-tolerant around the colon (the editors' JSON spaces after
+  colons; the first smoke test's silence was exactly that mismatch).
+- T1's row: the diagnostics MVP + the demo landed; hover and
+  go-to-definition (with the position-to-symbol map over the AST) are
+  the next slice, then the editor demo completes the row.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
