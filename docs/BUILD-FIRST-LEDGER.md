@@ -2358,6 +2358,26 @@ The slice-3 design pass found a modeling fact that reshapes it:
   minted-id tracking (the ledger's slice-3 note) applies to the
   top-level arms only. XL, its own session, after the decision.
 
+## Sized: M7 slice 1 — the checker's primitives already exist (2026-12-15)
+
+The sizing pass (no code landed): the borrow-model's transfer
+primitives are all in place — `Loan {place, cap, lifetime}`,
+`Provenances = List Loan`, `noConflictingLoanBool` (the Bool-level
+conflict check WFBorrow2_admit consumes), `killLoans`,
+`WFBorrow2_admit` (admitting a non-conflicting loan preserves the
+invariant), `WFBorrow2_kill` (killing preserves it), and the
+instruction-level transfer relation `Borrows : FullEnv → Provenances →
+Instr → Provenances → Prop`. The checker slice is therefore GLUE: walk
+the HIR statements' ref ops, thread the Provenances, refuse on a
+conflict — the soundness corollary composes WFBorrow2_admit/kill per
+step. The two unknowns the slice's own session resolves first: the
+HIR.Stmt shape (where the ref ops live in the statement forms — the
+HIR types are not in a dedicated HIR.lean; HIRLower.lean's toHIRStmt is
+the entry point) and the Place representation (the loans' places vs the
+store's BlockIds — the bridge the checker's minted loans need). The
+soundness goal stays the workshop's: the checker + its soundness
+theorem over WFBorrow2.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
