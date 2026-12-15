@@ -2706,6 +2706,31 @@ The full design pass (nothing landed; the step list refined):
   non-structural in the expression: the fuel induction the frame lemma
   now has is what carries it).
 
+## Landed: the nested-ref arms, second slice — `ifThenElse` (2026-12-15)
+
+- `evalStore`'s `ifThenElse` arm mirrors `evalWithFuel` with the store
+  threaded (the condition evaluated, then the chosen branch).
+- **The Agree theorems' restructure landed**: both inductions are
+  generalized over the contexts (`induction fuel generalizing ctx1
+  ctx2`), every IH call carries the context arguments, and each theorem
+  gained its explicit `let_` and `ifThenElse` cases (the pushed-context
+  IH in the `let_` case: `CtxAgreeLow_pushBv` at the pushed value with
+  the goal and the sub-call's hypothesis both rewritten to `av1`; for
+  the general theorem `CtxLocOK_pushBv` supplies the state premise
+  unchanged).
+- The appends' membership discipline: `let_`'s operands are an
+  append (no cons) so the haddr proofs use `List.mem_append.mpr`
+  (`Or.inl`/`Or.inr` per side); the ref arms keep the cons.
+- Gates: full Lean build exit 0 on hosting01 (581 jobs: library +
+  tests + the exe), 0 sorries, 6/6 store rows, 50/50 native, 58/58
+  corpus, 58/58 conformance (36 features) with the rebuilt binary.
+- **Remaining arms** (recorded): `block` needs the seq frame and the
+  frame lemma mutually (each uses the other: the seq frame's element
+  step is the frame at the same fuel, the frame's block case is the seq
+  frame) — a mutual-theorem restructure; `forLoop` needs the loop
+  invariant over the iteration recursion (the fuel induction carries
+  it, the iteration counter is the wrinkle). Both are their own slice.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

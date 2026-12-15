@@ -218,7 +218,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
           evalStore fuel m2 ctx2 e = some (v2, m2') →
           v1 = v2 ∧ MemAgreeFrom n0 P m1' m2' ∧
             (LocPub l e → ValZone n0 P v1) := by
-  induction fuel with
+  induction fuel generalizing ctx1 ctx2 with
   | zero =>
       intro e hfo hrefs haddr m1 m2 hmem v1 v2 m1' m2' h1 h2
       simp [evalStore] at h1
@@ -287,7 +287,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree, _⟩ :=
-                        ih a hsub
+                        ih ctx1 ctx2 hlow hctx a hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           (fun x hx => haddr x (by
@@ -331,7 +331,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree, hzone⟩ :=
-                        ih a hsub
+                        ih ctx1 ctx2 hlow hctx a hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           (fun x hx => haddr x (by
@@ -383,7 +383,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree, _⟩ :=
-                        ih a hsuba
+                        ih ctx1 ctx2 hlow hctx a hsuba
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact List.mem_append.mpr (Or.inl hn)))
                           (fun x hx => haddr x (by
@@ -408,7 +408,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                                       rw [hsub4] at h2
                                       simp only [Bind.bind, Option.bind_some] at h2
                                       obtain ⟨hvv, hmagree2, _⟩ :=
-                                        ih v hsubv
+                                        ih ctx1 ctx2 hlow hctx v hsubv
                                           (fun n hn => hrefs n (by
                                             simp only [fvars]; exact List.mem_append.mpr (Or.inr hn)))
                                           (fun x hx => haddr x (by
@@ -445,7 +445,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree, _⟩ :=
-                        ih a hsub
+                        ih ctx1 ctx2 hlow hctx a hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           (fun x hx => haddr x (by
@@ -482,7 +482,7 @@ theorem evalStore_low_agree_general (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree, hzone⟩ :=
-                        ih a hsub
+                        ih ctx1 ctx2 hlow hctx a hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           (fun x hx => haddr x (by
@@ -505,6 +505,100 @@ theorem evalStore_low_agree_general (fuel : Nat)
                         cases hlp with
                         | refCast h' => exact h'
                       exact hzone hlpA
+      | let_ a b =>
+          cases hfo with
+          | let_ _ _ hsubA hsubB =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 a with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨av1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 a with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨av2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree, _⟩ :=
+                        ih ctx1 ctx2 hlow hctx a hsubA
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact List.mem_append.mpr (Or.inl hn)))
+                          (fun x hx => haddr x (by
+                            simp only [refOperands]
+                            exact List.mem_append.mpr (Or.inl hx)))
+                          m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      have hlow2 : CtxAgreeLow l (ctx1.pushBv av1) (ctx2.pushBv av1) :=
+                        CtxAgreeLow_pushBv hlow av1
+                      have hctx2 : CtxLocOK n0 P (ctx1.pushBv av1) := CtxLocOK_pushBv hctx
+                      obtain ⟨hval, hmem', _⟩ :=
+                        ih _ _ hlow2 hctx2 b hsubB
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]; exact List.mem_append.mpr (Or.inr hn)))
+                          (fun x hx => haddr x (by
+                            simp only [refOperands]
+                            exact List.mem_append.mpr (Or.inr hx)))
+                          nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
+                      exact ⟨hval, hmem', fun hh => by cases hh⟩
+      | ifThenElse c t f =>
+          cases hfo with
+          | ifThenElse _ _ _ hsubC hsubT hsubF =>
+              simp only [evalStore] at h1 h2
+              cases hsub1 : evalStore fuel m1 ctx1 c with
+              | none => rw [hsub1] at h1; simp at h1
+              | some p1 =>
+                  obtain ⟨cv1, nm1⟩ := p1
+                  rw [hsub1] at h1
+                  simp only [Bind.bind, Option.bind_some] at h1
+                  cases hsub2 : evalStore fuel m2 ctx2 c with
+                  | none => rw [hsub2] at h2; simp at h2
+                  | some p2 =>
+                      obtain ⟨cv2, nm2⟩ := p2
+                      rw [hsub2] at h2
+                      simp only [Bind.bind, Option.bind_some] at h2
+                      obtain ⟨hav, hmagree, _⟩ :=
+                        ih ctx1 ctx2 hlow hctx c hsubC
+                          (fun n hn => hrefs n (by
+                            simp only [fvars]
+                            exact List.mem_append.mpr
+                              (Or.inl (List.mem_append.mpr (Or.inl hn)))))
+                          (fun x hx => haddr x (by
+                            simp only [refOperands]
+                            exact List.mem_append.mpr
+                              (Or.inl (List.mem_append.mpr (Or.inl hx)))))
+                          m1 m2 hmem cv1 cv2 nm1 nm2 hsub1 hsub2
+                      rw [← hav] at h2
+                      cases cv1 with
+                      | lit v =>
+                          cases v with
+                          | bool bl =>
+                              cases bl
+                              · obtain ⟨hval, hmem', _⟩ :=
+                                  ih ctx1 ctx2 hlow hctx f hsubF
+                                    (fun n hn => hrefs n (by
+                                      simp only [fvars]
+                                      exact List.mem_append.mpr (Or.inr hn)))
+                                    (fun x hx => haddr x (by
+                                      simp only [refOperands]
+                                      exact List.mem_append.mpr (Or.inr hx)))
+                                    nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
+                                exact ⟨hval, hmem', fun hh => by cases hh⟩
+                              · obtain ⟨hval, hmem', _⟩ :=
+                                  ih ctx1 ctx2 hlow hctx t hsubT
+                                    (fun n hn => hrefs n (by
+                                      simp only [fvars]
+                                      exact List.mem_append.mpr
+                                        (Or.inl (List.mem_append.mpr (Or.inr hn)))))
+                                    (fun x hx => haddr x (by
+                                      simp only [refOperands]
+                                      exact List.mem_append.mpr
+                                        (Or.inl (List.mem_append.mpr (Or.inr hx)))))
+                                    nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
+                                exact ⟨hval, hmem', fun hh => by cases hh⟩
+                          | _ => simp at h1 h2
+                      | _ => simp at h1 h2
       | _ =>
           simp only [evalStore] at h1 h2
           have hm1 : m1' = m1 := evalWithFuel_map_mem h1

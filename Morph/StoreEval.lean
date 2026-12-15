@@ -266,8 +266,10 @@ theorem castAt_getBlock? {av : Expr} {m : Memory} {cap : Morph.Core.Capability}
     · rw [getBlock?_updateBlock_ne _ _ _ hid]
       exact ⟨b, hb⟩
 
+mutual
 /-- The store-threaded evaluator (ADR-039): the ref arms over the
-authority's accessors, the pure leaves, and the catch-all delegation. -/
+authority's accessors, the pure leaves, the container arms (let_, if,
+block), and the catch-all delegation. -/
 def evalStore : Nat → Memory → Context → Expr →
     Option (Expr × Memory)
   | 0, _, _, _ => none
@@ -314,6 +316,12 @@ def evalStore : Nat → Memory → Context → Expr →
     | .let_ a b => do
         let (av, m1) ← evalStore fuel m ctx a
         evalStore fuel m1 (ctx.pushBv av) b
+    | .ifThenElse c t f => do
+        let (cv, m1) ← evalStore fuel m ctx c
+        match cv with
+        | .lit (.bool true) => evalStore fuel m1 ctx t
+        | .lit (.bool false) => evalStore fuel m1 ctx f
+        | _ => none
     | _ => (Morph.Executable.evalWithFuel (fuel + 1) ctx e).map (·, m)
 
 /-- Evaluate a sequence of expressions in order, threading the store:
@@ -327,6 +335,7 @@ def evalStoreSeq : Nat → Memory → Context → List Expr →
       let (v, m1) ← evalStore fuel m ctx e
       let (vs, m2) ← evalStoreSeq fuel m1 ctx es
       some (v :: vs, m2)
+end
 
 /-- **The frame lemma** (ADR-039's bridge): for store-free expressions,
 the store-aware evaluator is the pure evaluator with the store threaded
@@ -348,6 +357,25 @@ theorem evalStore_frame (fuel : Nat) (m : Memory) (ctx : Context)
           | some v1 =>
               simp only [Bind.bind, Option.map_some, Option.bind_some]
               rw [ih m (ctx.pushBv v1) b hhb]
+      | ifThenElse c t f =>
+          simp only [hasRef, Bool.or_eq_false_iff] at h
+          obtain ⟨⟨hhc, hht⟩, hhf⟩ := h
+          simp only [evalStore, Morph.Executable.evalWithFuel]
+          rw [ih m ctx c hhc]
+          cases hx : Morph.Executable.evalWithFuel fuel ctx c with
+          | none => rfl
+          | some cv =>
+              cases cv with
+              | lit v =>
+                  cases v with
+                  | bool bl =>
+                      cases bl
+                      · simp only [Bind.bind, Option.map_some, Option.bind_some]
+                        rw [ih m ctx f hhf]
+                      · simp only [Bind.bind, Option.map_some, Option.bind_some]
+                        rw [ih m ctx t hht]
+                  | _ => rfl
+              | _ => rfl
       | _ => simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
 
 /-- The store-threaded evaluator is a function of its inputs:
