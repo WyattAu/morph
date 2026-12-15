@@ -2326,6 +2326,38 @@ M-sized; its own sitting. The open set after it: M3 (XL), M7 (XL), T1
   the static `LocPub` fragment decision (the refCreate-chains and the
   pub-fvars whose blocks P classifies). XL, its own session.
 
+## Scoped: M3 slice 3's prerequisite — the nested-ref placeholder question (2026-12-15)
+
+The slice-3 design pass found a modeling fact that reshapes it:
+
+- **`evalWithFuel`'s ref arms are D-9 placeholders** (Executable.lean:
+  `refCreate → some (.lit (.loc 0))`, the rest → `some (.lit .unit)`,
+  the comment says "placeholder; real semantics uses Store"). The
+  evalStore catch-all delegates to evalWithFuel, so any ref arm in a
+  NESTED position (inside let_/ifThenElse/forLoop/block) evaluates with
+  placeholder semantics — `let r = refCreate 1 iso int; refLoad r` as an
+  expression yields the placeholder pair, not store semantics.
+- **The honest handled-fragment is `RefStmts`** (StoreEval.lean), not
+  FirstOrder: RefStmts has the leaves and the five ref arms with
+  recursive sub-expressions but no let_/ifThenElse/forLoop/block — it
+  encodes exactly the top-level-ref coverage. Slice 2's theorem is
+  stated over FirstOrder and is true of evalStore's actual semantics
+  (placeholders included — the placeholder values are identical across
+  runs and the store threads unchanged, so the catch-all arm's proof
+  stands); the distinction is documented here, not a defect of the
+  theorem.
+- **Slice 3 (the general-policy MemAgree P version) is blocked on the
+  nested-ref decision first**: either (a) extend evalStore with real
+  store-threading arms for let_/ifThenElse/forLoop/block (a model
+  slice of its own — the arms mirror evalHIRStore's), or (b) state the
+  general-policy theorem over RefStmts-like fragments where nested
+  containers cannot hide refs. Under (a) the bvar-address transitivity
+  (a let-bound location minted by the init) becomes well-founded; under
+  (b) the address fragment is refCreate-chains and pub-fvars only and
+  the minted-tracking reduces to the top-level arms. Either way the
+  minted-id tracking (the ledger's slice-3 note) applies to the
+  top-level arms only. XL, its own session, after the decision.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
