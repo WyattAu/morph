@@ -2633,6 +2633,29 @@ theorem over WFBorrow2.
   50/50 native, 58/58 corpus, 58/58 conformance (36 features) with the
   rebuilt binary.
 
+## Scoped: the nested-ref arms' real cost (2026-12-15)
+
+Re-examined while starting the model completion: adding real
+store-threading arms for `let_`/`ifThenElse`/`forLoop`/`block` to
+`evalStore` is XL because of `evalStore_frame`'s current shape. It is a
+one-shot `cases fuel` + `cases e <;> simp` with **no induction
+hypothesis** — every arm today is either a leaf or the catch-all (whose
+delegation makes the ref-free case definitional). Real container arms
+make the lemma recurse: the `let_` case needs the IH at `a` and at `b`
+under the pushed context, `ifThenElse` at the condition and the chosen
+branch, `block` over `evalStoreSeq`, and `forLoop` over its iteration
+loop whose recursion is non-structural in the expression (only the fuel
+induction carries it). So the slice is: (1) the four arms mirroring
+`evalHIRStore`'s arm-complete semantics, (2) `evalStore_frame`
+restructured as a fuel induction with the container IHs, (3) the Agree
+theorems' (slice 2 and general) container cases re-proved against the
+real threading instead of the catch-all, (4) `evalStore_heapSafe`'s
+container cases (still vacuous under `RefStmts`), and (5) the corpus
+rows for the newly-real nested programs. Its own sitting, with the
+decision recorded: option (a) is the chosen direction (the placeholder
+is a correctness hole, and the fragment exclusion of ordinary
+`let r = ...; refLoad r` expressions is worse than the proof cost).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
