@@ -866,4 +866,45 @@ theorem MemAgreeFrom_readByte (n0 : Nat) (P : Core.BlockId → Bool)
     m1.readByte id off = m2.readByte id off :=
   readByte_eq_of_blockEq (h.2.2 id hz)
 
+/-! ## The value zone (the general-policy theorem's address discipline) -/
+
+/-- A value is zone-clean: if it is a location, the id is either below
+`n0` and policy-classified, or at/above `n0` (minted during the run). The
+general-policy theorem needs every location that reaches a ref arm to be
+zone-clean; the counterexample pins in `Morph/Tests/StoreEvalExec.lean`
+show why a bare `MemAgreeFrom` premise is insufficient (a nested
+`refCreate` goes through the placeholder path and yields location 0
+regardless of the policy). -/
+def ValZone (n0 : Nat) (P : Core.BlockId → Bool) (v: Syntax.Expr) : Prop :=
+  ∀ id, v = .lit (.loc id.id) → (id.id < n0 ∧ P id = true) ∨ n0 ≤ id.id
+
+/-- A context is location-clean: every free-variable binding is. -/
+def CtxLocOK (n0 : Nat) (P : Core.BlockId → Bool)
+    (ctx : Morph.Executable.Context) : Prop :=
+  ∀ n v, ctx.getFv? n = some v → ValZone n0 P v
+
+/-- Pushing a bound variable leaves the free-variable view unchanged. -/
+theorem getFv?_pushBv (ctx : Morph.Executable.Context) (v : Syntax.Expr)
+    (n : String) :
+    (ctx.pushBv v).getFv? n = ctx.getFv? n := rfl
+
+/-- Pushing bound variables leaves the free-variable view unchanged. -/
+theorem getFv?_pushBvs (ctx : Morph.Executable.Context) (vs : List Syntax.Expr)
+    (n : String) :
+    (ctx.pushBvs vs).getFv? n = ctx.getFv? n := rfl
+
+theorem CtxLocOK_pushBv {n0 : Nat} {P : Core.BlockId → Bool}
+    {ctx : Morph.Executable.Context} {v : Syntax.Expr}
+    (h : CtxLocOK n0 P ctx) : CtxLocOK n0 P (ctx.pushBv v) := by
+  intro n v' hv
+  rw [getFv?_pushBv] at hv
+  exact h n v' hv
+
+theorem CtxLocOK_pushBvs {n0 : Nat} {P : Core.BlockId → Bool}
+    {ctx : Morph.Executable.Context} {vs : List Syntax.Expr}
+    (h : CtxLocOK n0 P ctx) : CtxLocOK n0 P (ctx.pushBvs vs) := by
+  intro n v' hv
+  rw [getFv?_pushBvs] at hv
+  exact h n v' hv
+
 end Morph.Proofs.Memory.Agree

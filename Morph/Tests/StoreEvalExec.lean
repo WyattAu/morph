@@ -169,4 +169,36 @@ example :
         (.refCreate (.lit (.int 1)) .iso .intType)).map (fun p => p.1)) = true := by
   native_decide
 
+/-! ## The nested-address counterexample (M3 slice 3's design finding)
+
+A ref hidden inside a container evaluates through `evalStore`'s
+catch-all, whose ref arms are D-9 placeholders: the location is 0
+regardless of the policy. With block 0 hidden (P classifies it false,
+n0 > 0) the two runs read different bytes -- so the general-policy
+theorem needs the address discipline (`ValZone`/`CtxLocOK` in
+`Morph/Proofs/Memory/Agree.lean`), not a bare store-agreement premise. -/
+
+/-- Run 1: block 0 holds 7; the nested address reads it. -/
+example : ((((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m2) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
+    let (v, _) ← evalStore 4 m2 Context.empty
+      (.refLoad (.let_ (.refCreate (.lit (.int 1)) .iso .intType) (.bvar 0)))
+    pure v) : Option Expr)) == some (.lit (.int 7))) = true := by
+  native_decide
+
+/-- Run 2: block 0 holds 200; the same program reads 200 -- the
+divergence the address discipline exists to exclude. -/
+example : ((((do
+    let (_, m) ← evalStore 4 Memory.empty Context.empty
+      (.refCreate (.lit (.int 1)) .iso .intType)
+    let (_, m2) ← evalStore 4 m Context.empty
+      (.refStore (.lit (.loc 0)) (.lit (.int 200)) .intType)
+    let (v, _) ← evalStore 4 m2 Context.empty
+      (.refLoad (.let_ (.refCreate (.lit (.int 1)) .iso .intType) (.bvar 0)))
+    pure v) : Option Expr)) == some (.lit (.int 200))) = true := by
+  native_decide
+
 end Tests.StoreEvalExec

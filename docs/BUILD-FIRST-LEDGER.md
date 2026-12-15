@@ -2556,6 +2556,36 @@ theorem over WFBorrow2.
   premises on the ref arms. XL's tail, its own sitting.
 - Gates: full Lean build exit 0 on hosting01, 0 sorries.
 
+## Landed: the value zone + the nested-address counterexample (M3 slice 3's design, 2026-12-15)
+
+- **The statement-soundness finding** (verified executably, the pins in
+  `Morph/Tests/StoreEvalExec.lean`): the naive general-policy statement
+  (`MemAgreeFrom n0 P` alone) is **FALSE**. The program `refLoad (let r
+  = refCreate 1 iso int; r)` reads block 0 in both runs (the nested
+  refCreate goes through `evalStore`'s catch-all, whose ref arms are the
+  D-9 placeholders: location 0 regardless of the policy), so with block
+  0 hidden (P false, n0 > 0) the two runs read 7 vs 200. The discipline
+  must exclude addresses that reach a ref arm without being minted
+  in-run or policy-classified.
+- **`ValZone n0 P v`**: a value is zone-clean when any location it
+  carries is below `n0` and policy-classified, or at/above `n0`
+  (minted). **`CtxLocOK n0 P ctx`**: every free-variable binding is
+  zone-clean. The push lemmas (`getFv?_pushBv/_pushBvs`, rfl;
+  `CtxLocOK_pushBv/_pushBvs`): the bound-variable stack is irrelevant
+  to the free-variable discipline, so the let_/forLoop pushes leave it
+  intact.
+- **The remaining design, precisely**: the fragment predicate
+  `LocPub l e` (every ref arm's operand is a `refCreate`-chain or a
+  pub-classified fvar/bvar whose binding is zone-clean) + the
+  theorem's IH extended with `ValZone` of the result (so a pushed
+  location stays zone-clean); then the induction mirrors
+  `evalStore_low_agree_full` with the zone premise supplying each ref
+  arm's address agreement. The alternative (threading evalStore's
+  let_/if/block/forLoop arms properly, so nested mints are real) is
+  the model slice the earlier note records as option (a).
+- Gates: `Morph.Proofs.Memory.Agree` + `Morph.Tests.StoreEvalExec`
+  green on hosting01, 0 sorries.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
