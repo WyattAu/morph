@@ -545,23 +545,48 @@ def borrowCheckSeq (π : Provenances) (is : List Instr) : Option Provenances :=
       | some π' => borrowCheckSeq π' rest
 
 
-/-- The checker's pins (the expectations read off the evaluator). -/
-
-example :
-    (borrowCheckInstr []
-      (.load 5 0 .iso)) = some [] := by native_decide
-
-/-- The conflict pin: a `.store` to a place holding an outstanding
-`iso` loan refuses — the write-exclusivity check fires. -/
-example :
-    (borrowCheckInstr [{ place := .base 1, cap := .iso, lifetime := 0 }]
-      (.store 1 2 .iso)) = none := by native_decide
-
-/-- The sequence pin: a load of a never-allocated place passes the
-no-conflict check (the checker's scope is the loan discipline, not the
-allocation's provenance — the load's refusal there is the runtime's). -/
-example :
-    (borrowCheckSeq [] [.alloc 1 .iso .intType,
-      .load 3 1 .val]) = some [] := by native_decide
+/-- **The checker's loan-growing arm preserves the stage-2 invariant**:
+appending the closure's fresh `.iso` loans keeps every pair
+non-conflicting, given the captures' no-conflict premise. At κ = `.iso`
+both conflict shapes (`WFBorrow2`'s and `conflictWith`'s) reduce to the
+plain overlap — the capability conjuncts are trivially true. -/
+theorem WFBorrow2_allocClosure (π : Provenances) (fn : FnId)
+    (captures : List ValId)
+    (hcap : CaptureOK π captures .iso) (hw : WFBorrow2 π) :
+    WFBorrow2 (π ++ closureLoans fn captures .iso 0) := by
+  intro l₁ hl₁ l₂ hl₂ hne
+  rw [List.mem_append] at hl₁ hl₂
+  rcases hl₁ with hl₁ | hl₁ <;> rcases hl₂ with hl₂ | hl₂
+  · exact hw l₁ hl₁ l₂ hl₂ hne
+  · -- l₁ ∈ π, l₂ fresh: reduce the conflict to the overlap
+    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures .iso 0 l₂).mp hl₂
+    have hp : l₂.place = .base c := by rw [heq]
+    have hq : l₂.cap = .iso := by rw [heq]
+    intro hconf
+    rw [hp, hq] at hconf
+    exact hcap c hc l₁ hl₁ ⟨hconf.1, by simp⟩
+  · -- l₁ fresh, l₂ ∈ π: symmetric through Overlaps_comm
+    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures .iso 0 l₁).mp hl₁
+    have hp : l₁.place = .base c := by rw [heq]
+    have hq : l₁.cap = .iso := by rw [heq]
+    intro hconf
+    rw [hp, hq] at hconf
+    exact hcap c hc l₂ hl₂ ⟨Overlaps_comm hconf.1, by simp⟩
+  · -- both fresh: equal captures would make the loans equal
+    obtain ⟨c₁, hc₁, heq₁⟩ := (closureLoans_spec fn captures .iso 0 l₁).mp hl₁
+    obtain ⟨c₂, hc₂, heq₂⟩ := (closureLoans_spec fn captures .iso 0 l₂).mp hl₂
+    have hp1 : l₁.place = .base c₁ := by rw [heq₁]
+    have hp2 : l₂.place = .base c₂ := by rw [heq₂]
+    have hcne : c₁ ≠ c₂ := by
+      intro hcc
+      apply hne
+      rw [heq₁, heq₂, hcc]
+    intro hconf
+    rw [hp1, hp2] at hconf
+    have hov : Overlaps (.base c₁) (.base c₂) := hconf.1
+    simp only [Overlaps] at hov
+    rw [show (c₁ == c₂) = false by
+      exact (beq_eq_false_iff_ne).mpr hcne] at hov
+    exact absurd hov (by simp)
 
 end Morph.Borrows

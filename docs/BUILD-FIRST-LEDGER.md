@@ -2468,6 +2468,35 @@ theorem over WFBorrow2.
   `rw [if_pos ...]` when the arm's value is `some π` (the rewrite
   leaves the expected `WFBorrow2 π'` unreduced). XL, its own session.
 
+## Landed: the stage-2 loan-growing lemma + updated M7 findings (2026-12-15, the same session's continuation)
+
+- **`WFBorrow2_allocClosure`** (Morph/Borrows.lean, green): appending
+  the closure's fresh `.iso` loans preserves the stage-2 invariant
+  given the captures' no-conflict premise. **The κ = `.iso` reduction is
+  the key**: both conflict shapes (`WFBorrow2`'s and `conflictWith`'s)
+  collapse to the plain overlap, so the mixed cases reduce to the
+  capture's `CaptureOK` premise via `closureLoans_spec`'s place/cap
+  extraction, and the fresh-vs-fresh case needs only `c₁ ≠ c₂` (from
+  `l₁ ≠ l₂` through the loans' structural equality) + `beq_eq_false_iff_ne`.
+  This is the soundness theorem's hardest step, now proven.
+- The soundness theorem `borrowCheckInstr_sound` remains open. The
+  accumulated tactical state (for its own session): the arm-by-arm
+  `split at h` generates all 13 match arms per instruction with
+  `rename_i heq` naming each equation; impossible arms close with
+  `exact absurd heq (by simp)`; the real arm's `heq` unifies the
+  constructor fields (`injection heq with _ hfn hcaps; subst`), and
+  the inner ite needs its own split whose isTrue branch closes by
+  `obtain rfl := Option.some_inj.mp h`. The remaining friction: the
+  hcap-positive branch's inner split produces an isFalse branch that
+  still carries `h : some (π ++ closureLoans ...) = some π'` (not
+  `none = some`), so both branches are closable by the same
+  `Option.some_inj` path; and the negation hypotheses' inaccessible
+  names do not survive renames across edits. Also the earlier session
+  note: `split` on the goal's ite handles BOTH sides in one split.
+- The session's meta-finding: the server restarts interrupted this
+  proof attempt repeatedly; the parked state above is what the next
+  sitting resumes from.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
