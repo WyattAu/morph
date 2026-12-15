@@ -144,6 +144,9 @@ inductive Borrows : FullEnv → Provenances → Instr → Provenances → Prop w
       Borrows fenv π (.call dst fn args) π
   | phi : ∀ fenv π dst pred src,
       Borrows fenv π (.phi dst pred src) π
+  /-- ADR-042's attenuation is a check-only transfer. -/
+  | cast : ∀ fenv π dst loc cap,
+      Borrows fenv π (.cast dst loc cap) π
   /-- ADR-012/ADR-013 stage 2: closure creation *creates* loans. Each
       captured register becomes borrowed at the environment's capability for
       as long as the closure lives. This is the first rule whose transfer
@@ -301,6 +304,7 @@ theorem borrow_preservation (fenv : FullEnv) (π π' : Provenances) (i : Instr)
   | alloc => exact hinv
   | call => exact hinv
   | phi => exact hinv
+  | cast => exact hinv
   | load _ _ hprem => exact hinv
   | store _ _ hprem => exact hinv
   | free _ hprem => exact hinv
@@ -546,35 +550,37 @@ def borrowCheckSeq (π : Provenances) (is : List Instr) : Option Provenances :=
 
 
 /-- **The checker's loan-growing arm preserves the stage-2 invariant**:
-appending the closure's fresh `.iso` loans keeps every pair
-non-conflicting, given the captures' no-conflict premise. At κ = `.iso`
-both conflict shapes (`WFBorrow2`'s and `conflictWith`'s) reduce to the
-plain overlap — the capability conjuncts are trivially true. -/
+appending the closure's fresh loans at any `κ ≠ .val` keeps every pair
+non-conflicting, given the captures' no-conflict premise. For
+`κ ≠ .val` the capability conjunct of each conflict shape is
+satisfied-then-refuted by the κ side, so the shapes differ only in
+conjunct order (bridged by swapping) and in `Overlaps`'s argument order
+(`Overlaps_comm`). -/
 theorem WFBorrow2_allocClosure (π : Provenances) (fn : FnId)
-    (captures : List ValId)
-    (hcap : CaptureOK π captures .iso) (hw : WFBorrow2 π) :
-    WFBorrow2 (π ++ closureLoans fn captures .iso 0) := by
+    (captures : List ValId) (κ : Capability) (hκ : κ ≠ .val)
+    (hcap : CaptureOK π captures κ) (hw : WFBorrow2 π) :
+    WFBorrow2 (π ++ closureLoans fn captures κ 0) := by
   intro l₁ hl₁ l₂ hl₂ hne
   rw [List.mem_append] at hl₁ hl₂
   rcases hl₁ with hl₁ | hl₁ <;> rcases hl₂ with hl₂ | hl₂
   · exact hw l₁ hl₁ l₂ hl₂ hne
   · -- l₁ ∈ π, l₂ fresh: reduce the conflict to the overlap
-    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures .iso 0 l₂).mp hl₂
+    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures κ 0 l₂).mp hl₂
     have hp : l₂.place = .base c := by rw [heq]
-    have hq : l₂.cap = .iso := by rw [heq]
+    have hq : l₂.cap = κ := by rw [heq]
     intro hconf
     rw [hp, hq] at hconf
-    exact hcap c hc l₁ hl₁ ⟨hconf.1, by simp⟩
+    exact hcap c hc l₁ hl₁ ⟨hconf.1, fun hh => hconf.2 ⟨hh.2, hh.1⟩⟩
   · -- l₁ fresh, l₂ ∈ π: symmetric through Overlaps_comm
-    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures .iso 0 l₁).mp hl₁
+    obtain ⟨c, hc, heq⟩ := (closureLoans_spec fn captures κ 0 l₁).mp hl₁
     have hp : l₁.place = .base c := by rw [heq]
-    have hq : l₁.cap = .iso := by rw [heq]
+    have hq : l₁.cap = κ := by rw [heq]
     intro hconf
     rw [hp, hq] at hconf
-    exact hcap c hc l₂ hl₂ ⟨Overlaps_comm hconf.1, by simp⟩
+    exact hcap c hc l₂ hl₂ ⟨Overlaps_comm hconf.1, hconf.2⟩
   · -- both fresh: equal captures would make the loans equal
-    obtain ⟨c₁, hc₁, heq₁⟩ := (closureLoans_spec fn captures .iso 0 l₁).mp hl₁
-    obtain ⟨c₂, hc₂, heq₂⟩ := (closureLoans_spec fn captures .iso 0 l₂).mp hl₂
+    obtain ⟨c₁, hc₁, heq₁⟩ := (closureLoans_spec fn captures κ 0 l₁).mp hl₁
+    obtain ⟨c₂, hc₂, heq₂⟩ := (closureLoans_spec fn captures κ 0 l₂).mp hl₂
     have hp1 : l₁.place = .base c₁ := by rw [heq₁]
     have hp2 : l₂.place = .base c₂ := by rw [heq₂]
     have hcne : c₁ ≠ c₂ := by
@@ -588,5 +594,183 @@ theorem WFBorrow2_allocClosure (π : Provenances) (fn : FnId)
     rw [show (c₁ == c₂) = false by
       exact (beq_eq_false_iff_ne).mpr hcne] at hov
     exact absurd hov (by simp)
+
+/-- No overlapping loan, at the Bool level: the sound counterpart. -/
+theorem noLoansBool_sound (π : Provenances) (p : Place)
+    (h : noLoansBool π p = true) : NoLoans π p := by
+  intro l hl hov
+  have hall : (π.all fun l => !(overlapsBool l.place p)) = true := h
+  have hovb : overlapsBool l.place p = true := (overlapsBool_spec l.place p).mpr hov
+  have hnot : (!(overlapsBool l.place p)) = true := List.all_eq_true.mp hall l hl
+  rw [hovb] at hnot
+  exact absurd hnot (by simp)
+
+/-- **The judgment preserves the stage-2 invariant**: every `Borrows` rule
+is check-only (the loan set unchanged) except `allocClosure`, which is the
+proven loan-growing lemma. -/
+theorem Borrows_preserves_WFBorrow2 {fenv : FullEnv} {π π' : Provenances}
+    {i : Instr} (h : Borrows fenv π i π') (hw : WFBorrow2 π) :
+    WFBorrow2 π' := by
+  cases h with
+  | const => exact hw
+  | copy => exact hw
+  | unop => exact hw
+  | binop => exact hw
+  | load => exact hw
+  | store => exact hw
+  | alloc => exact hw
+  | free => exact hw
+  | call => exact hw
+  | phi => exact hw
+  | cast => exact hw
+  | allocClosure =>
+      exact WFBorrow2_allocClosure _ _ _ _ ‹_› ‹_› hw
+  | callClosure => exact hw
+
+/-- **The checker's bridge**: an accept verdict is a `Borrows` derivation.
+The checker's Bool premises are the judgment's premises through the
+existing soundness lemmas. -/
+theorem borrowCheckInstr_bridge (fenv : FullEnv) (π : Provenances)
+    (i : Instr) (π' : Provenances)
+    (h : borrowCheckInstr π i = some π') : Borrows fenv π i π' := by
+  cases i with
+  | const dst v =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .const fenv π dst v
+  | copy dst src =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .copy fenv π dst src
+  | unop dst op src τ =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .unop fenv π dst op src τ
+  | binop dst op l r τ =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .binop fenv π dst op l r τ
+  | alloc dst cap τ =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .alloc fenv π dst cap τ
+  | call dst fn args =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .call fenv π dst fn args
+  | phi dst pred src =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .phi fenv π dst pred src
+  | cast dst loc cap =>
+      unfold borrowCheckInstr at h
+      change some π = some π' at h
+      obtain rfl := Option.some_inj.mp h
+      exact .cast fenv π dst loc cap
+  | load dst loc cap =>
+      unfold borrowCheckInstr at h
+      change (if noConflictingLoanBool π (.base loc) cap = true
+        then some π else none) = some π' at h
+      by_cases hacc : noConflictingLoanBool π (.base loc) cap = true
+      · rw [if_pos hacc] at h
+        obtain rfl := Option.some_inj.mp h
+        exact .load fenv π dst loc cap
+          (noConflictingLoanBool_sound π (.base loc) cap hacc)
+      · rw [if_neg hacc] at h
+        simp at h
+  | store loc src cap =>
+      unfold borrowCheckInstr at h
+      change (if noLoansBool π (.base loc) = true
+        then some π else none) = some π' at h
+      by_cases hacc : noLoansBool π (.base loc) = true
+      · rw [if_pos hacc] at h
+        obtain rfl := Option.some_inj.mp h
+        exact .store fenv π loc src cap (noLoansBool_sound π (.base loc) hacc)
+      · rw [if_neg hacc] at h
+        simp at h
+  | free loc =>
+      unfold borrowCheckInstr at h
+      change (if noLoansBool π (.base loc) = true
+        then some π else none) = some π' at h
+      by_cases hacc : noLoansBool π (.base loc) = true
+      · rw [if_pos hacc] at h
+        obtain rfl := Option.some_inj.mp h
+        exact .free fenv π loc (noLoansBool_sound π (.base loc) hacc)
+      · rw [if_neg hacc] at h
+        simp at h
+  | allocClosure dst fn captures =>
+      unfold borrowCheckInstr at h
+      change (if captureOKBool π captures .iso = true
+        then some (π ++ closureLoans fn captures .iso 0) else none) = some π' at h
+      by_cases hcap : captureOKBool π captures .iso = true
+      · rw [if_pos hcap] at h
+        obtain rfl := Option.some_inj.mp h
+        refine .allocClosure fenv π dst fn captures .iso (by intro hh; cases hh) ?_
+        intro c hc
+        exact noConflictingLoanBool_sound π (.base c) .iso
+          (List.all_eq_true.mp (by simpa [captureOKBool] using hcap) c hc)
+      · rw [if_neg hcap] at h
+        simp at h
+  | callClosure dst clo args =>
+      unfold borrowCheckInstr at h
+      change (if noConflictingLoanBool π (.base clo) .val = true
+        then some π else none) = some π' at h
+      by_cases hacc : noConflictingLoanBool π (.base clo) .val = true
+      · rw [if_pos hacc] at h
+        obtain rfl := Option.some_inj.mp h
+        exact .callClosure fenv π dst clo args
+          (noConflictingLoanBool_sound π (.base clo) .val hacc)
+      · rw [if_neg hacc] at h
+        simp at h
+
+theorem borrowCheckInstr_sound (fenv : FullEnv) (π : Provenances)
+    (i : Instr) (π' : Provenances)
+    (h : borrowCheckInstr π i = some π') (hw : WFBorrow2 π) :
+    WFBorrow2 π' :=
+  Borrows_preserves_WFBorrow2 (borrowCheckInstr_bridge fenv π i π' h) hw
+
+/-- The sequence's soundness: every accepted prefix keeps the invariant. -/
+theorem borrowCheckSeq_sound (fenv : FullEnv) (π : Provenances)
+    (is : List Instr) (π' : Provenances)
+    (h : borrowCheckSeq π is = some π') (hw : WFBorrow2 π) :
+    WFBorrow2 π' := by
+  induction is generalizing π with
+  | nil =>
+      simp only [borrowCheckSeq] at h
+      obtain rfl := Option.some_inj.mp h
+      exact hw
+  | cons i rest ih =>
+      simp only [borrowCheckSeq] at h
+      cases hb : borrowCheckInstr π i with
+      | none => rw [hb] at h; simp at h
+      | some π1 =>
+          rw [hb] at h
+          exact ih π1 h (borrowCheckInstr_sound fenv π i π1 hb hw)
+
+/-- The checker's pins (the expectations read off the evaluator). -/
+
+example :
+    (borrowCheckInstr []
+      (.load 5 0 .iso)) = some [] := by native_decide
+
+/-- The conflict pin: a `.store` to a place holding an outstanding
+`iso` loan refuses — the write-exclusivity check fires. -/
+example :
+    (borrowCheckInstr [{ place := .base 1, cap := .iso, lifetime := 0 }]
+      (.store 1 2 .iso)) = none := by native_decide
+
+/-- The sequence pin: a load of a never-allocated place passes the
+no-conflict check (the checker's scope is the loan discipline, not the
+allocation's provenance — the load's refusal there is the runtime's). -/
+example :
+    (borrowCheckSeq [] [.alloc 1 .iso .intType,
+      .load 3 1 .val]) = some [] := by native_decide
 
 end Morph.Borrows

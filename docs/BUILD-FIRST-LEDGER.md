@@ -2497,6 +2497,36 @@ theorem over WFBorrow2.
   proof attempt repeatedly; the parked state above is what the next
   sitting resumes from.
 
+## Landed: the checker's soundness, the robust decomposition (M7's soundness theorem, 2026-12-15)
+
+- **`Borrows_preserves_WFBorrow2`**: every `Borrows` rule is check-only
+  (the loan set unchanged) except `allocClosure` (the generalized
+  `WFBorrow2_allocClosure`, now for any `κ ≠ .val`).
+- **`borrowCheckInstr_bridge`**: an accept verdict is a `Borrows`
+  derivation — each instruction's Bool premises bridged by the existing
+  soundness lemmas (`noConflictingLoanBool_sound`, the new
+  `noLoansBool_sound`).
+- **`borrowCheckInstr_sound`** and **`borrowCheckSeq_sound`**: the
+  checker's accept verdicts keep `WFBorrow2`, per instruction and over
+  whole sequences. **M7's soundness goal is closed.**
+- The model gap found and fixed: `Borrows` had no `cast` rule (the
+  attenuation is a check-only transfer) — added beside the old ones,
+  with the stage-1 preservation's arm.
+- The tactic find (the decomposition's payoff): the direct 13-arm ×
+  ite-split proof was the fragile path; the bridge avoids the 13-way
+  match split entirely with **`change` on the hypothesis** (`change some
+  π = some π' at h` / `change (if ... then ... else none) = some π' at
+  h`) — `change` reduces the match on a concrete constructor
+  definitionally, leaving just the ite for `by_cases`.
+- The environment change under which this landed: Lean now runs only on
+  hosting01 (the janitor kills lean processes locally). The offload path
+  verified: hosting01's elan toolchain builds this repo (5c87523) with
+  cached mathlib deps in ~2-3 s incremental; edits are scp'd and built
+  detached. No nix is installed there; plain `lake build` with
+  `/root/.elan/bin` on PATH works.
+- Gates: full Lean build exit 0 on hosting01, 0 sorries, 6/6 store rows,
+  50/50 native, 58/58 corpus (local, the existing binary).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

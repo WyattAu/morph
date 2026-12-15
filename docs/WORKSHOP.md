@@ -56,7 +56,7 @@ definition of done (§3).
 | ✅ M4 | The `AccessGraph` instantiation over the store (ADR-041 step 2: nodes = blocks + root, `Allowed` = the rights predicate) | L | - | the instantiation + the spec lemmas transferred |
 | ✅ M5 | The store canonical form: `IdsBelow` + `IdsFresh` imply the exact id set; `NoDup` of the block ids; the update's id-map invariance | M | - | the theorems |
 | ✅ M6 | The typed store model: the value encoding per `Typ`, the roundtrip, sizes and alignments | XL | ✅ C1 | the encoding + the roundtrip theorem |
-| M7 | The borrow checker: the algorithm over the HIR and its soundness (`WFBorrow2` as the invariant) | XL | - | the checker + the soundness theorem |
+| ✅ M7 | The borrow checker: the executable transfer + its soundness (`WFBorrow2` preserved per instruction and per sequence, 2026-12-15: the bridge to `Borrows` + the judgment-level invariant + the generalized loan-growing lemma) | XL | - | the checker + the soundness theorem |
 | ✅ M8 | The `Specs/MemoryModel` projection: all 34 theorems classified (28 bridged, 6 superseded with counterparts named) in the module header (ADR-037) | M | - | the classification table + the bridged list |
 | ✅ M9 | The `HeapView` bridge: the remaining view lemmas over the store authority | M | - | the lemmas |
 | ✅ M10 | Store determinism and congruence: equal stores evaluate equally; the agreement lemmas the bisimulations reuse | S | - | the lemmas |
