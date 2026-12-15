@@ -169,16 +169,17 @@ example :
         (.refCreate (.lit (.int 1)) .iso .intType)).map (fun p => p.1)) = true := by
   native_decide
 
-/-! ## The nested-address counterexample (M3 slice 3's design finding)
+/-! ## The nested-address case (fixed by the real `let_` arm)
 
-A ref hidden inside a container evaluates through `evalStore`'s
-catch-all, whose ref arms are D-9 placeholders: the location is 0
-regardless of the policy. With block 0 hidden (P classifies it false,
-n0 > 0) the two runs read different bytes -- so the general-policy
-theorem needs the address discipline (`ValZone`/`CtxLocOK` in
-`Morph/Proofs/Memory/Agree.lean`), not a bare store-agreement premise. -/
+The design finding this section once pinned: a ref hidden inside a
+container used to evaluate through `evalStore`'s catch-all, whose ref
+arms were D-9 placeholders -- the location was 0 regardless of the
+policy, so a hidden block 0 diverged across runs. The real `let_` arm
+now threads the store, so the nested `refCreate` mints a fresh block and
+the hidden block 0 is never read: both runs below return the fresh
+block's byte (0), whatever block 0 holds. -/
 
-/-- Run 1: block 0 holds 7; the nested address reads it. -/
+/-- Run 1: block 0 holds 7; the nested address mints and reads block 1. -/
 example : ((((do
     let (_, m) ← evalStore 4 Memory.empty Context.empty
       (.refCreate (.lit (.int 1)) .iso .intType)
@@ -186,11 +187,11 @@ example : ((((do
       (.refStore (.lit (.loc 0)) (.lit (.int 7)) .intType)
     let (v, _) ← evalStore 4 m2 Context.empty
       (.refLoad (.let_ (.refCreate (.lit (.int 1)) .iso .intType) (.bvar 0)))
-    pure v) : Option Expr)) == some (.lit (.int 7))) = true := by
+    pure v) : Option Expr)) == some (.lit (.int 0))) = true := by
   native_decide
 
-/-- Run 2: block 0 holds 200; the same program reads 200 -- the
-divergence the address discipline exists to exclude. -/
+/-- Run 2: block 0 holds 200; the same program still reads 0 -- the
+hidden difference does not reach the value. -/
 example : ((((do
     let (_, m) ← evalStore 4 Memory.empty Context.empty
       (.refCreate (.lit (.int 1)) .iso .intType)
@@ -198,7 +199,7 @@ example : ((((do
       (.refStore (.lit (.loc 0)) (.lit (.int 200)) .intType)
     let (v, _) ← evalStore 4 m2 Context.empty
       (.refLoad (.let_ (.refCreate (.lit (.int 1)) .iso .intType) (.bvar 0)))
-    pure v) : Option Expr)) == some (.lit (.int 200))) = true := by
+    pure v) : Option Expr)) == some (.lit (.int 0))) = true := by
   native_decide
 
 /-- The allowed regime (the general theorem's): the address is minted

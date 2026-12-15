@@ -2680,6 +2680,32 @@ The full design pass (nothing landed; the step list refined):
   (option (a)), the design is now complete, and it wants one
   uninterrupted sitting.
 
+## Landed: the nested-ref arms, first slice — `let_` (2026-12-15)
+
+- `evalStore` gained its first real container arm, mirroring
+  `evalWithFuel` with the store threaded: `let_ a b` evaluates `a`,
+  pushes its value, evaluates `b`. The nested-address pins flipped as
+  predicted: `refLoad (let r = refCreate 1; r)` now mints a fresh block
+  and reads it (0), never the hidden block 0 (both runs), where the
+  placeholder read 7 vs 200.
+- `evalStore_frame` restructured as an induction over the fuel
+  generalizing ctx/e/m: the `let_` case is the only new one (`hasRef` is
+  unconditionally true on the ref constructors), using the IH at `a`
+  and at `b` under the pushed context. The IH's argument order follows
+  the theorem's binders (`m ctx e`).
+- The do-notation find (again): the arm's bind needs
+  `simp only [Bind.bind, Option.map_some, Option.bind_some]` — the
+  instance projection first, and the map's reduction beside the bind's.
+- The Agree theorems needed no case changes (they still compile against
+  the new arm and the whole tests library is green at 329 jobs).
+- Gates: full Lean build exit 0 on hosting01, 0 sorries, 6/6 store rows,
+  50/50 native, 58/58 corpus, 58/58 conformance (36 features) with the
+  rebuilt binary; the CLI nested-ref program round-trips (42).
+- The remaining arms of the slice: `ifThenElse`, `block`, `forLoop`
+  (the last is the only one whose evalStore recursion is
+  non-structural in the expression: the fuel induction the frame lemma
+  now has is what carries it).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics

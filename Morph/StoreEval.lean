@@ -311,6 +311,9 @@ def evalStore : Nat → Memory → Context → Expr →
     | .refCast a cap => do
         let (av, m1) ← evalStore fuel m ctx a
         castAt av m1 cap
+    | .let_ a b => do
+        let (av, m1) ← evalStore fuel m ctx a
+        evalStore fuel m1 (ctx.pushBv av) b
     | _ => (Morph.Executable.evalWithFuel (fuel + 1) ctx e).map (·, m)
 
 /-- Evaluate a sequence of expressions in order, threading the store:
@@ -331,10 +334,21 @@ unchanged — every existing theorem keeps its scope. -/
 theorem evalStore_frame (fuel : Nat) (m : Memory) (ctx : Context)
     (e : Expr) (h : hasRef e = false) :
     evalStore fuel m ctx e = (Morph.Executable.evalWithFuel fuel ctx e).map (·, m) := by
-  cases fuel with
+  induction fuel generalizing ctx e m with
   | zero => rfl
-  | succ fuel =>
-      cases e <;> simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
+  | succ fuel ih =>
+      cases e with
+      | let_ a b =>
+          simp only [hasRef, Bool.or_eq_false_iff] at h
+          obtain ⟨hha, hhb⟩ := h
+          simp only [evalStore, Morph.Executable.evalWithFuel]
+          rw [ih m ctx a hha]
+          cases hx : Morph.Executable.evalWithFuel fuel ctx a with
+          | none => rfl
+          | some v1 =>
+              simp only [Bind.bind, Option.map_some, Option.bind_some]
+              rw [ih m (ctx.pushBv v1) b hhb]
+      | _ => simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
 
 /-- The store-threaded evaluator is a function of its inputs:
 congruence on equal arguments (the bisimulations' determinism step). -/
