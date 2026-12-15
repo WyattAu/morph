@@ -2656,6 +2656,30 @@ decision recorded: option (a) is the chosen direction (the placeholder
 is a correctness hole, and the fragment exclusion of ordinary
 `let r = ...; refLoad r` expressions is worse than the proof cost).
 
+## Scoped: the nested-ref arms, the design completed (2026-12-15)
+
+The full design pass (nothing landed; the step list refined):
+
+- `evalStore`'s `let_` arm mirrors `evalWithFuel`'s exactly with the
+  store threaded: `do let (av, m1) ← evalStore fuel m ctx a;
+  evalStore fuel m1 (ctx.pushBv av) b`.
+- `evalStore_frame` restructures to an induction over the fuel
+  generalizing the context, expression, and memory; the `let_` case is
+  the only new one (`hasRef` is unconditionally true on the ref
+  constructors, so they stay eliminated by the hypothesis), and it uses
+  the IH at `a` and at `b` under the pushed context; the arms' Bool
+  split is `Bool.or_eq_false_iff`.
+- **The final finding: both Agree theorems' inductions are stated at
+  FIXED `ctx1 ctx2`** — but the `let_` case must apply the IH to `b`
+  under the PUSHED contexts (`ctx1.pushBv av1` / `ctx2.pushBv av2`,
+  agreeing by `CtxAgreeLow_pushBv hlow hav`). So the proofs must be
+  generalized over the contexts first (`induction fuel generalizing
+  ctx1 ctx2`, `hlow` reverted with them), which mechanically touches
+  every IH call site in both theorems. That restructure + the arms +
+  the frame + the corpus rows is the XL slice; the decision stands
+  (option (a)), the design is now complete, and it wants one
+  uninterrupted sitting.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
