@@ -2731,6 +2731,30 @@ The full design pass (nothing landed; the step list refined):
   invariant over the iteration recursion (the fuel induction carries
   it, the iteration counter is the wrinkle). Both are their own slice.
 
+## Scoped: the `block` arm's refined findings (2026-12-15)
+
+The attempt reverted (the tree stays green with `let_`/`ifThenElse`).
+What the pass established, for the next sitting:
+
+- `evalStore`/`evalStoreSeq` are **mutual**, so their equations are
+  non-definitional (well-founded recursion): `rfl` cannot reduce them,
+  `simp only [evalStoreSeq]` cannot discharge the conditional premises
+  (`x = [] → False`), and only a full `simp` rewrites them (which then
+  over-normalizes the shape the IH rewrite needs).
+- The clean path is the **conjunction trick**: one theorem
+  `evalStore_frame_and_seq fuel` = (the frame over e) ∧ (the seq frame
+  over es), proved by fuel induction where the IH carries BOTH at the
+  predecessor: the frame's `block` case uses the IH's seq component
+  (at the same fuel), the seq's cons case uses the IH's frame component
+  (at the element). No mutual theorems (Lean's mutual blocks do not let
+  proofs use each other).
+- The seq statement's useful form generalizes the continuation:
+  `evalStoreSeq fuel m ctx es >>= (fun p => k p.1 >>= fun r => some (r,
+  p.2)) = ((es.mapM (evalWithFuel fuel ctx)) >>= k).map (fun r => (r,
+  m))` — instantiated at `k` = last-or-unit for the block's value shape.
+- `forLoop` remains the last arm (the loop invariant over the iteration
+  recursion).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
