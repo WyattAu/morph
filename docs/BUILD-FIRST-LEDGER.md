@@ -2755,6 +2755,35 @@ What the pass established, for the next sitting:
 - `forLoop` remains the last arm (the loop invariant over the iteration
   recursion).
 
+## Scoped: the `block` arm's second attempt, parked with two findings (2026-12-16)
+
+The conjunction-trick attempt (v2, with the probe-proven equation
+`have`s) reached two contradictory errors in the same ifThenElse case:
+**402:12 "No goals to be solved"** (the `| _ => rfl` after the bool
+branches) and **407:8 "`simp` made no progress"** (the same line after
+a different edit) — the case's goal structure changes shape between
+edits, so the two errors are two different failure modes of the same
+unfinished branch, not two independent problems. Both attempts parked;
+the tree stays green with `let_`/`ifThenElse`.
+
+The two findings for the next attempt:
+1. **The inner fallbacks are load-bearing**: removing `| _ => rfl`
+   after the bool branches triggers "Alternative `int` has not been
+   provided" — the `cases v`/`cases cv` splits genuinely need their
+   catch-alls (the non-bool values close by `rfl`, the non-lit
+   constructors too), so the fallbacks stay; the "No goals" at the
+   fallback must mean an earlier tactic over-closed that branch — the
+   prime suspect is `rw [ihE m ctx c hhc]` firing before the
+   `cases hx` (try reordering: cases first, rw inside the some-branch).
+2. **The frame's catch-all cannot be `rfl`**: the ref constructors
+   reach it (`rfl` fails on `refCreate`/`refLoad` — their evalStore
+   arms are non-definitional) — so the catch-all keeps the explicit
+   `simp [hasRef, ...] at h ⊢` (which closes them by the
+   contradiction, since `hasRef` is true there).
+
+The conjunction's nil/cons seq cases and the let_/block arms were
+never the blockers; the ifThenElse case's structure is. XL continues.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
