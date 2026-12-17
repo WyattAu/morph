@@ -2879,6 +2879,35 @@ The monotonicity path's design, now concrete:
 - The tree stays green with `let_`/`ifThenElse`; the pins, the frame,
   and every landed theorem are unaffected. XL, one dedicated sitting.
 
+## Scoped: the monotonicity path is DEAD (the block arm's seventh pass, 2026-12-16)
+
+The recorded monotonicity path is **invalid**, verified executably:
+`evalWithFuel 1 ctx (.let_ 5 5) = none` but `evalWithFuel 2 ctx (.let_
+5 5) = some (.lit 5)` — more fuel genuinely changes a container's
+result (the container arms' sub-evals drop one fuel, so fuel-gating is
+real). The seq-frame's element-bridge via the monotonicity is dead.
+
+**What remains for the `block` arm**, given no fuel-monotonicity:
+- The seq-frame's element-agreement must be at the element's own fuel
+  (`evalStore (n-1) ↔ evalWithFuel (n-1)` — the frame at `n-1`), while
+  the block's pure side evaluates the elements at `n`
+  (`evalWithFuel n ctx` inside the block-arm at `n+1`). The one-level
+  mismatch is structural: the checker's `evalStoreSeq` and the pure
+  `mapM` run at different fuel-depths by construction.
+- The candidate architectures: (i) the two-frame conjunction (the
+  frame at `n` + the seq-frame at `n` whose element step uses the frame
+  at `n-1` — the IH's own ih, inaccessible directly) — needs the
+  double-induction or the well-founded reorder; (ii) restate the frame
+  with the fuel-quantified premise `∀ n' ≥ n, ...` — blocked: the
+  element's fuel is BELOW the seq's, the wrong direction; (iii) prove
+  the frame only for the fuel where the expression evaluates (a
+  success-indexed statement) — a restructure of the theorem's shape.
+- The honest assessment: the `block`/`forLoop` arms are the project's
+  hardest open proof, six attempts deep with each attempt producing
+  durable findings. The tree stays green with `let_`/`ifThenElse`;
+  every landed theorem is unaffected. The arms want a dedicated
+  research sitting, not a slice.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
