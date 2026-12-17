@@ -2941,6 +2941,30 @@ without a fuel arg, the ite/none branches via the evalWithFuel-unfold +
 hx substitution, and the downstream consumers updated. XL, one
 uninterrupted sitting with the 581-job build as the final gate.
 
+## Scoped: the `block` arm — the mutual-theorem architecture (2026-12-17)
+
+The eighth pass's design finding: the correct architecture is the
+**mutual-theorem block** — `evalStore_frame_mut` and
+`evalStoreSeq_frame_mut` in one `mutual` block, each proof using the
+other at the SAME fuel (the frame's block case: the seq-frame's instance
+with k := last-or-unit; the seq's cons case: the frame's instance for
+the element). The fuel mismatch that killed the conjunction attempts
+disappears: the seq's cons-element is `evalStore fuel` and the frame's
+instance is at `fuel` — the same level, by the mutual structure.
+
+The one remaining obstacle: **termination** — the mutual recursion does
+not decrease structurally (the block case calls the seq at the same
+fuel over smaller sub-expressions; the seq's cons calls the frame at
+the same fuel over a smaller expression), so the block needs an
+explicit `termination_by` with a lexicographic measure (the fuel, then
+the expression's size). Lean 4's mutual blocks support `termination_by`
+across the block.
+
+The session's meta-lesson: this arm is the project's hardest proof —
+eight passes, each with durable findings; the tenth sitting should
+start here, with the mutual-block skeleton and `termination_by (fuel,
+exprSize)` as the first move.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
