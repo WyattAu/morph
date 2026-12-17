@@ -2838,6 +2838,47 @@ The tree stays green with `let_`/`ifThenElse`; the pins, the frame, and
 every landed theorem are unaffected. The `block`/`forLoop` arms are
 parked at this precise state for a dedicated sitting.
 
+## Scoped: the `block` arm, the monotonicity design (2026-12-16, the sixth pass)
+
+The monotonicity path's design, now concrete:
+
+- **The monotonicity lemma**: `evalWithFuel_mono`: `∀ fuel ctx e,
+  hasRef e = false → evalWithFuel fuel ctx e = evalWithFuel (fuel + 1)
+  ctx e`. Provable by fuel induction generalizing the context: the
+  container arms (let_, ifThenElse, block, forLoop, match_) push the
+  SAME fuel to their sub-evals, so each case is the IH at the
+  sub-expression; the leaves and the ref arms (excluded by the
+  hypothesis) are rfl. The lemma's placement: Morph/StoreEval.lean,
+  after `hasRef`.
+- **The seq-frame's statement** (the mapM's fuel chosen): 
+  `evalStoreSeq fuel m ctx es >>= k = (es.mapM
+  (evalWithFuel fuel ctx) >>= k).map (·, m)` — the mapM at the SAME
+  fuel as the seq. The cons-case: the element `evalStore (fuel - 1)`
+  (the cons-arm drops one fuel) vs the mapM's element `evalWithFuel
+  fuel` — bridged by the monotonicity's instance at `fuel - 1`
+  (`evalWithFuel (fuel - 1) = evalWithFuel fuel` — the Nat-shape needs
+  care: state the seq with the fuel+1 shape instead:
+  `evalStoreSeq (fuel + 1) m ctx es >>= k = (es.mapM
+  (evalWithFuel fuel ctx) >>= k).map (·, m)` — the element
+  `evalStore fuel` bridged to `evalWithFuel fuel` directly by the IH's
+  frame at `fuel`).
+- **The conjunction's shape** (the two components, at the fuel+1
+  shape): the frame `evalStore (fuel + 1) ↔ evalWithFuel (fuel + 1)`
+  and the seq above. The succ case: the frame's let_/ifThenElse
+  sub-evals at `fuel + 1` (the IH's frame at `fuel + 1` ✓); the frame's
+  block case: the seq at `fuel + 1` (the IH's seq ✓) with the mapM at
+  `fuel` (the RHS's mapM: `evalWithFuel fuel` — the block's elements at
+  one lower than the block's own fuel ✓); the seq's cons: the element
+  `evalStore fuel` (the IH's frame at `fuel` ✓) and the mapM's element
+  `evalWithFuel fuel` ✓ — all consistent.
+- The wrinkle: the frame's own block case at `fuel + 1` consumes the
+  seq component at `fuel + 1` whose mapM is at `fuel` — while the
+  block's pure side (`evalWithFuel (fuel + 1)` on the block) evaluates
+  the elements at `fuel` — MATCHING ✓. The remaining check: the seq's
+  nil/cons cases' k-shapes and the `forLoop` invariant.
+- The tree stays green with `let_`/`ifThenElse`; the pins, the frame,
+  and every landed theorem are unaffected. XL, one dedicated sitting.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
