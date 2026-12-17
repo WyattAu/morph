@@ -2908,6 +2908,39 @@ real). The seq-frame's element-bridge via the monotonicity is dead.
   every landed theorem is unaffected. The arms want a dedicated
   research sitting, not a slice.
 
+## Scoped: the `block` arm, the seventh pass — the v7 findings (2026-12-16)
+
+The unfold-first attempt (v7) with the correct fuel-aligned statement
+(the frame at `fuel + 1`, the seq at `fuel + 1` with the mapM at
+`fuel`) reached four issue classes:
+
+1. **The IH's signature has no fuel argument** — the conjunction's
+   components are stated with the outer theorem's `fuel + 1` fixed, so
+   the succ-case's IH is `ihE : ∀ m ctx e, hasRef e = false →
+   evalStore (fuel + 1) m ctx e = ...` — the calls are `ihE m ctx a
+   hha`, no fuel argument. The v7's calls carried a spurious fuel arg.
+2. **`obtain ⟨hha, hhb⟩ := h` consumes `h`** — the subsequent `unfold
+   ... at h` fails. The unfold must target `⊢` only (the hypotheses'
+   hasRef shape is already in the simp-only form).
+3. **The frame's shape change cascades**: stating the frame at
+   `fuel + 1` (instead of `fuel`) breaks every downstream consumer
+   (`evalStore_low_agree_full`'s and AgreeGeneral's catch-alls call
+   `evalStore_frame` with the old fuel shape). The shape change needs
+   the consumers updated in the same slice — more surface than one
+   sitting.
+4. **The zero case's containers**: `evalStore 1 (.let_ a b) =
+   evalStore 0 ... = none` and `evalWithFuel 1 (.let_ a b) =
+   evalWithFuel 0 ... = none` — both none, but the simp needs the
+   evalWithFuel 0 = none fact explicit (the 0-arm's equation lemma).
+
+The accumulated tactical state for the dedicated sitting: the
+statement is correct (the frame at `fuel + 1`, the seq at `fuel + 1`
+with the mapM at `fuel`); the arm-by-arm structure is
+unfold-at-⊢-only, the clean applications from the unfold, the IH calls
+without a fuel arg, the ite/none branches via the evalWithFuel-unfold +
+hx substitution, and the downstream consumers updated. XL, one
+uninterrupted sitting with the 581-job build as the final gate.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
