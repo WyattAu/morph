@@ -2808,6 +2808,36 @@ desugar per arm and sidesteps the simp-unfold recursion entirely.
 XL, its own uninterrupted sitting (with the frame-at-`fuel + 1`
 statement confirmed correct — the fuel alignment is NOT the blocker).
 
+## Scoped: the `block` arm, the fifth attempt's finding — the fuel architecture (2026-12-16)
+
+The fifth pass (with the show-based reduction and the correct statement)
+reached the fuel-accounting wall, now understood precisely:
+
+- `evalStore (n+2) m ctx (.block es)` evaluates its elements via
+  `evalStoreSeq (n+1)` — whose cons-arm evaluates each element at `n`.
+- `evalWithFuel (n+2) ctx (.block es)` evaluates them via `evalWithFuel
+  (n+1) ctx` — one level HIGHER.
+- So the seq-frame's element-agreement is `evalStore n ↔ evalWithFuel
+  n` — the frame at `n` — while the conjunction's IH at that point is
+  the frame at `n+1`. The mismatch is one level, and it moves with
+  every restatement (the frame at `fuel+1` shifts it to `n+1` vs the
+  mapM at `n`; the frame at `fuel` shifts it to `n-1` vs `n`).
+
+**The clean resolution**: the seq-frame's statement must quantify the
+pure side's fuel independently — `evalStoreSeq (n+1) m ctx es >>= k =
+(es.mapM (evalWithFuel n ctx) >>= k).map (·,m)` with the element step
+using the frame at `n` — and the conjunction's IH must carry the frame
+at BOTH `n` and `n+1` (two components, or the frame statement
+generalized over the fuel with a monotonicity lemma
+`evalWithFuel n = evalWithFuel (n+1)` for ref-free expressions whose
+evaluation consumes at most n — itself provable but nontrivial). This
+is the XL slice's real core; the `let_`/`ifThenElse` arms avoided it
+only because their sub-evals stay at the same fuel as the IH.
+
+The tree stays green with `let_`/`ifThenElse`; the pins, the frame, and
+every landed theorem are unaffected. The `block`/`forLoop` arms are
+parked at this precise state for a dedicated sitting.
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
