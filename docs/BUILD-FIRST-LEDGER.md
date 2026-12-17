@@ -2784,6 +2784,30 @@ The two findings for the next attempt:
 The conjunction's nil/cons seq cases and the let_/block arms were
 never the blockers; the ifThenElse case's structure is. XL continues.
 
+## Scoped: the `block` arm's third pass — the helper-lemma design (2026-12-16)
+
+The conjunction-trick attempt v5 (with the fuel alignment fixed — the
+statement's frame at `fuel + 1` is correct, and the succ-case's goals
+are at `fuel + 2` with the arms' sub-evals at `fuel + 1`, matching the
+IH) reached the same wall from a new angle: the ite-arms' RHS needs
+`evalWithFuel (fuel + 2) (.let_ a b)` unfolded to expose the
+`evalWithFuel (fuel + 1) ctx a` subterm that `hx` substitutes — but
+`simp only [Morph.Executable.evalWithFuel]` unfolds the BODY's clean
+`evalWithFuel (fuel + 1) (ctx.pushBv v1) b` too, which `ihE`'s RHS needs
+intact. The over-unfold/under-unfold tension is structural.
+
+**The next attempt's design** (recorded): prove each arm's desugar as a
+standalone `have` FIRST, by `rfl` where definitional or by the equation
+lemmas, e.g.
+`have hlet : evalStore (fuel + 2) m ctx (.let_ a b) = evalStore (fuel + 1) m ctx a >>= fun p => evalStore (fuel + 2) p.2 (ctx.pushBv p.1) b := rfl`
+and the same for `evalWithFuel`'s arms — then the case's goal is stated
+in the clean-application form from the start, the IH rewrites fire on
+clean applications, and no unfold is needed inside the branch. The
+`show`-statements then reference the `have`s' shapes. This isolates the
+desugar per arm and sidesteps the simp-unfold recursion entirely.
+XL, its own uninterrupted sitting (with the frame-at-`fuel + 1`
+statement confirmed correct — the fuel alignment is NOT the blocker).
+
 ## Also open
 
 - The `lowerCallStmts_total` nop-case dependent-elimination forensics
