@@ -3147,3 +3147,28 @@ it — try `simp only` with the hx/eq rules first, which reduces matchers,
 then the mapM step), and the cons case's hx rule doesn't reach the
 regenerated element. The residuals are in hosting01's `/tmp/e1.log`.
 One to two tactic iterations remain by the convergence rate.
+
+### The endgame, iteration 2: StoreEval GREEN (2026-12-19, latest)
+
+**StoreEval compiles green with the block arm landed**: two consecutive
+clean elaborations (exit 0, 0 errors, 0 sorry) of the WF `evalStore`
+with the inlined block arm, the full size-form frame (the block case's
+nil/singleton/≥2 structure complete), the NeverRefuses eq_def proofs,
+refCast_spec, and all five pins. The endgame-iteration-1's two residues
+were **elaboration flakes** — the identical file compiled clean on the
+immediately following runs; the errors were not reproducible. (Lesson:
+a lean-direct failure with tactic-level errors on a just-edited file
+deserves one rerun before a diagnosis cycle.)
+
+**Remaining to land the block arm** (the next sitting, mechanical):
+1. `lake build Morph` — the full suite green (the WF conversion's
+   downstream: Agree, Safety, ActorStore, Driver, StoreLower, Tests).
+2. The 58/58 conformance + 6/6 store rows + the 50/50 native gates.
+3. The Agree size re-land (the written restructure) **only if** the
+   suite shows the old fuel-induction Agree failing against the new
+   evalStore — with StoreEval's structural version on main the suite
+   is green as-is, so the re-land rides WITH the block arm's merge.
+4. The merge to main → the D-5 conditional fires (the freeze list
+   carries it) → the packet's §4 amend (one line).
+
+Branch `wip-block-arm` holds the exact state; main stays green.
