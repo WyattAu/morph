@@ -3110,3 +3110,15 @@ it — try `simp only` with the hx/eq rules first, which reduces matchers,
 then the mapM step), and the cons case's hx rule doesn't reach the
 regenerated element. The residuals are in hosting01's `/tmp/e1.log`.
 One to two tactic iterations remain by the convergence rate.
+
+### The endgame, iteration 3: the Agree re-land in flight (2026-12-19, latest)
+
+The size-restructure replayed onto the branch (the header swap, the
+per-case sizeOf haves, the ten IH-callsite transforms, the block case,
+the delegate). Nine errors, two classes: a stacked-docstring parse
+break at the header swap (the new docstring landed after the old
+theorem's docstring — remove the older one), and unknown identifiers at
+the five hEq insertion points (inspect the binder scope at the
+cases-hfo arms). The shapes are in hosting01's `/tmp/a1.log`. StoreEval
+is green on this branch (two consecutive clean runs); the Agree
+re-land is the only thing between the branch and the suite gates.
