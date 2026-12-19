@@ -74,3 +74,12 @@ Reply to the reviewer thread with the send date; S9 closes on send.
 S10 opens when the first findings land (triage against the three
 recorded provisional defaults first: scrub-in-`free`, D-9 supersede,
 D-8 Reading A).
+
+## Freshness note (2026-12-19)
+
+The packet gained the 2026-12-19 refresh (the Stage D trust base and
+known issues, `docs/AUDIT-PACKET-0.1.md` header note) after this
+draft's pin. The pin (`f24ee31`) still governs the *measured* metrics;
+recipients should read the packet's refresh note for the post-S9
+landings and their gates (`docs/BUILD-FIRST-LEDGER.md`). Send as-is
+with that pointer; no re-pin needed for the invite itself.

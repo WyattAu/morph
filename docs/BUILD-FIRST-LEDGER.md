@@ -3064,3 +3064,33 @@ is tactical.
 4. Re-apply the Agree size restructure (written and scp'd once
    already; the text is in the session log) once StoreEval is green.
 5. Full Lean suite + 58/58 corpus + 6/6 store rows, then commit.
+
+
+## Proof conventions: the WF section (from the ninth pass, 2026-12-19)
+
+Well-founded (`termination_by`) definitions change what the tactic
+layer can assume. The rules, each earned in the ninth pass:
+
+1. **Never `simp [recursiveDef]` on terms with symbolic recursive
+   arguments.** The WF def's `@[defeq]` equations enter simp's rewrite
+   set; on symbolic fuel the unfolds stall mid-cascade and the
+   elaboration hangs without firing heartbeats. Use
+   `rw [def.eq_def]` + iota, or the specific leaf equation, instead.
+2. **SizeOf equations close by `simp`, never `rfl`.** The generated
+   instance is an `Expr.rec`-shaped function (`T._sizeOf_inst` →
+   `T._sizeOf_1`); `sizeOf (C x …) = 1 + …` is not `rfl` for symbolic
+   arguments but closes by simp (the constructor-size lemmas are in the
+   default set). omega then needs no positivity facts — every term is a
+   natural.
+3. **Concrete-fuel `rfl` on a WF def reduces fine** (the acc chain
+   computes); symbolic `fuel + 1` needs the equations via the
+   `show`-to-`Nat.succ` normalization when simp's key misses.
+4. **Never `#check`/`#print` a WF equation lemma inside the module
+   under elaboration** — it hung elaboration >10 min with no heartbeat
+   fire.
+5. **`native_decide` is immune to definitional-unfolding changes** —
+   the executable-behavior pins survive WF conversions untouched; prefer
+   it (the `Morph/Tests` style) over `rfl` for behavior pins.
+   `by simp [evalStore] <;> rfl` is the fallback for pins whose types
+   lack `DecidableEq` — and never add `Morph.Memory.*` defs to that
+   simp set (hangs).

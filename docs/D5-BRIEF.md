@@ -65,3 +65,13 @@ Pull Group B into 1.0 (the parser completions); keep Groups A and C
 as 1.x; don't gate on Group D. The 1.0 tag then represents the
 verified I/O core + the frontend completions, with the store/memory/
 OCap line landing in 1.x as the roadmap's Y1-Q4 → Y2 trajectory.
+
+## Status note (2026-12-19)
+
+The Group D position is amended by the ninth pass's outcome: the block
+arm's architecture is proven at the definitions level and the remainder
+is a localized tactical fix (the resume recipe in
+`docs/BUILD-FIRST-LEDGER.md`). The pre-committed conditional: the block
+arm rides in 1.0 iff it lands green before the 0.1.0 tag; `forLoop`
+stays 1.x regardless. The "don't gate on Group D" recommendation holds
+in the sense that nothing waits on it.
