@@ -2971,3 +2971,56 @@ exprSize)` as the first move.
   (the `cases fuel` / `some henv = hlam.1 lastVal` equation puzzle):
   STALE — the full suite (including `lowerCallStmts_total` with the
   read-arm) builds green since 031a344; revisit only if it resurfaces.
+
+## Landed-in-flight: the `block` arm, the ninth pass — the realignment (2026-12-19)
+
+**The discovery that dissolved the wall**: the fuel cascade lived in
+`evalStoreSeq`'s definition (each successive element one level down) while
+the docstring promised "each element gets the full fuel" — and the pure
+`.block` maps its elements at one level under the block's own fuel. With
+the block arm **inlined in `evalStore`** (head evaluated+discarded, tail
+recursed at `fuel + 1` over the smaller `.block es'`), both sides are
+element-aligned at the same fuel and the whole fuel-induction apparatus
+becomes unnecessary.
+
+**The landed shape** (Morph/StoreEval.lean):
+1. `evalStore` gains the real block arm (`[]` → unit, `[e]` → the
+   element, ≥2 → head discarded + tail at `fuel + 1`), making the def
+   well-founded (`termination_by (fuel, sizeOf e)`; the tail call keeps
+   fuel and shrinks the expression — the fuel-only structural recursion
+   is gone).
+2. `evalStore_frame` is re-proven by **size induction** with the fuel
+   quantified inside (`evalStore_frame_size`), same public signature —
+   every downstream consumer (ActorStore, the pins) keeps its scope.
+3. The WF conversion's cost, all paid: `refCast_spec`'s coercion became
+   `simp only [evalStore] at heval`; `NeverRefuses.evalStore`'s `rfl`s
+   became `by simp [evalStore]`; the five executable pins became
+   `native_decide` (the `Morph/Tests` style; two of them need `simp`
+   since `Expr` lacks `DecidableEq`). No other module needed changes:
+   the codebase's evalStore consumers are all simp-based, and
+   `native_decide` is immune to definitional-unfolding changes.
+4. **New technical facts** (they cost real debugging): the generated
+   `SizeOf` instance is `Expr._sizeOf_inst` delegating to
+   `Expr._sizeOf_1` (an `Expr.rec`), and `sizeOf (Expr.block es) =
+   1 + sizeOf es` is NOT `rfl` for symbolic `es` — it closes by `simp`
+   (the auto-generated constructor-size lemmas are in the default simp
+   set). Concrete-fuel `rfl` on the WF def reduces fine (the acc chain
+   computes); symbolic `fuel + 1` needs the equations via simp.
+   A `#check` of a WF equation lemma mid-module hung elaboration
+   (>10 min, no heartbeat fire) — do not probe WF equation lemmas with
+   `#check` inside the module under elaboration.
+5. `evalStore_low_agree_full` is restructured to the size form
+   (`evalStore_low_agree_size`, fuel quantified inside — the block
+   tail's agreement at `fuel + 1` needs it; the v7 finding's cure),
+   with the block case proved directly (nil / singleton / ≥2 — the
+   head's agreement yields the store agreement, the tail's the values),
+   and the original signature kept as a corollary. The ten IH-callsites
+   gained the `l … fuel … size` arguments via per-constructor
+   `sizeOf … = 1 + …` equations (simp-closed; omega needs no positivity
+   facts — every term is a natural).
+
+**In flight at this writing**: StoreEval green (the olean build
+detached); Agree's size restructure written and awaiting its build;
+`forLoop` stays parked at the catch-all (its loop correspondence is the
+remaining Group-D slice, unchanged in scope). The corpus gates
+(58/58, 6/6 store) and the full Lean suite are the landing gate.
