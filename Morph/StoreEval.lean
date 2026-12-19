@@ -450,33 +450,41 @@ theorem evalStore_frame_size (n : Nat) :
                       simp only [evalStore]
                       rw [ih fuel' m ctx e' he'1 he']
                       cases hx : Morph.Executable.evalWithFuel fuel' ctx e' with
-                      | none => simp
+                      | none =>
+                          rw [Morph.Executable.evalWithFuel.eq_def
+                            (fuel' + 1) ctx (Expr.block (e' :: e'' :: es''))]
+                          rw [List.mapM_cons, hx]
+                          simp only [Bind.bind, Option.bind_none, Option.map_none]
                       | some v =>
                           simp only [Bind.bind, Option.map_some, Option.bind_some]
                           -- the tail occurrence now has the concrete store:
                           rw [ih (fuel' + 1) m ctx (.block (e'' :: es'')) hszT hhrest]
                           simp only [Morph.Executable.evalWithFuel]
-                          -- case on the tail's mapM in its raw shape, then use
-                          -- `hm` as a rewrite so the substitution reaches the
-                          -- occurrences that mapM_cons creates afterwards:
+                          -- the tail's mapM is nonempty, so the nil-vs case is
+                          -- vacuous; the cons case identifies the last elements:
+                          have hne : (e'' :: es'').mapM
+                              (fun x => Morph.Executable.evalWithFuel fuel' ctx x) ≠
+                              some [] := by
+                            simp only [List.mapM_cons]
+                            intro hcon
+                            cases hf : Morph.Executable.evalWithFuel fuel' ctx e'' with
+                            | none => rw [hf] at hcon; simp at hcon
+                            | some w =>
+                                rw [hf] at hcon
+                                simp only [Bind.bind, Option.bind_some,
+                                  Option.map_some] at hcon
+                                cases hrest2 : es''.mapM
+                                    (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
+                                | none => rw [hrest2] at hcon; simp at hcon
+                                | some vs0 => rw [hrest2] at hcon; simp at hcon
                           cases hm : (e'' :: es'').mapM
                               (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
                           | none =>
-                              simp only [hx, Morph.Executable.evalWithFuel,
-                                List.mapM_cons, List.mapM_nil, hm, Bind.bind,
-                                Option.map_some, Option.bind_some, Option.map_none,
-                                Option.some_inj, Prod.mk.injEq]
+                              rw [hm] at hne; simp at hne
                           | some vs =>
                               cases vs with
-                              | nil =>
-                                  simp only [hx, Morph.Executable.evalWithFuel,
-                                    List.mapM_cons, List.mapM_nil, hm, Bind.bind,
-                                    Option.map_some, Option.bind_some, Option.map_none,
-                                    Option.some_inj, Prod.mk.injEq]
-                              | cons w vs0 =>
-                                  simp only [hx, hm, Bind.bind, Option.map_some,
-                                    Option.bind_some, Option.map_none]
-                                  simp
+                              | nil => rw [hm] at hne; simp at hne
+                              | cons w vs0 => simp [hx, hm]
       | _ =>
           cases fuel <;>
             simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
