@@ -6,6 +6,17 @@ checkout (see §5). Metrics re-verified S9 (2026-11-25) via
 pinned commit is committed in-tree under `.reports/regression/` and ships
 with the release materials (see `docs/AUDIT-INVITES-0.1.md`).
 
+> **2026-12-19 refresh**: the Stage D store/memory/OCap line landed after
+> S9 (M3's two-axis OCap noninterference, M7's borrow-soundness
+> decomposition, the store evaluator and its agreement theorems, the LSP,
+> the debugging surfaces). §3 gains the added surface's trust base and §4
+> its known issues, in the enumerate-and-demonstrate format
+> (`docs/RATTLE-ANALYSIS.md` records the external comparison that
+> motivated the format). The S9 metrics stand for the pipeline core; the
+> Stage D gates (58/58 conformance, 6/6 store rows, 0 sorries, full Lean
+> suite exit 0) are re-verified per landing in
+> `docs/BUILD-FIRST-LEDGER.md`.
+
 ## 1. What is being audited
 
 The `morph` CLI and the verified pipeline behind it: surface source text in,
@@ -80,6 +91,37 @@ deterministically since the `LC_ALL=C` fix), 0 `sorry`, 0 axioms,
   Warnings are the accepted baseline, not failures (zero-warning gate
   covers Lean only).
 
+### Stage D surface (added 2026-12-19)
+
+The store/memory/OCap line landed after this packet's construction. Its
+trust base, in the same spirit:
+
+- **The Lean store model is the specification.** `evalStore`
+  (`Morph/StoreEval.lean`) and its agreement theorems
+  (`Morph/Proofs/Memory/Agree.lean`) are proved against the executable
+  `Memory.lean` operations — there is no trusted lowering between the
+  spec and the model (the D-9 verdict: the executable evaluator is
+  authoritative, the `Specs/MemoryModel` text is requirements only).
+- **The Rust workspace is differentially tested, not proved.** The
+  parser, the Cranelift codegen, the runtime, and the LSP are pinned to
+  the Lean oracle by the corpus gates — the pins are the trust anchor,
+  not proofs. The reference pipeline (source → store evaluator → CLIF →
+  native) is exercised end to end by `tests/codegen/`.
+- **A deliberately verified-false demonstration.** The store-frame
+  monotonicity claim was *proved false* executably (`fe493e8`:
+  `evalWithFuel 1` on a container returns `none`, at 2 it evaluates) —
+  the process catches overclaims, and the finding is recorded in
+  `docs/BUILD-FIRST-LEDGER.md` rather than papered over.
+- **The borrow checker is executable and its soundness is proved**
+  (M7, `58655ae`): the transfer function and the
+  `Borrows_preserves_WFBorrow2` + bridge + soundness decomposition are
+  machine-checked; the checker's *completeness* (accepting all safe
+  programs) is not claimed anywhere.
+- **Environment assumptions, unchecked at run time**: the differential
+  gates compare behaviors, not timings or side channels; the native
+  path trusts Cranelift's codegen and the host allocator. No gate
+  observes the machine beyond process exit codes and output bytes.
+
 ## 4. Known issues handed to the auditor
 
 1. `SPEC_CONTRADICTIONS.md` #11 — resolved loop 111 (see trust base
@@ -89,6 +131,22 @@ deterministically since the `LC_ALL=C` fix), 0 `sorry`, 0 axioms,
    recorded for the type-syntax work.
 3. `morph doc` shows a statement's first line only (no source spans in the
    AST — documented limitation, `Morph/Frontend/DocComment.lean`).
+4. **Container arms of `evalStore`** (post-S9): `let_`/`ifThenElse` are
+   proved store-threading arms; `forLoop` remains a D-9 placeholder (the
+   catch-all delegates to the pure evaluator — no store threading;
+   documented, not hidden). Nested ref semantics inside `forLoop` bodies
+   must not be relied on. The `block` arm is the project's hardest open
+   proof; its placeholder state at this refresh is the same catch-all.
+5. **Fuel-boundary behavior**: the store evaluator consumes fuel per
+   dispatch level; expressions at their fuel boundary return `none` on
+   both the pure and store-threaded sides (verified executably,
+   `fe493e8`). The corpus pins encode the boundary.
+6. **The Rust parser is best-effort**: its fidelity is
+   differential-tested against the corpus, not proved. The external
+   comparison (`docs/RATTLE-ANALYSIS.md`) found the same shape in a
+   comparable system: an agent audit surfaced dozens of front-end bugs
+   against zero miscompilations in its verified backend — for morph, a
+   parser bug surfaces as a conformance divergence, not an unsound proof.
 
 ## 5. How to reproduce```bash
 lake build Morph Morph.Tests  # 0 warnings, 0 errors

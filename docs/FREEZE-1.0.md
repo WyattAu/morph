@@ -54,11 +54,12 @@
   multi-actual calls (`concat a b`, like `add 2 3`); the paren form
   is legal for zero/one-actual calls (`read()`, `str(42)`). The
   paren-comma multi-actual form landed post-freeze (C3, corpus rows
-  `paren2`/`paren3`/`paren_nested`) and stays outside the frozen
-  surface until the D-5 scope call.
+  `paren2`/`paren3`/`paren_nested`) and enters the frozen surface per
+  D-5 (2026-12-19, per `docs/D5-BRIEF.md`'s Group B recommendation).
 - **Values**: i64 integers (decimal), booleans (`true`/`false`),
   strings (UTF-8, NUL-terminated at the ABI, runtime-owned buffers,
-  `i64` handle registers). Unary minus lowers to `0 - e` in the HIR (landed post-freeze as C4; it stays outside the frozen surface).
+  `i64` handle registers). Unary minus lowers to `0 - e` in the HIR
+  (landed post-freeze as C4; enters the frozen surface per D-5).
 - **Runtime ABI** (frozen symbol set): `morph_print_i64`,
   `morph_print_bool` (i8), `morph_print_str`, `morph_read_line`,
   `morph_int_to_string`, `morph_str_concat`. Buffers are
@@ -83,11 +84,13 @@
 - `match` (expression and statement forms), float/pointer source
   syntax. Closures in argument position, nested calls in any argument
   position, unary minus, and the paren-comma multi-actual call form all
-  LANDED post-freeze (C6, C7, C4, C3) and stay out of the frozen
-  surface until the D-5 scope call pulls them in or not.
-- stdlib growth beyond the builtin set above (the `len`/slice builtins
-  landed post-freeze (C8); slices and further stdlib stay out pending
-  D-5).
+  LANDED post-freeze (C6, C7, C4, C3) and are pulled into the frozen
+  surface per D-5 (2026-12-19): they close parser gaps the freeze list
+  itself flagged, with differential coverage re-verified green at every
+  landing. `match`, float/pointer syntax stay out.
+- stdlib growth beyond the builtin set above: the `len`/slice builtins
+  landed post-freeze (C8) and are pulled in per D-5 with the same
+  rationale; further slices and stdlib stay out (1.x).
 
 ## Sign-off checklist (the D6 package)
 
@@ -98,8 +101,9 @@ evidence already in the tree:
   the call-fragment core theorems. Evidence: the differential gates
   (22/22, 30/30) and the Lean suite (exit 0, 0 sorries) at `13d1c52`.
 - [ ] **The out-of-1.0 list is accepted** — actors (Stage D landings
-  documented, ADR-033/034/035/036/038), `match`, closures in argument
-  position, unary minus, the paren-comma form, stdlib growth.
+  documented, ADR-033/034/035/036/038), `match`, float/pointer syntax,
+  further stdlib growth. (Group B — C3/C4/C6/C7/C8 — was pulled in per
+  D-5 on 2026-12-19; see `docs/D5-BRIEF.md`.)
 - [ ] **The pilot criteria** — D6's process item: who the 1.0 pilots
   are and what they must run (the conformance harness is
   `tests/codegen`).
