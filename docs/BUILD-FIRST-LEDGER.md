@@ -3024,3 +3024,43 @@ detached); Agree's size restructure written and awaiting its build;
 `forLoop` stays parked at the catch-all (its loop correspondence is the
 remaining Group-D slice, unchanged in scope). The corpus gates
 (58/58, 6/6 store) and the full Lean suite are the landing gate.
+
+### The ninth pass, addendum: the hang, localized (2026-12-19, later)
+
+The full-frame build **hangs** (elaboration, no heartbeat fire, >10 min
+silent) — and the sorry-bomb bisection pinned it: with `let_`/
+`ifThenElse` truncated to `sorry`, the module elaborates fast (EXIT=0);
+with them intact, it hangs. **The hang is in those two cases'
+`simp only [evalStore, Morph.Executable.evalWithFuel]` unfolds against
+the WF-compiled `evalStore`'s `@[defeq]` equations.** The cross-build
+pattern confirms it: every completing build had the frame abort at an
+early error (the `rfl`-failing sizeOf equations, the unknown-`es'`
+haves) before those simp calls ran; iteration-3 was simply the first
+run in which the frame's tactic block executed to completion. Test A's
+"clean pass" was a grep artifact — lean-direct prints errors as
+`FILE:LINE: error:`, and the piped `timeout` exit code was swallowed.
+
+The defs themselves (the WF `evalStore` with the inlined block arm +
+`evalStoreSeq`) compile fast and clean — proven by the
+definitions-only build (EXIT=0). The architecture stands; the blocker
+is tactical.
+
+**Resume recipe** (the next sitting, in order):
+1. Re-apply the two definition edits and the frame edit to
+   `Morph/StoreEval.lean` (the edit scripts are in the session log; the
+   frame's canonical text = the size form with the hEqB/hszT/hhrest
+   haves, the have-form rewrites, and the bare-`simp` getLast step).
+2. In the `let_`/`ifThenElse` cases, replace
+   `simp only [evalStore, Morph.Executable.evalWithFuel]` with
+   targeted rewrites (`rw [evalStore.eq_def]` then iota, or the
+   specific leaf equations via `show`-normalized succ-form goals) —
+   the goal is to keep the `@[defeq]` equations out of simp's
+   rewrite set on symbolic-fuel terms while still unfolding the
+   scrutinee's own constructor case.
+3. Re-land the pins: three stay `native_decide`; the two
+   `Expr`/`MemByte`-typed ones need `by simp [evalStore] <;> rfl`
+   tested **in isolation** (the memory-op variants hang — do not add
+   `Morph.Memory.*` to the simp set).
+4. Re-apply the Agree size restructure (written and scp'd once
+   already; the text is in the session log) once StoreEval is green.
+5. Full Lean suite + 58/58 corpus + 6/6 store rows, then commit.
