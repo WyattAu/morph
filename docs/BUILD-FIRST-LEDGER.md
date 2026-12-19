@@ -3094,3 +3094,19 @@ layer can assume. The rules, each earned in the ninth pass:
    `by simp [evalStore] <;> rfl` is the fallback for pins whose types
    lack `DecidableEq` — and never add `Morph.Memory.*` defs to that
    simp set (hangs).
+
+### The endgame, iteration 1 (2026-12-19, latest)
+
+The tenth pass's endgame opened on branch `wip-block-arm`. Progress:
+the hne lemma restored (deleting it had broken the nil-vs case's
+vacuous closure — the `unit = v`-shaped residue was the missing
+contradiction), the cons case's simp needs `hx` (the mapM_cons unfold
+re-creates the element term after the cases-hx substitution), and the
+none-hx case's eq_def route fires: `rw [evalWithFuel.eq_def …]`
+rewrites the goal's RHS to the match-term with the hx-none substituted.
+Two residues remain, both the same mechanism: the `mapM_cons` rewrite
+fails inside the *unreduced* match-term (the iota must be forced before
+it — try `simp only` with the hx/eq rules first, which reduces matchers,
+then the mapM step), and the cons case's hx rule doesn't reach the
+regenerated element. The residuals are in hosting01's `/tmp/e1.log`.
+One to two tactic iterations remain by the convergence rate.
