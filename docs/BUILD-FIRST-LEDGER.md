@@ -3095,39 +3095,18 @@ layer can assume. The rules, each earned in the ninth pass:
    lack `DecidableEq` — and never add `Morph.Memory.*` defs to that
    simp set (hangs).
 
-### The tenth pass, addendum: the hang is dead (2026-12-19, closing)
+### The endgame, iteration 1 (2026-12-19, latest)
 
-**The fix found**: the recipe's step 2 has its concrete shape — **the
-split simp**. `simp only [evalStore, Morph.Executable.evalWithFuel]`
-(joint) hangs; `simp only [evalStore]` followed by
-`simp only [Morph.Executable.evalWithFuel]` (separate) elaborates fast.
-The WF-def's `@[defeq]` equations and the structural def's equations
-must never share one simp-only call on symbolic-fuel terms. The WF
-conventions' rule 1 is amended accordingly: the two equation sets are
-split, not merely avoided.
-
-**What compiles now** (branch `wip-block-arm`, the exact in-flight
-state): the WF `evalStore` with the inlined block arm, the full
-size-form frame with the block case's nil/singleton/≥2 structure, the
-NeverRefuses proofs via `rw [evalStore.eq_def (fuel + 1) m ctx e]`
-(the rewrite alone closes — its built-in rfl reduces the one-level
-match), the refCast_spec simp-unfold, and all five pins in their
-final forms (three `native_decide`, two `by simp [evalStore] <;> rfl`).
-Elaboration: no hang, four residue goals — all in the ≥2-tail's
-mapM/lastOrUnit identification.
-
-**The residues** (the next sitting's only proof work; the shapes are in
-hosting01's `/tmp/t16.log`): the none-hm case needs the mapM_cons →
-hx-none chain closed; the nil-vs case's contradiction; the cons case's
-lastOrUnit identification (`(w :: vs0).getLast?.getD` vs the bind-chain
-form). The working tactic pattern: unfold `evalWithFuel` first, then
-`cases hm : (e'' :: es'').mapM …` on the raw shape, then `hm` as a simp
-rule (its substitution reaches the occurrences `mapM_cons` creates
-afterwards) plus `hx` for the element terms the cons-unfold
-re-creates. Two to four tactic iterations by the prior convergence
-rate.
-
-**Then**: the suite + 58/58 corpus + 6/6 store rows, the Agree size
-re-land (written once already), the D-5 conditional resolves itself
-(the freeze list carries it), and the packet's §4 amend. The branch
-`wip-block-arm` holds the exact state; main stays green at `95f6cac`.
+The tenth pass's endgame opened on branch `wip-block-arm`. Progress:
+the hne lemma restored (deleting it had broken the nil-vs case's
+vacuous closure — the `unit = v`-shaped residue was the missing
+contradiction), the cons case's simp needs `hx` (the mapM_cons unfold
+re-creates the element term after the cases-hx substitution), and the
+none-hx case's eq_def route fires: `rw [evalWithFuel.eq_def …]`
+rewrites the goal's RHS to the match-term with the hx-none substituted.
+Two residues remain, both the same mechanism: the `mapM_cons` rewrite
+fails inside the *unreduced* match-term (the iota must be forced before
+it — try `simp only` with the hx/eq rules first, which reduces matchers,
+then the mapM step), and the cons case's hx rule doesn't reach the
+regenerated element. The residuals are in hosting01's `/tmp/e1.log`.
+One to two tactic iterations remain by the convergence rate.
