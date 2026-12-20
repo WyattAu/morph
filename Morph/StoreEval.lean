@@ -352,6 +352,29 @@ def evalStoreSeq : Nat → Memory → Context → List Expr →
       some (v :: vs, m2)
 end
 
+/-- The block arm's equations, spelled out: the WF equation set has a
+catch-all whose pattern overlaps the block arm's, so `simp only
+[evalStore]` is not deterministic on block expressions. These lemmas pin
+the three shapes (the `eq_def` rewrite plus the kernel's reduction never
+picks the wrong equation). -/
+theorem evalStore_block_nil (fuel : Nat) (m : Memory) (ctx : Context) :
+    evalStore fuel.succ m ctx (.block []) = some (.lit .unit, m) := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block [])]
+
+theorem evalStore_block_singleton (fuel : Nat) (m : Memory) (ctx : Context)
+    (e : Expr) :
+    evalStore fuel.succ m ctx (.block [e]) = evalStore fuel m ctx e := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block [e])]
+
+theorem evalStore_block_cons (fuel : Nat) (m : Memory) (ctx : Context)
+    (e e' : Expr) (es'' : List Expr) :
+    evalStore fuel.succ m ctx (.block (e :: e' :: es'')) =
+      (evalStore fuel m ctx e).bind (fun p =>
+        match p with
+        | (_, m1) => evalStore fuel.succ m1 ctx (.block (e' :: es''))) := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block (e :: e' :: es''))]
+  rfl
+
 /-- **The frame lemma's size form** (ADR-039's bridge): for store-free
 expressions, the store-aware evaluator is the pure evaluator with the
 store threaded unchanged.
@@ -447,21 +470,18 @@ theorem evalStore_frame_size (n : Nat) :
                   cases fuel with
                   | zero => simp [evalStore, Morph.Executable.evalWithFuel]
                   | succ fuel' =>
-                      simp only [evalStore]
+                      rw [evalStore_block_cons]
                       rw [ih fuel' m ctx e' he'1 he']
+                      simp only [Morph.Executable.evalWithFuel, List.mapM_cons]
                       cases hx : Morph.Executable.evalWithFuel fuel' ctx e' with
-                      | none =>
-                          rw [Morph.Executable.evalWithFuel.eq_def
-                            (fuel' + 1) ctx (Expr.block (e' :: e'' :: es''))]
-                          rw [List.mapM_cons, hx]
-                          simp only [Bind.bind, Option.bind_none, Option.map_none]
+                      | none => simp
                       | some v =>
                           simp only [Bind.bind, Option.map_some, Option.bind_some]
                           -- the tail occurrence now has the concrete store:
-                          rw [ih (fuel' + 1) m ctx (.block (e'' :: es'')) hszT hhrest]
+                          rw [ih fuel'.succ m ctx (.block (e'' :: es'')) hszT hhrest]
                           simp only [Morph.Executable.evalWithFuel]
-                          -- the tail's mapM is nonempty, so the nil-vs case is
-                          -- vacuous; the cons case identifies the last elements:
+                          -- a nonempty mapM is never `some []`: the last-element
+                          -- match then identifies both sides' last values
                           have hne : (e'' :: es'').mapM
                               (fun x => Morph.Executable.evalWithFuel fuel' ctx x) ≠
                               some [] := by
@@ -479,12 +499,12 @@ theorem evalStore_frame_size (n : Nat) :
                                 | some vs0 => rw [hrest2] at hcon; simp at hcon
                           cases hm : (e'' :: es'').mapM
                               (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
-                          | none =>
-                              rw [hm] at hne; simp at hne
+                          | none => simp [hm]
                           | some vs =>
+                              have hxs : vs ≠ [] := fun h0 => hne (by rw [hm, h0])
                               cases vs with
-                              | nil => rw [hm] at hne; simp at hne
-                              | cons w vs0 => simp [hx, hm]
+                              | nil => exact absurd rfl hxs
+                              | cons w vs0 => simp [hm]
       | _ =>
           cases fuel <;>
             simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
@@ -2085,28 +2105,5 @@ example : (evalStore 3 Memory.empty Context.empty
     (.refFree (.refCreate (.lit (.int 0)) .iso .intType))).map
     (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.isAllocated)) =
     some (some false) := by native_decide
-
-/-- The block arm's equations, spelled out: the WF equation set has a
-catch-all whose pattern overlaps the block arm's, so `simp only
-[evalStore]` is not deterministic on block expressions. These lemmas pin
-the three shapes (the `eq_def` rewrite plus the kernel's reduction never
-picks the wrong equation). -/
-theorem evalStore_block_nil (fuel : Nat) (m : Memory) (ctx : Context) :
-    evalStore (fuel + 1) m ctx (.block []) = some (.lit .unit, m) := by
-  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block [])]
-
-theorem evalStore_block_singleton (fuel : Nat) (m : Memory) (ctx : Context)
-    (e : Expr) :
-    evalStore (fuel + 1) m ctx (.block [e]) = evalStore fuel m ctx e := by
-  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block [e])]
-
-theorem evalStore_block_cons (fuel : Nat) (m : Memory) (ctx : Context)
-    (e e' : Expr) (es'' : List Expr) :
-    evalStore (fuel + 1) m ctx (.block (e :: e' :: es'')) =
-      (evalStore fuel m ctx e).bind (fun p =>
-        match p with
-        | (_, m1) => evalStore (fuel + 1) m1 ctx (.block (e' :: es''))) := by
-  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block (e :: e' :: es''))]
-  rfl
 
 end Morph.StoreEval
