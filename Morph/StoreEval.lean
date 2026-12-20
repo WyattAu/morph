@@ -2086,4 +2086,27 @@ example : (evalStore 3 Memory.empty Context.empty
     (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.isAllocated)) =
     some (some false) := by native_decide
 
+/-- The block arm's equations, spelled out: the WF equation set has a
+catch-all whose pattern overlaps the block arm's, so `simp only
+[evalStore]` is not deterministic on block expressions. These lemmas pin
+the three shapes (the `eq_def` rewrite plus the kernel's reduction never
+picks the wrong equation). -/
+theorem evalStore_block_nil (fuel : Nat) (m : Memory) (ctx : Context) :
+    evalStore (fuel + 1) m ctx (.block []) = some (.lit .unit, m) := by
+  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block [])]
+
+theorem evalStore_block_singleton (fuel : Nat) (m : Memory) (ctx : Context)
+    (e : Expr) :
+    evalStore (fuel + 1) m ctx (.block [e]) = evalStore fuel m ctx e := by
+  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block [e])]
+
+theorem evalStore_block_cons (fuel : Nat) (m : Memory) (ctx : Context)
+    (e e' : Expr) (es'' : List Expr) :
+    evalStore (fuel + 1) m ctx (.block (e :: e' :: es'')) =
+      (evalStore fuel m ctx e).bind (fun p =>
+        match p with
+        | (_, m1) => evalStore (fuel + 1) m1 ctx (.block (e' :: es''))) := by
+  rw [evalStore.eq_def (fuel + 1) m ctx (Expr.block (e :: e' :: es''))]
+  rfl
+
 end Morph.StoreEval
