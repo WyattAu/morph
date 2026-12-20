@@ -3207,3 +3207,24 @@ in HAdd shape — the dtree-key direction may be inverted here.
 
 Branch `wip-block-arm` holds the exact state; main stays green at the
 ledger's iteration-3 note.
+
+### The endgame, iteration 5 (2026-12-20, latest)
+
+**The root cause, corrected**: the "elaboration flakes" were the
+environment-dependent equation ambiguity of the WF `evalStore`'s
+`@[defeq]` equation set (the catch-all's pattern overlaps the block
+arm's; which one simp picks varies with the olean state). The fix is
+named helper lemmas (`evalStore_block_nil/singleton/cons`, proved via
+`rw [evalStore.eq_def …]` so the kernel's reduction decides the arm),
+in succ-form so `rw` matches syntactically.
+
+**State on `wip-block-arm` (`923bac0`)**: the frame's ≥2 branch is
+through the helper rewrite and the ih at `fuel'.succ`; **two goals
+remain, both the last-element identification** (the RHS's bind-form
+tail vs `lastOrUnit`). The recorded fix: fold the bind back with
+`← List.mapM_cons`, then the lemma
+`o ≠ some [] → (match Option.map (v :: ·) o with | vs' => vs'.getLast!) =
+Option.map lastOrUnit o` (proved by cases on o/xs; the nonempty case
+needs `getLast!_cons_cons`-style simp lemmas from the default set).
+After that: the Agree re-land with the same helpers, the suite, the
+gates, the merge.
