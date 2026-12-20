@@ -3184,3 +3184,26 @@ the five hEq insertion points (inspect the binder scope at the
 cases-hfo arms). The shapes are in hosting01's `/tmp/a1.log`. StoreEval
 is green on this branch (two consecutive clean runs); the Agree
 re-land is the only thing between the branch and the suite gates.
+### The endgame, iteration 4: the Agree hang (2026-12-20, latest)
+
+Both syntactic fixes applied and committed (the stacked docstring
+removed; the five hEq identifiers qualified to `Syntax.Expr.*`). The
+Agree elaboration now **hangs** (exit 124, silent, no heartbeat fire) —
+the `simp only [evalStore] at h1 h2` calls against the WF equations
+hang in this module even though the same pattern compiled in
+StoreEval's frame. The difference to hunt: StoreEval's calls ran on
+goals whose fuel was cased to `fuel'.succ` constructor shape; the
+Agree's run after `rcases fuel` where the hypotheses carry `fuel + 1`
+in HAdd shape — the dtree-key direction may be inverted here.
+
+**The bisect plan** (the next sitting, sorry-bomb pattern):
+1. Bomb the block case's three sub-branches one at a time (nil /
+   singleton / ≥2) — localize which branch's tactics hang.
+2. Within the hanging branch, replace `simp only [evalStore] at h1 h2`
+   with `rw [evalStore.eq_def (fuel + 1) m ctx e] at h1 h2` + iota —
+   the NeverRefuses idiom, which is proven fast.
+3. The hEq haves' `by simp` are proven fast (the probes) — not
+   suspects.
+
+Branch `wip-block-arm` holds the exact state; main stays green at the
+ledger's iteration-3 note.
