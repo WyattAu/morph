@@ -30,6 +30,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        # full history: the affected-set computation needs the merge base
+        fetch-depth: 0
 
     - name: Cache elan toolchain
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -57,11 +60,41 @@ jobs:
         restore-keys: |
           lake-${{ runner.os }}-
 
-    - name: Build Morph
+    - name: Import graph report
+      run: python3 scripts/lean-import-graph.py --pkg . --top 15
+
+    - name: Compute affected modules
+      id: affected
+      if: github.event_name == 'pull_request'
+      run: |
+        BASE="origin/${{ github.base_ref }}"
+        CHANGED=$(git diff --name-only --diff-filter=ACMR "$BASE...HEAD" -- 'Morph/*.lean' 'Morph/**/*.lean' | tr '\n' ' ')
+        DELETED=$(git diff --name-only --diff-filter=D "$BASE...HEAD" -- 'Morph/*.lean' 'Morph/**/*.lean')
+        if [ -z "$CHANGED" ] || [ -n "$DELETED" ]; then
+          echo "targets=Morph" >> "$GITHUB_OUTPUT"
+          echo "no safe narrowing (no Lean changes or a deletion): full Morph build"
+          exit 0
+        fi
+        TARGETS=$(python3 scripts/lean-import-graph.py --pkg . --changed $CHANGED --json \
+          | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["affected"]))')
+        if [ -z "$TARGETS" ]; then TARGETS=Morph; fi
+        echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+        echo "affected modules: $(echo "$TARGETS" | wc -w)"
+
+    - name: Build affected modules (pull request)
+      if: github.event_name == 'pull_request'
+      run: lake build ${{ steps.affected.outputs.targets }} 2>&1 | tee build.log
+
+    - name: Build Morph (push to main, dispatch)
+      if: github.event_name != 'pull_request'
       run: lake build Morph 2>&1 | tee build.log
 
     - name: Build Morph.Tests
+      if: github.event_name != 'pull_request'
       run: lake build Morph.Tests
+
+    - name: Ensure build log
+      run: touch build.log
 
     - name: Check for errors
       run: |
