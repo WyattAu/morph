@@ -3,7 +3,7 @@ SPDX-License-Identifier: Apache-2.0 -/
 
 import Morph.MIR
 import Morph.StoreEval
-import Morph.Proofs.Memory.Safety
+import Morph.MemoryLemmas
 
 /-!
 # The store-threaded MIR step (ADR-043's model level)
