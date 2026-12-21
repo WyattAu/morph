@@ -3146,3 +3146,24 @@ in HAdd shape — the dtree-key direction may be inverted here.
 
 Branch `wip-block-arm` holds the exact state; main stays green at the
 ledger's iteration-3 note.
+
+### The WF-ambiguity audit and the lean-lsp trial (2026-12-21)
+
+**The WF audit** (the estate-wide sweep of well-founded definitions):
+14 WF defs carry explicit `termination_by` measures (Specs/TypeSystem,
+Specs/Subtyping, TypeChecker, Specs/Maths, plus the branch's
+`evalStore`). 12 of the 14 are unfolded by `simp [...]` in consumers.
+5 have the overlap shape (a specific arm plus a catch-all in the
+outermost match): `mLit`, `tS` (39 simp-sites), `isSubV`, `isSubListV`,
+`checkType` (14). These are the at-risk set for the evalStore-class
+ambiguity: it bites only when a simp call must choose among overlapping
+equations on a goal shape matching both. The rule for consumers: if a
+proof over one of these flakes, apply the helper-lemma pattern
+(`rw [def.eq_def ...]`) instead of chasing the flake.
+
+**The lean-lsp trial: blocked on fleet config.** No lean-lsp binary is
+installed on this workstation and no lean-lsp MCP server is configured
+for this session's tool surface. The trial needs a dotfiles change
+(install + opencode.jsonc server entry) in a future session; the
+`scripts/proof-loop.sh` codification captures the fast-feedback practice
+available today.
