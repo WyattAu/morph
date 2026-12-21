@@ -38,11 +38,11 @@
 | MemoryAcyclicity | 137 lines | 274 lines | 41 lines | 13 | 0 | Complete |
 | MemoryAffineLogic | 233 lines | 239 lines | 36 lines | 18 | 0 | Complete |
 | MemoryBounds | 325 lines | 599 lines | 54 lines | 19 | 0 | Complete |
-| MemoryModel | 227 lines | 521 lines | 47 lines | 34 | 0 | Complete |
+| MemoryModel | 245 lines | 561 lines | 47 lines | 34 | 0 | Complete |
 | ModuleExistential | 338 lines | 145 lines | 46 lines | 21 | 0 | Complete |
 | ModuleSystem | 265 lines | 305 lines | 162 lines | 27 | 0 | Complete |
 | MonadicEffect | 109 lines | 98 lines | 19 lines | 17 | 0 | Complete |
-| MorphLanguage | 460 lines | 380 lines | 142 lines | 28 | 0 | Complete |
+| MorphLanguage | 466 lines | 380 lines | 142 lines | 28 | 0 | Complete |
 | OperatorNullCoalescing | 88 lines | 108 lines | 25 lines | 10 | 0 | Complete |
 | RegistryConsensus | 103 lines | 36 lines | 25 lines | 12 | 0 | Complete |
 | SchedulerRandomizedStealing | 99 lines | 54 lines | 41 lines | 14 | 0 | Complete |
