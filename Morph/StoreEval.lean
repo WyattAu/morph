@@ -357,6 +357,11 @@ catch-all whose pattern overlaps the block arm's, so `simp only
 [evalStore]` is not deterministic on block expressions. These lemmas pin
 the three shapes (the `eq_def` rewrite plus the kernel's reduction never
 picks the wrong equation). -/
+theorem getLast!_cons_cons_id (v w : Expr) (ws : List Expr) :
+    (v :: w :: ws).getLast! = (w :: ws).getLast! := by
+  rw [List.getLast!_cons_eq_getLastD, List.getLast!_cons_eq_getLastD]
+  cases ws <;> rfl
+
 theorem evalStore_block_nil (fuel : Nat) (m : Memory) (ctx : Context) :
     evalStore fuel.succ m ctx (.block []) = some (.lit .unit, m) := by
   rw [evalStore.eq_def fuel.succ m ctx (Expr.block [])]
@@ -499,12 +504,34 @@ theorem evalStore_frame_size (n : Nat) :
                                 | some vs0 => rw [hrest2] at hcon; simp at hcon
                           cases hm : (e'' :: es'').mapM
                               (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
-                          | none => simp [hm]
+                          | none =>
+                              -- the goal's bind-chain is mapM's unfold with
+                              -- `pure`; rewrite it to none, both sides reduce
+                              have hfold0 : ((Morph.Executable.evalWithFuel fuel' ctx e'').bind
+                                  fun x =>
+                                    (List.mapM (Morph.Executable.evalWithFuel fuel' ctx) es'').bind
+                                      fun xs => pure (x :: xs)) = none := by
+                                have hm' := hm
+                                rw [List.mapM_cons] at hm'
+                                exact hm'
+                              rw [hfold0]
+                              simp
                           | some vs =>
                               have hxs : vs ≠ [] := fun h0 => hne (by rw [hm, h0])
                               cases vs with
                               | nil => exact absurd rfl hxs
-                              | cons w vs0 => simp [hm]
+                              | cons w vs0 =>
+                                  -- the last element of a 2+ list is the
+                                  -- tail's last (getLast!_cons_cons_id)
+                                  have hfold2 : ((Morph.Executable.evalWithFuel fuel' ctx e'').bind
+                                      fun x =>
+                                        (List.mapM (Morph.Executable.evalWithFuel fuel' ctx) es'').bind
+                                          fun xs => pure (x :: xs)) = some (w :: vs0) := by
+                                    have hm' := hm
+                                    rw [List.mapM_cons] at hm'
+                                    exact hm'
+                                  rw [hfold2]
+                                  simp [getLast!_cons_cons_id]
       | _ =>
           cases fuel <;>
             simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
