@@ -5,7 +5,7 @@ import Morph.ClifTarget
 import Morph.ClifRender
 import Morph.MIRStore
 import Morph.StoreEval
-import Morph.Proofs.Memory.Safety
+import Morph.MemoryLemmas
 
 /-!
 # The store-threaded CLIF step (ADR-043, landing-plan step 2)
