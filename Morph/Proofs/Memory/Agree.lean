@@ -857,13 +857,13 @@ theorem evalStore_low_agree_size (n : Nat)
                           obtain ⟨av2, nm2⟩ := p2
                           rw [hsub2] at h2
                           simp only [Bind.bind, Option.bind_some] at h2
-                              obtain ⟨_, hmagree⟩ :=
+                          obtain ⟨_, hmagree⟩ :=
                             ih ctx1 ctx2 hlow fuel e' (by have h' := hn; rw [hEqB, hEqC] at h'; omega) hfo1 hpub1
                               m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
                           obtain ⟨hval, hmagree2⟩ :=
                             ih ctx1 ctx2 hlow (fuel + 1)
                               (Syntax.Expr.block (e'' :: es''))
-                              (by have h' := hn; rw [hEqB, hEqC, hEqB2] at h'; omega)
+                              (by have h' := hn; rw [hEqB, hEqC] at h'; rw [hEqB2]; omega)
                               (FirstOrder.block (e'' :: es'') hfo2) hpubT
                               nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
                           exact ⟨hval, hmagree2⟩
