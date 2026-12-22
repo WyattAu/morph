@@ -13,7 +13,7 @@ import Morph.StoreLower
 import Morph.TypeChecker
 import Morph.ClifEmit
 import Morph.HIRFunc
-import Morph.HIRToMIRBranch
+import Morph.HIRToMIRLower
 import Morph.ClifCfgEncode
 import Morph.Specs.MorphLanguage.Spec
 
