@@ -123,7 +123,7 @@ def isFreed (σ : Store) (loc : Loc) : Bool :=
 /-! ## Store Typing Invariant
 
 The real store invariant is `StoreTyped` / `StoreInv` in
-`Morph/Specs/TypeSystem/StoreTyping.lean`, which additionally relates each
+`Morph/Proofs/TypeSoundness/StoreTyping.lean`, which additionally relates each
 location to the `StoreTyp` map used for typing and requires the stored value to
 inhabit its declared type. An earlier placeholder tracked only the freed list
 and has been removed. -/

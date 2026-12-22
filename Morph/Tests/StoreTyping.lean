@@ -1,14 +1,14 @@
 /- Copyright 2024-2025 The Morph Project Authors
 SPDX-License-Identifier: Apache-2.0 -/
 
-import Morph.Specs.TypeSystem.StoreTyping
+import Morph.Proofs.TypeSoundness.StoreTyping
 import Morph.Semantics
 
 /-!
 # Tests for the store-typing layer (Phase 1d)
 
 Concrete instantiations of `HasTypeS` / `StoreInv` and the memory-safety
-theorems of `Morph.Specs.TypeSystem.StoreTyping`:
+theorems of `Morph.Proofs.TypeSoundness.StoreTyping`:
 
 * an allocated location can be loaded, written and freed (no stuck heap op);
 * freeing removes the location from the store typing, so no well-typed
