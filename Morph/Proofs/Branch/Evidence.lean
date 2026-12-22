@@ -2,7 +2,28 @@
 SPDX-License-Identifier: Apache-2.0
 -/
 
-import Morph.HIRToMIRBranch
+import Morph.HIRToMIRCore
+import Morph.HIRToMIRTotal
+import Morph.Proofs.Branch.Merge
+import Morph.Proofs.Branch.Fragments
+import Morph.Proofs.Branch.Fuel
+import Morph.Proofs.Branch.LoopAlloc
+import Morph.Proofs.Branch.Assembly
+import Morph.Proofs.Branch.Equations
+import Morph.HIRToMIRLower
+import Morph.Proofs.Branch.Infra
+import Morph.Proofs.Branch.ArmTotal
+import Morph.Proofs.Branch.ArmBroke
+import Morph.Proofs.Branch.ArmContinued
+import Morph.Proofs.Branch.LoopBodyRun
+import Morph.Proofs.Branch.Oracle
+import Morph.Proofs.Branch.BindArm
+import Morph.Proofs.Branch.LoopLookup
+import Morph.Proofs.Branch.Spine
+import Morph.Proofs.Branch.WhileLoop
+import Morph.Proofs.Branch.Total
+import Morph.Proofs.Branch.IfTotal
+import Morph.Proofs.Branch.TopLevel
 
 /-!
 # Stage C evidence: end-to-end program pins (C7 spine)

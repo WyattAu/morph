@@ -5,7 +5,6 @@ import Morph.Frontend.HIRInterp
 import Morph.Frontend.HIRLower
 import Morph.Frontend.HIREval
 import Morph.StoreEval
-import Morph.Proofs.Memory.Safety
 
 /-!
 # The store-aware HIR interpreter (ADR-043, the surface half)
