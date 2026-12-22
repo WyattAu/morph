@@ -1,6 +1,6 @@
 {
   "data": {
-    "package": "morph-p25",
+    "package": "morph-p27",
     "statements": {
       "Main": {
         "cacheDirOf": "9b3ac8d01a657a62",
@@ -1562,15 +1562,25 @@
       "Morph.Proofs.Branch.IfTotal": {
         "lowerStmtsCFG_bindArm_if_total": "cddf8209829691fe"
       },
-      "Morph.Proofs.Branch.Infra": {
+      "Morph.Proofs.Branch.Infra.ArmInv": {
+        "lowerStmtsCFG_arm_inv": "82d6ef9624b27e99",
+        "lowerStmtsCFG_arm_rho": "8497994e503bd214"
+      },
+      "Morph.Proofs.Branch.Infra.BranchFresh": {
+        "lowerStmtsCFG_branch_fresh": "56cc30c4eaa4481d"
+      },
+      "Morph.Proofs.Branch.Infra.BranchInv": {
+        "BranchStep_exprStmt": "506615b568f989ee",
+        "BranchStep_varDecl": "ddb25b84b77935a9",
+        "lowerStmtsCFG_branch_inv": "61d63f3ef3c90542"
+      },
+      "Morph.Proofs.Branch.Infra.BranchStep": {
         "ArmStmts_exprStmt": "6e356ed10d6bb33c",
         "ArmStmts_if": "5da93f43138a191a",
         "ArmStmts_nop": "932d2d3cd5fba82f",
         "ArmStmts_returnStmt": "d2c0f13b228a2d26",
         "BranchStep_assign": "6d76aa2022926450",
-        "BranchStep_exprStmt": "506615b568f989ee",
         "BranchStep_if": "3d303c65ec345774",
-        "BranchStep_varDecl": "ddb25b84b77935a9",
         "BranchStmts_assign": "d553afb0a890ecff",
         "BranchStmts_exprStmt": "0d00ac71eec263e2",
         "BranchStmts_if": "78a2dd80eab541fe",
@@ -1578,33 +1588,39 @@
         "BranchStmts_returnStmt": "daecec1d3cc677ba",
         "BranchStmts_varDecl": "d607599d4a8ded87",
         "IsPure_not_phi": "07f9f8e96a265165",
-        "arrNe_restExit": "95f08491dc89c3ba",
         "boolOf_of_lit": "7c6dbe587d5fe934",
         "execBlockFromIn_branch_false": "dc3fe076a71e3a0b",
         "execBlockFromIn_branch_true": "88c4d773b731ce46",
         "execBlockFromIn_goto": "d40e3d94343baa49",
         "execBlockFromIn_instrs_prefix": "d37aa9fd2e46ae49",
-        "execBlockFromIn_prev_irrelevant_of_noPhi": "38be2efc0c37e5f1",
         "execBlockFromIn_return": "9de7d698327b48e5",
         "execInstrsFullFromIn_append": "fbd0b21ad7405799",
         "execInstrsFullFromIn_of_noPhi": "96691f93554a5d7e",
         "execInstrsFullFromIn_phis_hit": "c31b518eb128a76f",
-        "execInstrsFullFrom_append": "ae5c733cd64d270c",
-        "getLast": "177dba7f6414e436",
-        "if_assembly_exit": "06c6a75820b4b846",
-        "joinPrefix_exec": "950f86dc53b5a938",
-        "joinPrefix_execE": "7af7c547a7935454",
+        "execInstrsFullFrom_append": "ae5c733cd64d270c"
+      },
+      "Morph.Proofs.Branch.Infra.Freshness": {
         "lowerStmtsCFG_arm_fresh": "699cf20597d5304c",
-        "lowerStmtsCFG_arm_inv": "82d6ef9624b27e99",
-        "lowerStmtsCFG_arm_rho": "8497994e503bd214",
-        "lowerStmtsCFG_branchArm_rho": "19895d38a2d4aa41",
-        "lowerStmtsCFG_branch_fresh": "56cc30c4eaa4481d",
-        "lowerStmtsCFG_branch_inv": "61d63f3ef3c90542",
-        "lowerStmtsCFG_instrs_pure": "8cc024e1403b6a5a",
-        "lowerStmtsCFG_loopBody_fresh": "c87749d73dc47277",
-        "lowerStmtsCFG_loopBody_inv": "453e7b801ee208e1",
+        "lowerStmtsCFG_loopBody_fresh": "c87749d73dc47277"
+      },
+      "Morph.Proofs.Branch.Infra.InstrsPure": {
+        "lowerStmtsCFG_instrs_pure": "8cc024e1403b6a5a"
+      },
+      "Morph.Proofs.Branch.Infra.JoinPrefix": {
+        "joinPrefix_exec": "950f86dc53b5a938",
         "mkMergePhis_exec": "bade820f5745018b",
         "mkMergePhis_execE": "f779c37fa16442ec"
+      },
+      "Morph.Proofs.Branch.Infra.JoinPrefixExec": {
+        "arrNe_restExit": "95f08491dc89c3ba",
+        "execBlockFromIn_prev_irrelevant_of_noPhi": "38be2efc0c37e5f1",
+        "getLast": "177dba7f6414e436",
+        "if_assembly_exit": "06c6a75820b4b846",
+        "joinPrefix_execE": "7af7c547a7935454",
+        "lowerStmtsCFG_branchArm_rho": "19895d38a2d4aa41"
+      },
+      "Morph.Proofs.Branch.Infra.LoopBodyInv": {
+        "lowerStmtsCFG_loopBody_inv": "453e7b801ee208e1"
       },
       "Morph.Proofs.Branch.LoopAlloc": {
         "mkCarried_growth_fresh": "6d164d91c6896808",
@@ -6004,6 +6020,6 @@
   },
   "fmt": "estate.data",
   "kind": "lean-pkg.statement-manifest",
-  "updated_at": "2026-12-22T12:56:27Z",
+  "updated_at": "2026-12-22T13:34:13Z",
   "ver": 1
 }

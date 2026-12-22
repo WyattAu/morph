@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# a force-push supersedes the old run: cancel it instead of paying for both
+concurrency:
+  group: lean-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Morph
@@ -74,7 +79,11 @@ jobs:
           lake-build-${{ runner.os }}-
 
     - name: Import graph report
-      run: python3 scripts/lean-import-graph.py --pkg . --top 15
+      # cascade budget is advisory for one loop (LEAN-PKG LP-16): a module
+      # that rebuilds more than 100 modules is reported, not blocked, until
+      # the aggregator unwind lands and the exit code can graduate
+      continue-on-error: true
+      run: python3 scripts/lean-import-graph.py --pkg . --top 15 --cascade-budget 100
 
     - name: Check statement manifest
       run: python3 scripts/lean-statement-hash.py --pkg . --check lean-statement-manifest.json

@@ -37,6 +37,12 @@ single proof. Those are a different kind of work (extracting helper lemmas
 from one long induction) and belong to the proof loop, not to module
 surgery.
 
+Nor do splits reduce the cascade budget: every new module joins every
+downstream cascade. `Morph.Core`'s cascade was 215 of 333 modules before the
+LP-10 splits and 249 of 367 after them. LP-11 (aggregator unwind) is the
+only phase that reduces it; LP-10 trades a smaller re-elaboration unit for a
+larger module count.
+
 ## Measured baseline (2026-12-21)
 
 Tool: `scripts/lean-import-graph.py` (vendored from
