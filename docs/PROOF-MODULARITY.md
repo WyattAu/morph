@@ -15,6 +15,28 @@ proof term changed.
 The target invariant: **a proof edit re-elaborates exactly one module**.
 A statement edit is a breaking change and may re-elaborate downstream.
 
+## Status (2026-12-22)
+
+Phase 1 is complete: LP-9 is zero for Morph (no production module imports a
+proof module), merged in PRs #2..#4 and verified by the oracle.
+
+Phase 2 is underway: `StoreTyping`, `Equations`, `Fragments`, `TopLevel`,
+`Oracle` and `Evidence` are split and merged; `Merge` is in review (#11).
+Every split preserves the declaration count exactly and is CI-verified.
+
+The remaining over-budget proof modules fall into two classes, measured on
+2026-12-22 by the largest single declaration in each file:
+
+| Class | Files (lines, declarations) | Work unit |
+|---|---|---|
+| Splittable by file surgery (max declaration <= 400) | Infra (2877, 43), LoopLookup (1466, 19), Agree (980, 31) | one PR per file |
+| Needs proof refactoring (one declaration > 400) | LoopBodyRun (4420), BindArm (2868), Total (2413), ArmTotal (1878), IfTotal (1807), WhileLoop (1638), Spine (1523), ArmContinued (1331), ArmBroke (1220), Correct (679), Progress (671), Preservation (653), AgreeGeneral (404) | one theorem at a time, via `proof-loop.sh` |
+
+A file split cannot fix the second class: moving files never shortens a
+single proof. Those are a different kind of work (extracting helper lemmas
+from one long induction) and belong to the proof loop, not to module
+surgery.
+
 ## Measured baseline (2026-12-21)
 
 Tool: `scripts/lean-import-graph.py` (vendored from
