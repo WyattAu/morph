@@ -4,6 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 
 import Morph.HIRToMIRCore
 import Morph.HIRToMIRTotal
+import Morph.HIRToMIRPhis
 
 /-!
 # Proof crate `Merge` (L0 leaf): arm-merge allocation helpers
@@ -34,15 +35,6 @@ namespace Morph.HIRToMIRCorrect
 open Morph.Core
 open Morph.HIRToMIR
 open Morph.MIR
-
-/-- Ids rebound in either arm exit env relative to the pre-branch env, in
-pre-branch order, without duplicates. -/
-def mergeIds (ρ ltρ leρ : List (HIR.Id × ValId)) : List HIR.Id :=
-  (ρ.map Prod.fst).foldl (fun acc j =>
-    if acc.contains j then acc
-    else if rhoLookup ltρ j != rhoLookup ρ j ||
-            rhoLookup leρ j != rhoLookup ρ j then acc ++ [j]
-    else acc) []
 
 /-- `rhoLookup` succeeds (for some register) at any id occurring in `ρ`. -/
 theorem rhoLookup_some_of_mem {ρ : List (HIR.Id × ValId)} {id : HIR.Id}
@@ -151,26 +143,6 @@ theorem mergeIds_mem_diff {ρ ltρ leρ : List (HIR.Id × ValId)} {id : HIR.Id}
   unfold mergeIds at hmem
   exact inv _ _ (by intro x hx; simp at hx) _ hmem
 
-/-- Allocate one fresh merged register per id with merge phis from both arm
-exits. `none` when an arm exit lacks a merged id (impossible for
-lowering-produced envs, which only grow — the `none` branch keeps the
-definition total). -/
-def mkMergePhis (ρ ltρ leρ : List (HIR.Id × ValId)) (s : Nat)
-    (predT predE : MIR.BlockId) : List HIR.Id →
-    Option (List Instr × Nat × List (HIR.Id × ValId))
-  | [] => some ([], s, ρ)
-  | id :: ids =>
-      match rhoLookup ltρ id with
-      | none => none
-      | some srcT =>
-          match rhoLookup leρ id with
-          | none => none
-          | some srcE =>
-              match mkMergePhis ρ ltρ leρ (s + 1) predT predE ids with
-              | none => none
-              | some (phis, s', ρ') =>
-                  some ([.phi s predT srcT, .phi s predE srcE] ++ phis, s',
-                    (id, s) :: ρ')
 
 /-- Merging only bumps the supply. -/
 theorem mkMergePhis_le {ρ ltρ leρ : List (HIR.Id × ValId)} {s : Nat}

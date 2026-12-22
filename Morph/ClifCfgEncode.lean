@@ -5,8 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 import Morph.ClifBlocks
 import Morph.ClifLower
 import Morph.ClifRender
-import Morph.HIRToMIRBranch
-import Morph.Proofs.Branch.Evidence
+import Morph.HIRToMIRLower
 
 /-!
 # Stage C items C4b/C5: encoding a MIR CFG into the CLIF block model
@@ -36,7 +35,7 @@ entry block only; a `.const 0 (.int _)` is a real definition and is left alone.
 ## What this file does and does not prove
 
 It is the encoder plus evidence. The four `native_decide` facts run real
-lowerings (`Morph/Proofs/Branch/Evidence.lean`'s `ifProg`, `ifProgFalse`, `ifThenAdd`)
+lowerings (the local `ifLtProg`, `ifLtProgFalse`, `ifLtThenAdd`)
 through `Cfg.run` — HIR statement list → lowerer → CLIF block model → value —
 and two refusals (a `switch`, a non-leading phi). The general statement, that
 *any* MIR run through the edge-aware executor is reproduced by the encoded
@@ -311,7 +310,8 @@ example : (runLowered ifLtThenAdd 6 == some (.int 5)) = true := by native_decide
 /-- A literal boolean condition is refused at encoding: `.const (.bool true)`
 has no CLIF instruction in the subset. This is the narrowing named above, not a
 lowering bug — `execFuncFrom` runs the same program. -/
-example : (runLowered Morph.HIRToMIRCorrect.ifProg 6 == none) = true := by
+example : (runLowered ⟨[.ifStmt (.lit (.bool true))
+      [.exprStmt (.lit (.int 10))] [.exprStmt (.lit (.int 20))]]⟩ 6 == none) = true := by
   native_decide
 
 /-- `switch` is refused rather than given an encoding. -/

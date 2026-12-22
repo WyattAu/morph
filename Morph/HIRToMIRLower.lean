@@ -4,9 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 
 import Morph.HIRToMIRCore
 import Morph.HIRToMIRTotal
-import Morph.Proofs.Branch.Merge
+import Morph.HIRToMIRPhis
 import Morph.ClifPhiPass
-import Morph.Proofs.Branch.LoopAlloc
 
 /-!
 # Stage C lowering: `Lowered`, `lowerStmtsCFG`, `lowerProgramCFG`
