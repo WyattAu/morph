@@ -20,7 +20,8 @@ in the estate-keys skill. Dogfood before writing: `gh search code --owner WyattA
 <!-- hand-authored: preserved on regeneration -->
 ## Hard rules
 
-- (repo-specific rules; what would break if an agent ignored them?)
+- LP-2 exception: pinned `leanprover/lean4:v4.27.0` for active Stage-C WIP;
+  the bump is owned by the morph proof loop, expires 2027-06-30.
 
 ## Known traps
 

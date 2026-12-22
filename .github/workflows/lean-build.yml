@@ -7,6 +7,8 @@ on:
       - 'Morph/**'
       - 'lakefile.lean'
       - 'lean-toolchain'
+      - 'lean-statement-manifest.json'
+      - 'scripts/lean-statement-hash.py'
       - '.github/workflows/lean-build.yml'
   pull_request:
     branches: [main]
@@ -14,6 +16,8 @@ on:
       - 'Morph/**'
       - 'lakefile.lean'
       - 'lean-toolchain'
+      - 'lean-statement-manifest.json'
+      - 'scripts/lean-statement-hash.py'
       - '.github/workflows/lean-build.yml'
   # Hand-trigger for sprints with no watched-path change (YEAR1-SPRINTS rule 1).
   workflow_dispatch:
@@ -50,18 +54,30 @@ jobs:
     - name: Verify Lean toolchain
       run: lean --version
 
+    - name: Cache Lake packages
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        # dependencies only: a source edit must not churn this cache
+        path: .lake/packages
+        key: lake-packages-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}
+        restore-keys: |
+          lake-packages-${{ runner.os }}-
+
     - name: Cache Lake build
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: |
-          .lake/build
-          .lake/packages
-        key: lake-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}
+        # oleans: only valid for the same toolchain, manifest and sources
+        path: .lake/build
+        key: lake-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ hashFiles('Morph/**') }}
         restore-keys: |
-          lake-${{ runner.os }}-
+          lake-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
+          lake-build-${{ runner.os }}-
 
     - name: Import graph report
       run: python3 scripts/lean-import-graph.py --pkg . --top 15
+
+    - name: Check statement manifest
+      run: python3 scripts/lean-statement-hash.py --pkg . --check lean-statement-manifest.json
 
     - name: Compute affected modules
       id: affected
