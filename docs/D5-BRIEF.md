@@ -71,7 +71,7 @@ OCap line landing in 1.x as the roadmap's Y1-Q4 → Y2 trajectory.
 The Group D position is amended by the ninth pass's outcome: the block
 arm's architecture is proven at the definitions level and the remainder
 is a localized tactical fix (the resume recipe in
-`docs/BUILD-FIRST-LEDGER.md`). The pre-committed conditional: the block
-arm rides in 1.0 iff it lands green before the 0.1.0 tag; `forLoop`
-stays 1.x regardless. The "don't gate on Group D" recommendation holds
-in the sense that nothing waits on it.
+`docs/BUILD-FIRST-LEDGER.md`). The pre-committed conditional RESOLVED: the block
+arm landed green (2026-12-23, merged at `649ce4e`) before the 0.1.0 tag,
+so it rides in 1.0; `forLoop` stays 1.x regardless. The "don't gate on
+Group D" recommendation held throughout: nothing ever waited on it.
