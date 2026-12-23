@@ -61,8 +61,8 @@ def hasRef : Expr → Bool
   | .tuple_ es => hasRefList es
   | .arrayLit es => hasRefList es
   | .arrayIndex a i => hasRef a || hasRef i
-  | .refCreate a _ _ => true
-  | .refLoad a => true
+  | .refCreate _a _ _ => true
+  | .refLoad _a => true
   | .refStore _a _v _ => true
   | .refFree _a => true
   | .refCast _a _ => true
@@ -270,8 +270,9 @@ mutual
 /-- The store-threaded evaluator (ADR-039): the ref arms over the
 authority's accessors, the pure leaves, the container arms (let_, if,
 block), and the catch-all delegation. -/
-def evalStore : Nat → Memory → Context → Expr →
-    Option (Expr × Memory)
+def evalStore (fuel : Nat) (m : Memory) (ctx : Context) (e : Expr) :
+    Option (Expr × Memory) :=
+  match fuel, m, ctx, e with
   | 0, _, _, _ => none
   | fuel + 1, m, ctx, e =>
     match e with
@@ -280,7 +281,7 @@ def evalStore : Nat → Memory → Context → Expr →
     | .lit v => some (.lit v, m)
     | .lam n body => some (.lam n body, m)
     | .none_ => some (.lit .none, m)
-    | .refCreate a cap t => do
+    | .refCreate a _cap t => do
         let (av, m1) ← evalStore fuel m ctx a
         match av with
         | .lit _ =>
@@ -322,7 +323,21 @@ def evalStore : Nat → Memory → Context → Expr →
         | .lit (.bool true) => evalStore fuel m1 ctx t
         | .lit (.bool false) => evalStore fuel m1 ctx f
         | _ => none
+    | .block es =>
+        -- ADR-039's bridge, the block case: the elements thread the
+        -- store and the result is the last element's value (unit when
+        -- empty), element-for-element aligned with the pure evaluator
+        -- (whose `.block` maps its elements at `fuel` — the dispatch
+        -- consumes the level). The tail recurses at `fuel + 1` so every
+        -- element evaluates at the same fuel on both sides.
+        match es with
+        | [] => some (.lit .unit, m)
+        | [e] => evalStore fuel m ctx e
+        | e :: (e' :: es'') => do
+            let (_, m1) ← evalStore fuel m ctx e
+            evalStore (fuel + 1) m1 ctx (.block (e' :: es''))
     | _ => (Morph.Executable.evalWithFuel (fuel + 1) ctx e).map (·, m)
+termination_by (fuel, sizeOf e)
 
 /-- Evaluate a sequence of expressions in order, threading the store:
 the multi-step shape of a statement list (each element gets the full
@@ -337,46 +352,197 @@ def evalStoreSeq : Nat → Memory → Context → List Expr →
       some (v :: vs, m2)
 end
 
+/-- The block arm's equations, spelled out: the WF equation set has a
+catch-all whose pattern overlaps the block arm's, so `simp only
+[evalStore]` is not deterministic on block expressions. These lemmas pin
+the three shapes (the `eq_def` rewrite plus the kernel's reduction never
+picks the wrong equation). -/
+theorem getLast!_cons_cons_id (v w : Expr) (ws : List Expr) :
+    (v :: w :: ws).getLast! = (w :: ws).getLast! := by
+  rw [List.getLast!_cons_eq_getLastD, List.getLast!_cons_eq_getLastD]
+  cases ws <;> rfl
+
+theorem evalStore_block_nil (fuel : Nat) (m : Memory) (ctx : Context) :
+    evalStore fuel.succ m ctx (.block []) = some (.lit .unit, m) := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block [])]
+
+theorem evalStore_block_singleton (fuel : Nat) (m : Memory) (ctx : Context)
+    (e : Expr) :
+    evalStore fuel.succ m ctx (.block [e]) = evalStore fuel m ctx e := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block [e])]
+
+theorem evalStore_block_cons (fuel : Nat) (m : Memory) (ctx : Context)
+    (e e' : Expr) (es'' : List Expr) :
+    evalStore fuel.succ m ctx (.block (e :: e' :: es'')) =
+      (evalStore fuel m ctx e).bind (fun p =>
+        match p with
+        | (_, m1) => evalStore fuel.succ m1 ctx (.block (e' :: es''))) := by
+  rw [evalStore.eq_def fuel.succ m ctx (Expr.block (e :: e' :: es''))]
+  rfl
+
+/-- **The frame lemma's size form** (ADR-039's bridge): for store-free
+expressions, the store-aware evaluator is the pure evaluator with the
+store threaded unchanged.
+
+The induction is on the expression's size with the fuel quantified
+inside: the block arm recurses on the tail block at the same fuel over a
+smaller expression, so the size-IH applies at any fuel. -/
+theorem evalStore_frame_size (n : Nat) :
+    ∀ (fuel : Nat) (m : Memory) (ctx : Context) (e : Expr), sizeOf e < n →
+      hasRef e = false →
+      evalStore fuel m ctx e = (Morph.Executable.evalWithFuel fuel ctx e).map (·, m) := by
+  induction n with
+  | zero =>
+      intro fuel m ctx e hn _
+      omega
+  | succ n ih =>
+      intro fuel m ctx e hn href
+      cases e with
+      | let_ a b =>
+          simp only [hasRef, Bool.or_eq_false_iff] at href
+          obtain ⟨hha, hhb⟩ := href
+          have hEq : sizeOf (Expr.let_ a b) = 1 + sizeOf a + sizeOf b := by simp
+          cases fuel with
+          | zero => simp [evalStore, Morph.Executable.evalWithFuel]
+          | succ fuel' =>
+              simp only [evalStore]
+              simp only [Morph.Executable.evalWithFuel]
+              rw [ih fuel' m ctx a (by omega) hha]
+              cases hx : Morph.Executable.evalWithFuel fuel' ctx a with
+              | none => rfl
+              | some v1 =>
+                  simp only [Bind.bind, Option.map_some, Option.bind_some]
+                  rw [ih fuel' m (ctx.pushBv v1) b (by omega) hhb]
+      | ifThenElse c t f =>
+          simp only [hasRef, Bool.or_eq_false_iff] at href
+          obtain ⟨⟨hhc, hht⟩, hhf⟩ := href
+          have hEq : sizeOf (Expr.ifThenElse c t f)
+              = 1 + sizeOf c + sizeOf t + sizeOf f := by simp
+          cases fuel with
+          | zero => simp [evalStore, Morph.Executable.evalWithFuel]
+          | succ fuel' =>
+              simp only [evalStore]
+              simp only [Morph.Executable.evalWithFuel]
+              rw [ih fuel' m ctx c (by omega) hhc]
+              cases hx : Morph.Executable.evalWithFuel fuel' ctx c with
+              | none => rfl
+              | some cv =>
+                  cases cv with
+                  | lit v =>
+                      cases v with
+                      | bool bl =>
+                          cases bl
+                          · simp only [Bind.bind, Option.map_some, Option.bind_some]
+                            rw [ih fuel' m ctx f (by omega) hhf]
+                          · simp only [Bind.bind, Option.map_some, Option.bind_some]
+                            rw [ih fuel' m ctx t (by omega) hht]
+                      | _ => rfl
+                  | _ => rfl
+      | block es =>
+          have hEqB : sizeOf (Expr.block es) = 1 + sizeOf es := by simp
+          have hsz : sizeOf es < n := by omega
+          cases es with
+          | nil =>
+              cases fuel <;>
+                simp [evalStore, Morph.Executable.evalWithFuel, List.mapM_nil]
+          | cons e' es' =>
+              simp only [hasRef, hasRefList, Bool.or_eq_false_iff] at href
+              obtain ⟨he', hrest⟩ := href
+              have hEqB' : sizeOf (Expr.block (e' :: es'))
+                  = 1 + sizeOf (e' :: es') := by simp
+              have hEqC : sizeOf (e' :: es') = 1 + sizeOf e' + sizeOf es' := by simp
+              have hEqB2 : sizeOf (Expr.block es') = 1 + sizeOf es' := by simp
+              have he'1 : sizeOf e' < n := by omega
+              have hszT : sizeOf (Expr.block es') < n := by omega
+              have hhrest : hasRef (Expr.block es') = false := by
+                simpa only [hasRef] using hrest
+              cases es' with
+              | nil =>
+                  -- the singleton block: the element's value, store threaded
+                  cases fuel with
+                  | zero => simp [evalStore, Morph.Executable.evalWithFuel]
+                  | succ fuel' =>
+                      simp only [evalStore]
+                      rw [ih fuel' m ctx e' he'1 he']
+                      simp only [Morph.Executable.evalWithFuel, List.mapM_cons,
+                        List.mapM_nil]
+                      cases hx : Morph.Executable.evalWithFuel fuel' ctx e' with
+                      | none => rfl
+                      | some v => simp [Bind.bind, Option.bind_some, Option.map_some]
+              | cons e'' es'' =>
+                  -- the ≥2 block: the head is discarded, the tail block
+                  -- recursed at the same fuel over a smaller expression
+                  cases fuel with
+                  | zero => simp [evalStore, Morph.Executable.evalWithFuel]
+                  | succ fuel' =>
+                      rw [evalStore_block_cons]
+                      rw [ih fuel' m ctx e' he'1 he']
+                      simp only [Morph.Executable.evalWithFuel, List.mapM_cons]
+                      cases hx : Morph.Executable.evalWithFuel fuel' ctx e' with
+                      | none => simp
+                      | some v =>
+                          simp only [Bind.bind, Option.map_some, Option.bind_some]
+                          -- the tail occurrence now has the concrete store:
+                          rw [ih fuel'.succ m ctx (.block (e'' :: es'')) hszT hhrest]
+                          simp only [Morph.Executable.evalWithFuel]
+                          -- a nonempty mapM is never `some []`: the last-element
+                          -- match then identifies both sides' last values
+                          have hne : (e'' :: es'').mapM
+                              (fun x => Morph.Executable.evalWithFuel fuel' ctx x) ≠
+                              some [] := by
+                            simp only [List.mapM_cons]
+                            intro hcon
+                            cases hf : Morph.Executable.evalWithFuel fuel' ctx e'' with
+                            | none => rw [hf] at hcon; simp at hcon
+                            | some w =>
+                                rw [hf] at hcon
+                                simp only [Bind.bind, Option.bind_some,
+                                  Option.map_some] at hcon
+                                cases hrest2 : es''.mapM
+                                    (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
+                                | none => rw [hrest2] at hcon; simp at hcon
+                                | some vs0 => rw [hrest2] at hcon; simp at hcon
+                          cases hm : (e'' :: es'').mapM
+                              (fun x => Morph.Executable.evalWithFuel fuel' ctx x) with
+                          | none =>
+                              -- the goal's bind-chain is mapM's unfold with
+                              -- `pure`; rewrite it to none, both sides reduce
+                              have hfold0 : ((Morph.Executable.evalWithFuel fuel' ctx e'').bind
+                                  fun x =>
+                                    (List.mapM (Morph.Executable.evalWithFuel fuel' ctx) es'').bind
+                                      fun xs => pure (x :: xs)) = none := by
+                                have hm' := hm
+                                rw [List.mapM_cons] at hm'
+                                exact hm'
+                              rw [hfold0]
+                              simp
+                          | some vs =>
+                              have hxs : vs ≠ [] := fun h0 => hne (by rw [hm, h0])
+                              cases vs with
+                              | nil => exact absurd rfl hxs
+                              | cons w vs0 =>
+                                  -- the last element of a 2+ list is the
+                                  -- tail's last (getLast!_cons_cons_id)
+                                  have hfold2 : ((Morph.Executable.evalWithFuel fuel' ctx e'').bind
+                                      fun x =>
+                                        (List.mapM (Morph.Executable.evalWithFuel fuel' ctx) es'').bind
+                                          fun xs => pure (x :: xs)) = some (w :: vs0) := by
+                                    have hm' := hm
+                                    rw [List.mapM_cons] at hm'
+                                    exact hm'
+                                  rw [hfold2]
+                                  simp [getLast!_cons_cons_id]
+      | _ =>
+          cases fuel <;>
+            simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
+
 /-- **The frame lemma** (ADR-039's bridge): for store-free expressions,
 the store-aware evaluator is the pure evaluator with the store threaded
 unchanged — every existing theorem keeps its scope. -/
 theorem evalStore_frame (fuel : Nat) (m : Memory) (ctx : Context)
     (e : Expr) (h : hasRef e = false) :
-    evalStore fuel m ctx e = (Morph.Executable.evalWithFuel fuel ctx e).map (·, m) := by
-  induction fuel generalizing ctx e m with
-  | zero => rfl
-  | succ fuel ih =>
-      cases e with
-      | let_ a b =>
-          simp only [hasRef, Bool.or_eq_false_iff] at h
-          obtain ⟨hha, hhb⟩ := h
-          simp only [evalStore, Morph.Executable.evalWithFuel]
-          rw [ih m ctx a hha]
-          cases hx : Morph.Executable.evalWithFuel fuel ctx a with
-          | none => rfl
-          | some v1 =>
-              simp only [Bind.bind, Option.map_some, Option.bind_some]
-              rw [ih m (ctx.pushBv v1) b hhb]
-      | ifThenElse c t f =>
-          simp only [hasRef, Bool.or_eq_false_iff] at h
-          obtain ⟨⟨hhc, hht⟩, hhf⟩ := h
-          simp only [evalStore, Morph.Executable.evalWithFuel]
-          rw [ih m ctx c hhc]
-          cases hx : Morph.Executable.evalWithFuel fuel ctx c with
-          | none => rfl
-          | some cv =>
-              cases cv with
-              | lit v =>
-                  cases v with
-                  | bool bl =>
-                      cases bl
-                      · simp only [Bind.bind, Option.map_some, Option.bind_some]
-                        rw [ih m ctx f hhf]
-                      · simp only [Bind.bind, Option.map_some, Option.bind_some]
-                        rw [ih m ctx t hht]
-                  | _ => rfl
-              | _ => rfl
-      | _ => simp [hasRef, evalStore, Morph.Executable.evalWithFuel] at *
+    evalStore fuel m ctx e = (Morph.Executable.evalWithFuel fuel ctx e).map (·, m) :=
+  evalStore_frame_size (sizeOf e + 1) fuel m ctx e (Nat.lt_succ_self _) h
 
 /-- The store-threaded evaluator is a function of its inputs:
 congruence on equal arguments (the bisimulations' determinism step). -/
@@ -450,9 +616,8 @@ theorem refCast_spec (fuel : Nat) (m : Memory) (ctx : Context) (a : Expr)
     (cap : Morph.Core.Capability) (v : Expr) (m' : Memory)
     (heval : evalStore (fuel + 1) m ctx (.refCast a cap) = some (v, m')) :
     ∃ av m1, evalStore fuel m ctx a = some (av, m1) ∧ castAt av m1 cap = some (v, m') := by
-  have h : (evalStore fuel m ctx a).bind
-      (fun avm1 => match avm1 with | (av, m1) => castAt av m1 cap) = some (v, m') := heval
-  obtain ⟨avm1, h1, h2⟩ := bind_some_spec h
+  simp only [evalStore] at heval
+  obtain ⟨avm1, h1, h2⟩ := bind_some_spec heval
   obtain ⟨av, m1⟩ := avm1
   exact ⟨av, m1, h1, h2⟩
 
@@ -516,9 +681,12 @@ theorem NeverRefuses.evalStore (fuel : Nat) :
       ∃ v m', evalStore (fuel + 1) m ctx e = some (v, m') := by
   intro m ctx e h
   cases h with
-  | lit v => exact ⟨.lit v, m, rfl⟩
-  | lam n body => exact ⟨.lam n body, m, rfl⟩
-  | none_ => exact ⟨.lit .none, m, rfl⟩
+  | lit v => exact ⟨.lit v, m, by
+      rw [evalStore.eq_def (fuel + 1) m ctx (Expr.lit v)]⟩
+  | lam n body => exact ⟨.lam n body, m, by
+      rw [evalStore.eq_def (fuel + 1) m ctx (Expr.lam n body)]⟩
+  | none_ => exact ⟨.lit .none, m, by
+      rw [evalStore.eq_def (fuel + 1) m ctx Expr.none_]⟩
 
 /-- The empty store satisfies the invariant trivially. -/
 theorem IdsBelow_empty : IdsBelow Memory.empty := by
@@ -1938,30 +2106,31 @@ it. -/
 example : (evalStore 3 Memory.empty Context.empty
     (.refCast (.refCreate (.lit (.int 0)) .iso .intType) .val)).map
     (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.rights)) =
-    some (some [.val]) := rfl
+    some (some [.val]) := by native_decide
 
 /-- The attenuation chain: after narrowing to `val`, the `iso` cast
 refuses — rights never re-widen. -/
 example : (evalStore 5 Memory.empty Context.empty
     (.refCast (.refCast (.refCreate (.lit (.int 0)) .iso .intType) .val)
-      .iso)).isNone = true := rfl
+      .iso)).isNone = true := by native_decide
 
 
 /-- Creating a reference allocates a fresh block and yields its location. -/
 example : (evalStore 2 Memory.empty Context.empty
     (.refCreate (.lit (.int 0)) .iso .intType)).map Prod.fst =
-    some (.lit (.loc 0)) := rfl
+    some (.lit (.loc 0)) := by simp [evalStore] <;> rfl
 
 /-- Storing then reading the byte back: the store cell roundtrips. -/
 example : (evalStore 4 Memory.empty Context.empty
     (.refStore (.refCreate (.lit (.int 0)) .iso .intType)
       (.lit (.int 7)) .intType)).map
-    (fun r => (r.2.readByte ⟨0⟩ 0)) = some (some (MemByte.value 7)) := rfl
+    (fun r => (r.2.readByte ⟨0⟩ 0)) = some (some (MemByte.value 7)) := by
+  simp [evalStore] <;> rfl
 
 /-- Freeing marks the block freed. -/
 example : (evalStore 3 Memory.empty Context.empty
     (.refFree (.refCreate (.lit (.int 0)) .iso .intType))).map
     (fun r => r.2.getBlock? ⟨0⟩ |>.map (·.isAllocated)) =
-    some (some false) := rfl
+    some (some false) := by native_decide
 
 end Morph.StoreEval

@@ -470,23 +470,14 @@ theorem evalWithFuel_map_agree
       obtain ⟨rfl, rfl⟩ := h2'
       exact ⟨rfl, hmem⟩
 
-/-- **The two-axis theorem over the store fragment (the full-agreement
-base).** Two runs of the store-threaded evaluator from contexts agreeing
-on the attacker-visible bindings (the secret bindings may differ but
-are never read — the `hrefs` premise), stores agreeing on every block
-and the id counters (`MemAgree` under the trivial policy), return the
-same value and leave the stores in the agreement. `FirstOrder` already
-covers the five ref arms; each arm is carried by the authority lemmas
-(allocate/free/writeByte preserve `MemAgree`, the reads and the cast
-agree on equal blocks); every other arm is the frame-shaped catch-all,
-carried by `eval_low_agree` plus the store-threading. The
-general-policy version (the attacker-visible blocks only, the minted
-ids tracked so their fresh blocks stay identical) is the recorded next
-slice. -/
-theorem evalStore_low_agree_full (fuel : Nat)
-    (l : String → Morph.Specs.TaintFlow.Label)
-    (ctx1 ctx2 : Morph.Executable.Context) (hlow : CtxAgreeLow l ctx1 ctx2) :
-    ∀ (e : Syntax.Expr), FirstOrder e →
+/-- The size form of the low-agreement theorem: the induction is on the
+expression's size with the fuel quantified inside, so the block arm's
+tail recursion (at `fuel + 1`, over a smaller expression) is in the IH's
+scope — the fuel induction could not give that. -/
+theorem evalStore_low_agree_size (n : Nat)
+    (l : String → Morph.Specs.TaintFlow.Label) :
+    ∀ (ctx1 ctx2 : Morph.Executable.Context), CtxAgreeLow l ctx1 ctx2 →
+      ∀ (fuel : Nat) (e : Syntax.Expr), sizeOf e < n → FirstOrder e →
       (∀ n ∈ fvars e, Morph.Specs.TaintFlow.Label.le (l n)
         Morph.Specs.TaintFlow.Label.pub) →
       ∀ (m1 m2 : Memory), MemAgree (fun _ => true) m1 m2 →
@@ -494,12 +485,14 @@ theorem evalStore_low_agree_full (fuel : Nat)
           evalStore fuel m1 ctx1 e = some (v1, m1') →
           evalStore fuel m2 ctx2 e = some (v2, m2') →
           v1 = v2 ∧ MemAgree (fun _ => true) m1' m2' := by
-  induction fuel generalizing ctx1 ctx2 with
+  induction n with
   | zero =>
-      intro e hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
-      simp [evalStore] at h1
-  | succ fuel ih =>
-      intro e hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
+      intro ctx1 ctx2 hlow fuel e hn hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
+      omega
+  | succ n ih =>
+      intro ctx1 ctx2 hlow fuel e hn hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
+      rcases fuel with _ | fuel
+      · simp [evalStore] at h1
       cases e with
       | bvar n =>
           simp only [evalStore] at h1 h2
@@ -546,6 +539,8 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | refCreate a cap t =>
           cases hfo with
           | refCreate _ _ _ hsub =>
+              have hEq : sizeOf (Syntax.Expr.refCreate a cap t)
+                  = 1 + sizeOf a + sizeOf cap + sizeOf t := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -560,7 +555,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsub
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
@@ -581,6 +576,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | refLoad a =>
           cases hfo with
           | refLoad _ hsub =>
+              have hEq : sizeOf (Syntax.Expr.refLoad a) = 1 + sizeOf a := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -595,7 +591,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsub
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
@@ -622,6 +618,8 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | refStore a v t =>
           cases hfo with
           | refStore _ _ _ hsuba hsubv =>
+              have hEq : sizeOf (Syntax.Expr.refStore a v t)
+                  = 1 + sizeOf a + sizeOf v + sizeOf t := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -636,7 +634,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsuba
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsuba
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact List.mem_append.mpr (Or.inl hn)))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
@@ -659,7 +657,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                                       rw [hsub4] at h2
                                       simp only [Bind.bind, Option.bind_some] at h2
                                       obtain ⟨hvv, hmagree2⟩ :=
-                                        ih ctx1 ctx2 hlow v hsubv
+                                        ih ctx1 ctx2 hlow fuel v (by have h' := hn; rw [hEq] at h'; omega) hsubv
                                           (fun n hn => hrefs n (by
                                             simp only [fvars]; exact List.mem_append.mpr (Or.inr hn)))
                                           nm1 nm2 hmagree vv1 vv2 nm3 nm4 hsub3 hsub4
@@ -678,6 +676,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | refFree a =>
           cases hfo with
           | refFree _ hsub =>
+              have hEq : sizeOf (Syntax.Expr.refFree a) = 1 + sizeOf a := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -692,7 +691,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsub
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
@@ -711,6 +710,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | refCast a cap =>
           cases hfo with
           | refCast _ _ hsub =>
+              have hEq : sizeOf (Syntax.Expr.refCast a cap) = 1 + sizeOf a + sizeOf cap := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -725,7 +725,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsub
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsub
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact hn))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
@@ -734,6 +734,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
       | let_ a b =>
           cases hfo with
           | let_ _ _ hsubA hsubB =>
+              have hEq : sizeOf (Syntax.Expr.let_ a b) = 1 + sizeOf a + sizeOf b := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 a with
               | none => rw [hsub1] at h1; simp at h1
@@ -748,20 +749,22 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow a hsubA
+                        ih ctx1 ctx2 hlow fuel a (by have h' := hn; rw [hEq] at h'; omega) hsubA
                           (fun n hn => hrefs n (by
                             simp only [fvars]; exact List.mem_append.mpr (Or.inl hn)))
                           m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
                       rw [← hav] at h2
                       have hlow2 : CtxAgreeLow l (ctx1.pushBv av1) (ctx2.pushBv av1) :=
                         CtxAgreeLow_pushBv hlow av1
-                      exact ih _ _ hlow2 b hsubB
+                      exact ih _ _ hlow2 fuel b (by have h' := hn; rw [hEq] at h'; omega) hsubB
                         (fun n hn => hrefs n (by
                           simp only [fvars]; exact List.mem_append.mpr (Or.inr hn)))
                         nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
       | ifThenElse c t f =>
           cases hfo with
           | ifThenElse _ _ _ hsubC hsubT hsubF =>
+              have hEq : sizeOf (Syntax.Expr.ifThenElse c t f)
+                  = 1 + sizeOf c + sizeOf t + sizeOf f := by simp
               simp only [evalStore] at h1 h2
               cases hsub1 : evalStore fuel m1 ctx1 c with
               | none => rw [hsub1] at h1; simp at h1
@@ -776,7 +779,7 @@ theorem evalStore_low_agree_full (fuel : Nat)
                       rw [hsub2] at h2
                       simp only [Bind.bind, Option.bind_some] at h2
                       obtain ⟨hav, hmagree⟩ :=
-                        ih ctx1 ctx2 hlow c hsubC
+                        ih ctx1 ctx2 hlow fuel c (by have h' := hn; rw [hEq] at h'; omega) hsubC
                           (fun n hn => hrefs n (by
                             simp only [fvars]
                             exact List.mem_append.mpr
@@ -788,12 +791,12 @@ theorem evalStore_low_agree_full (fuel : Nat)
                           cases v with
                           | bool bl =>
                               cases bl
-                              · exact ih ctx1 ctx2 hlow f hsubF
+                              · exact ih ctx1 ctx2 hlow fuel f (by have h' := hn; rw [hEq] at h'; omega) hsubF
                                   (fun n hn => hrefs n (by
                                     simp only [fvars]
                                     exact List.mem_append.mpr (Or.inr hn)))
                                   nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
-                              · exact ih ctx1 ctx2 hlow t hsubT
+                              · exact ih ctx1 ctx2 hlow fuel t (by have h' := hn; rw [hEq] at h'; omega) hsubT
                                   (fun n hn => hrefs n (by
                                     simp only [fvars]
                                     exact List.mem_append.mpr
@@ -801,12 +804,92 @@ theorem evalStore_low_agree_full (fuel : Nat)
                                   nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
                           | _ => simp at h1 h2
                       | _ => simp at h1 h2
+      | block es =>
+          have hfoall : ∀ x ∈ es, FirstOrder x := by cases hfo; assumption
+          have hEqB : sizeOf (Syntax.Expr.block es) = 1 + sizeOf es := by simp
+          have hszE : sizeOf es < n := by omega
+          cases es with
+          | nil =>
+              try rw [show (fuel : Nat) + 1 = fuel.succ from rfl] at h1 h2
+              rw [evalStore_block_nil] at h1 h2
+              obtain ⟨rfl, rfl⟩ := h1
+              obtain ⟨rfl, rfl⟩ := h2
+              exact ⟨rfl, hmem⟩
+          | cons e' es' =>
+              have hEqC : sizeOf (e' :: es') = 1 + sizeOf e' + sizeOf es' := by simp
+              have hEqB2 : sizeOf (Syntax.Expr.block es') = 1 + sizeOf es' := by simp
+              have hfo1 : FirstOrder e' := hfoall e' (by simp)
+              have hfo2 : ∀ x ∈ es', FirstOrder x :=
+                fun x hx => hfoall x (List.mem_cons_of_mem _ hx)
+              have he'1 : sizeOf e' < n := by omega
+              have hszT : sizeOf (Syntax.Expr.block es') < n := by omega
+              have hpub1 : ∀ n' ∈ fvars e', Morph.Specs.TaintFlow.Label.le (l n')
+                  Morph.Specs.TaintFlow.Label.pub :=
+                fun n' hn' => hrefs n' (by
+                  exact List.mem_append.mpr (Or.inl hn'))
+              have hpubT : ∀ n' ∈ fvars (Syntax.Expr.block es'),
+                  Morph.Specs.TaintFlow.Label.le (l n')
+                  Morph.Specs.TaintFlow.Label.pub :=
+                fun n' hn' => hrefs n' (by
+                  exact List.mem_append.mpr (Or.inr hn'))
+              cases es' with
+              | nil =>
+                  -- the singleton block: the element decides, store threaded
+                  try rw [show (fuel : Nat) + 1 = fuel.succ from rfl] at h1 h2
+                  rw [evalStore_block_singleton] at h1 h2
+                  exact ih ctx1 ctx2 hlow fuel e' (by have h' := hn; rw [hEqB, hEqC] at h'; omega) hfo1 hpub1
+                    m1 m2 hmem v1 v2 m1' m2' h1 h2
+              | cons e'' es'' =>
+                  -- the ≥2 block: the head is discarded (its agreement still
+                  -- yields the store agreement), the tail block recursed at
+                  -- `fuel + 1` over a smaller expression
+                  try rw [show (fuel : Nat) + 1 = fuel.succ from rfl] at h1 h2
+                  rw [evalStore_block_cons] at h1 h2
+                  cases hsub1 : evalStore fuel m1 ctx1 e' with
+                  | none => rw [hsub1] at h1; simp at h1
+                  | some p1 =>
+                      obtain ⟨av1, nm1⟩ := p1
+                      rw [hsub1] at h1
+                      simp only [Bind.bind, Option.bind_some] at h1
+                      cases hsub2 : evalStore fuel m2 ctx2 e' with
+                      | none => rw [hsub2] at h2; simp at h2
+                      | some p2 =>
+                          obtain ⟨av2, nm2⟩ := p2
+                          rw [hsub2] at h2
+                          simp only [Bind.bind, Option.bind_some] at h2
+                          obtain ⟨_, hmagree⟩ :=
+                            ih ctx1 ctx2 hlow fuel e' (by have h' := hn; rw [hEqB, hEqC] at h'; omega) hfo1 hpub1
+                              m1 m2 hmem av1 av2 nm1 nm2 hsub1 hsub2
+                          obtain ⟨hval, hmagree2⟩ :=
+                            ih ctx1 ctx2 hlow (fuel + 1)
+                              (Syntax.Expr.block (e'' :: es''))
+                              (by have h' := hn; rw [hEqB, hEqC] at h'; rw [hEqB2]; omega)
+                              (FirstOrder.block (e'' :: es'') hfo2) hpubT
+                              nm1 nm2 hmagree v1 v2 m1' m2' h1 h2
+                          exact ⟨hval, hmagree2⟩
       | _ =>
           -- the frame-shaped catch-all: the pure evaluator decides, the
           -- store threads unchanged
           simp only [evalStore] at h1 h2
           exact evalWithFuel_map_agree l ctx1 ctx2 hlow hfo hrefs
             m1 m2 hmem v1 v2 m1' m2' h1 h2
+
+/-- The low-agreement theorem at its original (fuel-outer) signature —
+the size form's corollary. Every downstream consumer keeps its scope. -/
+theorem evalStore_low_agree_full (fuel : Nat)
+    (l : String → Morph.Specs.TaintFlow.Label)
+    (ctx1 ctx2 : Morph.Executable.Context) (hlow : CtxAgreeLow l ctx1 ctx2) :
+    ∀ (e : Syntax.Expr), FirstOrder e →
+      (∀ n ∈ fvars e, Morph.Specs.TaintFlow.Label.le (l n)
+        Morph.Specs.TaintFlow.Label.pub) →
+      ∀ (m1 m2 : Memory), MemAgree (fun _ => true) m1 m2 →
+        ∀ v1 v2 : Syntax.Expr, ∀ m1' m2' : Memory,
+          evalStore fuel m1 ctx1 e = some (v1, m1') →
+          evalStore fuel m2 ctx2 e = some (v2, m2') →
+          v1 = v2 ∧ MemAgree (fun _ => true) m1' m2' :=
+  fun e hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2 =>
+    evalStore_low_agree_size (sizeOf e + 1) l ctx1 ctx2 hlow fuel e
+      (Nat.lt_succ_self _) hfo hrefs m1 m2 hmem v1 v2 m1' m2' h1 h2
 
 /-! ## The general-policy form (split by the initial counter) -/
 
