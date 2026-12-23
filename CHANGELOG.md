@@ -51,6 +51,33 @@ First versioned release: the `morph` CLI over the verified pipeline.
 - Statement `let` takes no type annotation; the pretty-printer drops the
   elaborator's placeholder type so output stays in surface syntax.
 
+## [Unreleased] — 2026-12-23: the block arm lands in the store evaluator
+
+### Added
+
+- `evalStore`'s block arm (the nested-ref container semantics): the
+  well-founded definition (`termination_by (fuel, sizeOf e)`) with the
+  inlined block arm — the head discarded, the tail recursed at
+  `fuel + 1`, element-for-element aligned with the pure evaluator's
+  `.block`. All gates green: 58/58 corpus, 58/58 conformance over 36
+  features, 6/6 store rows, 50/50 native, the full Lean suite exit 0,
+  0 sorries.
+- The size-form frame and low-agreement theorems
+  (`evalStore_frame_size`, `evalStore_low_agree_size`) with the block
+  case proved; the original fuel-outer signatures kept as corollaries.
+- The named block equations (`evalStore_block_nil`/`_singleton`/
+  `_cons`) and `getLast!_cons_cons_id` as reusable helpers.
+- `scripts/proof-loop.sh` + `docs/PROOF-LOOP.md`: the hosting01 proof
+  loop codified with the WF pitfalls encoded.
+
+### Changed
+
+- The D-5 conditional resolved: the block arm rides in the 1.0 frozen
+  surface (the freeze list); `forLoop` stays out. The audit packet's
+  known issues amended.
+- The WF proof conventions recorded in the ledger (the split-simp rule
+  first among them).
+
 ## [Unreleased] — loops 113–118: verification hygiene + G-6 analysis + CI repair
 
 ### Fixed
