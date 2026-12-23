@@ -17,6 +17,10 @@
 # Usage:
 #   scripts/check-gates.sh                # run the build, then the link gates
 #   scripts/check-gates.sh BUILD_LOG      # reuse an existing lake build log
+#   scripts/check-gates.sh --build-only BUILD_LOG
+#                                        # build-quality gates only (CI runs the
+#                                        # cross-reference and spec-tools gates
+#                                        # in the spec-validation workflow)
 #
 # Reusing a log is what the pre-commit hook does: it has just built, and
 # rebuilding would double the hook's cost.
@@ -42,6 +46,11 @@ cleanup() {
 trap cleanup EXIT
 
 # --- Gate 1: build ----------------------------------------------------------
+BUILD_ONLY=0
+if [ "${1:-}" = "--build-only" ]; then
+    BUILD_ONLY=1
+    shift
+fi
 BUILD_LOG="${1:-}"
 if [ -n "$BUILD_LOG" ] && [ -f "$BUILD_LOG" ]; then
     note "[1/3] Using build log $BUILD_LOG"
@@ -94,6 +103,10 @@ if [ -n "$STUB_HITS" ]; then
     fail "spec stubs ('example : True := trivial')"
 fi
 
+if [ "$BUILD_ONLY" -eq 1 ]; then
+    note "[2/3] --build-only: cross-reference gate skipped (spec-validation runs it)."
+    note "[3/3] --build-only: spec-tools link gate skipped (spec-validation runs it)."
+else
 # --- Gate 2: cross-references ----------------------------------------------
 note "[2/3] Validating imports, markdown links, and ADR references..."
 XREF_LOG=$(mktemp /tmp/morph_gates_xref_XXXXXX.log)
@@ -132,6 +145,7 @@ if [ -n "$SPEC_TOOLS" ]; then
     rm -f "$LINK_LOG"
 else
     note "[3/3] spec-tools not installed (skipped; gate 2 still covers links)."
+fi
 fi
 
 # --- Summary ---------------------------------------------------------------
