@@ -11,7 +11,7 @@ everything stays 1.x unless explicitly pulled in.
 `docs/FREEZE-1.0.md` (the freeze list, refreshed at `d7856d8`).
 
 **Gates at the evidence point** (`e5d2f7a`): 50/50 native, 58/58
-corpus, 6/6 store rows, 58/58 conformance over 36 features, 0 sorries,
+corpus, 8/8 store rows, 58/58 conformance over 36 features, 0 sorries,
 full Lean suite exit 0 (hosting01), all LSP features demonstrated in a
 real Neovim session.
 

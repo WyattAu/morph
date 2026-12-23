@@ -7,3 +7,5 @@ store_fresh.hum	0
 store_arith.hum	6
 store_alias.hum	5
 store_cast.hum	0
+store_two_refs.hum	3
+store_alias_write.hum	9

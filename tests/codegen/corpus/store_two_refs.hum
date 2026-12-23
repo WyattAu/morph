@@ -1,0 +1,5 @@
+let a = refCreate 1 iso int;
+let b = refCreate 1 iso int;
+refStore a 3 int;
+refStore b 4 int;
+refLoad a

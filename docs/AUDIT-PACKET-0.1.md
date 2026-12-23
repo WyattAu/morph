@@ -13,7 +13,7 @@ with the release materials (see `docs/AUDIT-INVITES-0.1.md`).
 > its known issues, in the enumerate-and-demonstrate format
 > (`docs/RATTLE-ANALYSIS.md` records the external comparison that
 > motivated the format). The S9 metrics stand for the pipeline core; the
-> Stage D gates (58/58 conformance, 6/6 store rows, 0 sorries, full Lean
+> Stage D gates (58/58 conformance, 8/8 store rows, 0 sorries, full Lean
 > suite exit 0) are re-verified per landing in
 > `docs/BUILD-FIRST-LEDGER.md`.
 

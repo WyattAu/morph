@@ -7,7 +7,7 @@
 - Evidence base: the gates below ran at commit `334fe38`
   (21/21 native, 29/29 corpus, 0 sorry, full Lean suite exit 0);
   re-verified green at `13d1c52` (22/22 native, 30/30 corpus); current
-  at `e5d2f7a`: 50/50 native, 58/58 corpus, 6/6 store rows, 58/58
+  at `e5d2f7a`: 50/50 native, 58/58 corpus, 8/8 store rows, 58/58
   conformance over 36 features, 0 sorry, full Lean suite exit 0 (the
   Lean suite now builds on hosting01 per the fleet's Lean rule). Every
   landing since is documented in `docs/BUILD-FIRST-LEDGER.md` and
