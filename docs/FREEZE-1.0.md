@@ -80,9 +80,10 @@
   the per-block rights record with its access gates, the cast
   attenuation, rights monotonicity, OCap noninterference (contexts
   included) and evaluator-level `HeapSafe` preservation. The store
-  evaluator's container arms carry the pre-committed D-5 conditional
-  (2026-12-19): **if the `block` arm lands green before the 0.1.0 tag,
-  it rides in the frozen surface; `forLoop` stays out regardless** —
+  evaluator's container arms carried the pre-committed D-5 conditional
+  (2026-12-19), now RESOLVED: **the `block` arm landed green
+  (2026-12-23, merged at `649ce4e`) before the 0.1.0 tag, so it rides
+  in the frozen surface; `forLoop` stays out** —
   the ninth pass proved the arm's architecture at the definitions
   level and localized the remainder to a tactical fix
   (`docs/BUILD-FIRST-LEDGER.md`, the ninth pass + addendum). Lands after

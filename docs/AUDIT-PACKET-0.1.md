@@ -135,8 +135,11 @@ trust base, in the same spirit:
    proved store-threading arms; `forLoop` remains a D-9 placeholder (the
    catch-all delegates to the pure evaluator — no store threading;
    documented, not hidden). Nested ref semantics inside `forLoop` bodies
-   must not be relied on. The `block` arm is the project's hardest open
-   proof; its placeholder state at this refresh is the same catch-all.
+   must not be relied on. The `block` arm LANDED (2026-12-23, merged at
+   `649ce4e`): it is now a proved store-threading arm (the store
+   evaluator's block case and the low-agreement theorem's block case
+   are machine-checked; the frame's size-form induction). `forLoop`
+   remains the placeholder.
 5. **Fuel-boundary behavior**: the store evaluator consumes fuel per
    dispatch level; expressions at their fuel boundary return `none` on
    both the pure and store-threaded sides (verified executably,
