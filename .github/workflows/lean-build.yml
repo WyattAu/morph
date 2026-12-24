@@ -8,6 +8,8 @@ on:
       - 'lakefile.lean'
       - 'lean-toolchain'
       - 'lean-statement-manifest.json'
+      - 'scripts/lean-import-graph.py'
+      - 'scripts/check-import-boundaries.py'
       - 'scripts/lean-statement-hash.py'
       - '.github/workflows/lean-build.yml'
   pull_request:
@@ -17,6 +19,8 @@ on:
       - 'lakefile.lean'
       - 'lean-toolchain'
       - 'lean-statement-manifest.json'
+      - 'scripts/lean-import-graph.py'
+      - 'scripts/check-import-boundaries.py'
       - 'scripts/lean-statement-hash.py'
       - '.github/workflows/lean-build.yml'
   # Hand-trigger for sprints with no watched-path change (YEAR1-SPRINTS rule 1).
@@ -84,6 +88,13 @@ jobs:
       # the aggregator unwind lands and the exit code can graduate
       continue-on-error: true
       run: python3 scripts/lean-import-graph.py --pkg . --top 15 --cascade-budget 100
+
+    - name: Check import boundaries
+      # blocking: cycles, LP-9 production->proof edges, transitive
+      # Specs->Proofs reachability, LP-15 test layering, umbrella imports,
+      # and the direct fan-out budget. LP-11 aggregator/cross-domain debt
+      # is advisory here until --strict can graduate with the unwind.
+      run: python3 scripts/check-import-boundaries.py --pkg . --top 15
 
     - name: Check statement manifest
       run: python3 scripts/lean-statement-hash.py --pkg . --check lean-statement-manifest.json

@@ -138,6 +138,17 @@ cache already keys on `lean-toolchain`, `lakefile.lean` and
 Done when: a PR editing one proof module builds its affected set, and the
 log shows the module count.
 
+### Import-boundary gate
+
+`scripts/check-import-boundaries.py` turns the invariants above into a
+blocking CI check: no import cycles, no production-to-proof edges
+(LP-9), no transitive `Morph.Specs` → proof reachability, test modules
+remain leaves (LP-15), no umbrella-root imports, and no module exceeds
+25 direct internal imports. LP-11 debt (proof aggregators imported by
+other proofs, cross-domain proof imports, and tiny wide-fan-out stubs)
+is reported as advisory; `--strict` promotes it to a failure when the
+aggregator unwind lands.
+
 ### Phase 1: LP-9 leaks, lowest risk first
 
 1. **Store family.** Extract the statements the stores cite (starting
@@ -186,6 +197,7 @@ LEAN-PKG.
 ## Verification commands
 
 ```bash
+python3 scripts/check-import-boundaries.py --pkg . --top 15
 python3 scripts/lean-import-graph.py --pkg . --top 15
 python3 scripts/lean-import-graph.py --pkg . --changed <file> --json
 python3 ~/dev/src/github.com/WyattAu/engineering-standards/scripts/check-lean-pkg.py --root ~/dev/src/github.com/WyattAu
