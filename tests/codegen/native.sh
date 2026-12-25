@@ -47,27 +47,34 @@ trap 'rm -rf "$TMP"' EXIT
 total=0
 bad=0
 
+fail_case() {
+  bad=$((bad + 1))
+  echo "MISMATCH $1: $2"
+  echo "  replay: ONLY=$1 bash tests/codegen/native.sh"
+}
+
 while IFS=$'\t' read -r file want; do
   case "$file" in \#*|"") continue ;; esac
+  if [ -n "${ONLY:-}" ] && [ "$file" != "$ONLY" ]; then continue; fi
   total=$((total + 1))
   cp "$DIR/corpus/$file" "$TMP/$file"
 
   if ! "$LEAN_BIN" build --codegen=cranelift "$TMP/$file" >/dev/null 2>&1; then
-    bad=$((bad + 1)); echo "MISMATCH $file: morph build rejected it"; continue
+    fail_case "$file" "morph build rejected it"; continue
   fi
   if ! "$CLIF_BIN" "$TMP/${file%.hum}.clif" >/dev/null 2>&1; then
-    bad=$((bad + 1)); echo "MISMATCH $file: morph-clif failed on the artifact"; continue
+    fail_case "$file" "morph-clif failed on the artifact"; continue
   fi
   exe="$TMP/${file%.hum}-native"
   if [ ! -x "$exe" ]; then
-    bad=$((bad + 1)); echo "MISMATCH $file: no native executable"; continue
+    fail_case "$file" "no native executable"; continue
   fi
   got=$("$exe" < /dev/null)
   # `want` encodes newlines as the two characters \n (print programs print
   # more than the final value); %b decodes them.
   want_dec=$(printf '%b' "$want")
   if [ "$got" != "$want_dec" ]; then
-    bad=$((bad + 1)); echo "MISMATCH $file: native printed '$got', lean says '$want_dec'"
+    fail_case "$file" "native printed '$got', lean says '$want_dec'"
     continue
   fi
   echo "ok       $file: native $got = lean $want"

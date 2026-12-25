@@ -51,49 +51,58 @@ trap 'rm -rf "$TMP"' EXIT
 total=0
 bad=0
 
+fail_case() {
+  bad=$((bad + 1))
+  echo "MISMATCH $1: $2"
+  echo "  replay: ONLY=$1 bash tests/codegen/store-native.sh"
+}
+
 # --- agreement rows: oracle value == manifest value == native value ---
 while IFS=$'\t' read -r file want; do
   case "$file" in \#*|"") continue ;; esac
+  if [ -n "${ONLY:-}" ] && [ "$file" != "$ONLY" ]; then continue; fi
   total=$((total + 1))
   cp "$DIR/corpus/$file" "$TMP/$file"
 
   got_oracle=$("$LEAN_BIN" run --store "$TMP/$file" </dev/null 2>/dev/null)
   if [ "$got_oracle" != "$want" ]; then
-    bad=$((bad + 1)); echo "MISMATCH $file: oracle printed '$got_oracle', manifest says '$want'"
+    fail_case "$file" "oracle printed '$got_oracle', manifest says '$want'"
     continue
   fi
 
   if ! "$LEAN_BIN" build --codegen=cranelift "$TMP/$file" >/dev/null 2>&1; then
-    bad=$((bad + 1)); echo "MISMATCH $file: morph build rejected it"
+    fail_case "$file" "morph build rejected it"
     continue
   fi
   if ! "$CLIF_BIN" "$TMP/${file%.hum}.clif" >/dev/null 2>&1; then
-    bad=$((bad + 1)); echo "MISMATCH $file: morph-clif failed on the artifact"
+    fail_case "$file" "morph-clif failed on the artifact"
     continue
   fi
   exe="$TMP/${file%.hum}-native"
   got_native=$("$exe" </dev/null 2>/dev/null)
   if [ "$got_native" != "$want" ]; then
-    bad=$((bad + 1)); echo "MISMATCH $file: native printed '$got_native', lean says '$want'"
+    fail_case "$file" "native printed '$got_native', lean says '$want'"
     continue
   fi
   echo "ok       $file: native $got_native = lean $got_oracle"
 done < "$DIR/store-manifest.tsv"
 
 # --- the freed-load row: oracle stuck, native -1 (the error channel) ---
+if [ -z "${ONLY:-}" ] || [ "$ONLY" = "store_freed.hum" ]; then
 total=$((total + 1))
 f="$DIR/corpus/store_freed.hum"
 cp "$f" "$TMP/store_freed.hum"
 if "$LEAN_BIN" run --store "$TMP/store_freed.hum" </dev/null >/dev/null 2>&1; then
-  bad=$((bad + 1)); echo "MISMATCH store_freed.hum: oracle should be stuck (load of a freed ref)"
+  fail_case "store_freed.hum" "oracle should be stuck (load of a freed ref)"
 fi
 "$LEAN_BIN" build --codegen=cranelift "$TMP/store_freed.hum" >/dev/null 2>&1 \
   && "$CLIF_BIN" "$TMP/store_freed.clif" >/dev/null 2>&1
 got=$(("$TMP/store_freed-native" </dev/null 2>/dev/null) || echo "?")
 if [ "$got" != "-1" ]; then
-  bad=$((bad + 1)); echo "MISMATCH store_freed.hum: native should print the refusal -1, got '$got'"
+  fail_case "store_freed.hum" "native should print the refusal -1, got '$got'"
 else
   echo "ok       store_freed.hum: oracle stuck = native -1 (refusal)"
+fi
 fi
 
 echo "---"

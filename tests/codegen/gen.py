@@ -21,6 +21,7 @@ remain the full gates (this script does not compile or run artifacts).
 """
 
 import argparse
+import os
 import json
 import subprocess
 import sys
@@ -88,12 +89,16 @@ def main():
     # 1. the accepted corpus: `morph run` must print the recorded value
     rows, comments = read_tsv(MANIFEST)
     new_rows = []
+    only = os.environ.get("ONLY", "")
     for f, want in rows:
+        if only and f != only:
+            new_rows.append((f, want)); continue
         code, got = run_accept(binary, f)
         ok = code == 0 and got == decode(want)
         if not ok:
             bad += 1
             print(f"MISMATCH corpus/{f}: run printed {got!r}, want {decode(want)!r}")
+            print(f"  replay: ONLY={f} bash tests/codegen/conformance.sh")
         new_rows.append((f, want if ok else got.replace("\n", "\\n")))
         cases.append({"file": f"corpus/{f}", "kind": "accept", "ok": ok})
     if not args.check and new_rows != rows:
@@ -103,11 +108,14 @@ def main():
     rows, comments = read_tsv(REJECTS)
     new_rows = []
     for f, want in rows:
+        if only and f != only:
+            new_rows.append((f, want)); continue
         code, got = run_reject(binary, f)
         ok = code == 1 and got == want
         if not ok:
             bad += 1
             print(f"MISMATCH rejects/{f}: exit {code}, stderr {got!r}, want {want!r}")
+            print(f"  replay: ONLY={f} bash tests/codegen/conformance.sh")
         new_rows.append((f, want if ok else got))
         cases.append({"file": f"rejects/{f}", "kind": "reject", "ok": ok})
     if not args.check and new_rows != rows:
@@ -131,7 +139,7 @@ def main():
             bad += 1
             print(f"EMPTY feature {feat}: no case")
 
-    total = len(read_tsv(MANIFEST)[0]) + len(read_tsv(REJECTS)[0])
+    total = len(cases) if only else len(read_tsv(MANIFEST)[0]) + len(read_tsv(REJECTS)[0])
 
     if args.report:
         commit = subprocess.run(
