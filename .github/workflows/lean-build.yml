@@ -132,47 +132,11 @@ jobs:
     - name: Ensure build log
       run: touch build.log
 
-    - name: Check for errors
-      run: |
-        if grep -q "error:" build.log; then
-          echo "::error::Build contains errors"
-          grep "error:" build.log
-          exit 1
-        fi
-
-    - name: Check for warnings in Morph source
-      run: |
-        MORPH_WARNINGS=$(grep "Morph/.*warning:" build.log | grep -v "warning: declaration uses 'sorry'" || true)
-        if [ -n "$MORPH_WARNINGS" ]; then
-          echo "::error::Build contains warnings in Morph source -- blocking (loop 81 zero-warning gate)"
-          echo "$MORPH_WARNINGS"
-          exit 1
-        fi
-        echo "No warnings in Morph source."
-
-    - name: Check for sorry declarations
-      run: |
-        SORRY_COUNT=$(grep -r "sorry" Morph/ --include="*.lean" | grep -v "no \`sorry\`" | grep -v "sorry placeholders" | grep -v "requires.*sorry" | wc -l)
-        echo "Sorry count: $SORRY_COUNT"
-        if [ "$SORRY_COUNT" -gt 0 ]; then
-          echo "::error::$SORRY_COUNT sorry declaration(s) found in Morph/ -- blocking"
-          grep -rn "sorry" Morph/ --include="*.lean" | grep -v "no \`sorry\`" | grep -v "sorry placeholders" | grep -v "requires.*sorry" | while read -r line; do
-            echo "::error::$line"
-          done
-          exit 1
-        fi
-        echo "No sorry declarations found."
-
-    - name: Check for spec stubs
-      id: stubs
-      run: |
-        STUB_COUNT=$(grep -r "example : True := trivial" Morph/Specs/ --include="*.lean" | wc -l)
-        echo "stub_count=$STUB_COUNT" >> $GITHUB_OUTPUT
-        if [ "$STUB_COUNT" -gt 0 ]; then
-          echo "::error::$STUB_COUNT spec stub(s) found in Morph/Specs -- blocking (loop 81 stub gate)"
-          exit 1
-        fi
-        echo "No spec stubs found."
+    - name: Build-quality gates
+      # one implementation for the hook and CI: scripts/check-gates.sh
+      # --build-only (cross-reference and spec-tools gates run in
+      # spec-validation.yml)
+      run: bash scripts/check-gates.sh --build-only build.log
 
     - name: Check spec status freshness
       run: |
