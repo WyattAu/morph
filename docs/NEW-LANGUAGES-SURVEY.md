@@ -210,6 +210,87 @@ V = verification, O = orchestration, A = adjacent, U = unclassified.
 - **Adjacent (2):** Marsha, Plumbing. **Unclassified (3):** Koru, Spec,
   Valea.
 
+## 6. Second sweep (2026-12-25): more languages, and what Morph can take
+
+A mechanism-led second pass (capabilities/effects, verified compilers,
+bootstrap transparency, deterministic simulation) found another ring
+outside both corpora above. Primary-sourced highlights:
+
+| Language/project | Distinct mechanism | Evidence posture |
+|---|---|---|
+| **Weir** | Lexically scoped effect handlers as capabilities; differential-simulation `explore` (same source, threaded/io_uring/simulated handlers); durable-execution handler with journaled answers | Lean 4 model of a checker fragment (Kernel W) proved sound w.r.t. monitors; rest tested (2,636 accept / 4,362 reject corpus with named rules); holes logged openly; LLM-written under direction |
+| **Metaxu** | Algebraic effects + modal borrow axes; interpreter *is* the semantics, every backend differentially tested byte-for-byte (output, errors, float formatting) | Working v1 claimed (~2,000 tests); differential discipline is Morph's own, independently arrived at |
+| **Bowfin** | Assurance levels `safe`/`checked`/`verified`; `deny_effects` over the transitive call graph | Verified frontend + bounded MIR interpreter today; experimental native compiler; honestly early |
+| **Forma** | Agent-trust prototype: contracts, capability-gated effects, evidence reports that distinguish tests from proofs | `UNKNOWN`/`SKIPPED` never optimistic success; interpreter primary, LLVM boundary experimental |
+| **SIGIL** (nxrobins) | Two-ring capabilities, taint lattice + algorithmic constant-time mode, Z3 confined to a guarded fragment by construction | Load-bearing compile certificates binding source→Wasm fingerprints; `docs/CLAIMS.md` as machine-checked authority; attack/CVE corpora; young, unproven in production |
+| **weft-lang/weft** | *Namesake alert:* set-theoretic types, handlers, deterministic RC, sealed `Unsafe` ring — unrelated to madmax983's Weft | Self-hosted, byte-identical bootstrap claimed on AArch64; pre-alpha |
+| **Cancho / Ferrule / Sailfin / Kaikai / Prism / Flow / Osprey** | Linear authority (Cancho, design-stage); effects+caps+scoped ownership (Ferrule α1); capability capsules, self-hosted, on hiatus (Sailfin); effects+Perceus fibers with self-host fixed point (Kaikai); deterministic-simulation spec with content-addressed core and record/replay (Prism); self-hosted effect lowering (Flow) | Mixed: design papers to working compilers; claims vary widely |
+| **Sakura / Vow** | Agent-first signatures (effects, errors, contracts); Sakura proves contracts with Z3/cvc5 cross-check and drops only proved runtime checks; Vow via ESBMC bounded checking over Cranelift | Sakura claims v1.0; Vow self-hosted with honest gap list |
+| **Mk / Fascon** | Ownership without lifetimes over LLVM (Mk, with replayable failing tests); bare-metal OS language with generational arenas and C11 emission (Fascon) | Small/young; Fascon explicitly AI-built in ~2 months |
+| **Helix / Rail / Ernos / Halis / Nyx / Bit / Lom** | Bootstrap-transparency cluster: raw-binary roots (Helix: 299-byte hex0, diverse double compile, chain ends at PTX with `ptxas` trusted-once), byte-identical self-hosting fixed points (Rail, Ernos, Halis snapshot-chain, Nyx IR-identical, Bit stage2==stage3) | Receipts and residual lists stated plainly (Helix is the standard: "commits to a run, does not prove faithful execution") |
+| **Axon / Verity / Pyrosome / VessaCC / ScanR / Brack** | Verified-compiler research: Axon (entire Lean compiler + proofs agent-written; optimizers by *credible compilation* — unproved transforms emit certificates a verified checker validates); Verity (EVM EDSL in Lean, macro elaborator trusted, boundary at Yul); Pyrosome (extensible verified compilation in Coq); VessaCC (Lean CompCert port on typed SSA); ScanR (verified low-level language + CompCert-based compiler) | Papers with mechanized cores and explicitly bounded TCBs — the ancestry Morph's Y3/Y5 certified-build items should cite |
+
+Established effect/platform anchors worth naming because the new wave
+reinvents them: **Koka** (v3.2.9, 2026-09: effect rows + handlers +
+Perceus), **Effekt**, **OCaml 5** effects, **Ante** and **Hylo**
+(ownership + effects / mutable value semantics), **Austral** and
+**Vale** (linear types / generational references).
+
+### What Morph can actually gain, ranked
+
+**Adopt now (cheap, proven patterns):**
+
+1. **A claims inventory.** SIGIL's machine-checked `CLAIMS.md` and
+   Thermite's per-obligation ladder suggest a `docs/CLAIMS.md` for Morph:
+   every public claim mapped to its evidence kind (Lean theorem /
+   differential gate / runtime check / trusted), so the audit packet's
+   trust base becomes queryable instead of prose.
+2. **Replayable gate failures.** Blood's `bt1_` tokens, Weir's coin
+   replays, Helix's receipts: every corpus/conformance/native mismatch
+   should print the exact one-line replay (script + case + seed).
+3. **Verdict vocabulary.** Chelis (`proven_modulo_real_arithmetic` vs
+   `fuzz_validated`), Bowfin (`safe`/`checked`/`verified`), Forma
+   (`UNKNOWN`/`SKIPPED` never success): label each Morph gate outcome by
+   evidence kind in the ledger and release notes.
+4. **Checker-agreement differentials.** Weft's `agree` (production
+   checker vs Datalog spec) and Metaxu's interpreter-vs-backends pattern
+   generalize Morph's gates: add an accept/reject agreement corpus
+   between the Rust borrow checker and the Lean soundness model.
+
+**Adopt at 1.x (real work, clear payoff):**
+
+5. **Credible compilation for the Cranelift path.** Axon's split —
+   verified core phases, unverified optimizers emitting certificates a
+   verified checker validates — is the pragmatic middle rung between
+   Morph's current differential-only backend and a fully verified one
+   (the Year-3 `--certify` / Year-5 `-O2` items).
+6. **Per-module verdict caching.** Blood's content-addressed store and
+   Pia's per-goal proof cache, keyed by statement hash + dependency
+   hashes: the direct attack on Morph's hosting01 round-trip latency.
+7. **Deterministic actor/store simulation.** Weir's `explore` and
+   Blood's deterministic task runner applied to Morph's actor fragment:
+   seeded interleavings over `stepActor`, replayable traces in the store
+   corpus.
+
+**Watch/research only:**
+
+8. **Bootstrap transparency gates** (Helix/Rail/Ernos byte-identical
+   fixed points, snapshot-freshness checks) as acceptance criteria for
+   Morph's Year-5 self-hosted fragment — not before the audit.
+9. **Goose's data-stack allocator** as a runtime experiment for Morph's
+   deliberately leaked string buffers: scope-exit bump freeing is a
+   memory/perf idea, not a language change, and needs its own measured
+   slice.
+10. **No-lifetime mechanisms** (Rue `inout`, Goose roots, Blood views):
+    ergonomics lessons for Morph's diagnostics and borrow-checker error
+    messages; no semantics change.
+
+**Explicit non-gains:** batteries-included surfaces, syntactic-coolness
+experiments (most of the syntactic camp), and any same-codebase verifier
+presented as a proof substitute — the wave repeatedly demonstrates that
+the interesting question is never "verified?" but "checked by what,
+trusted by whom".
+
 ## Sources
 
 - Catalogue: https://agentlanguages.dev/llms.txt and https://agentlanguages.dev/
@@ -230,4 +311,12 @@ V = verification, O = orchestration, A = adjacent, U = unclassified.
 - Millipede: https://github.com/graydon/millipede (via catalogue + docs)
 - Thermite: https://github.com/dollspace-gay/Thermite (README + THERMITE.skill.md)
 - jkindrix/blood: https://github.com/jkindrix/blood (README)
+- Second sweep: https://github.com/weir-lang/weir (README), https://github.com/anoojpatel/metaxu (README),
+  https://github.com/gregkrsak/bowfin, https://github.com/sfw/forma, https://github.com/nxrobins/sigil (README),
+  https://github.com/weft-lang/weft, https://github.com/alpibrusl/cancho, https://github.com/karol-broda/ferrule,
+  https://github.com/SailfinIO/sailfin, https://github.com/kaikailang-org/kaikai, https://sdiehl.github.io/prism/spec.html,
+  https://github.com/icantcodefyi/sakuralang, https://github.com/vow-lang/vow, https://github.com/zerodayokay/Mk-Lang,
+  https://github.com/super-clutch/Fascon-, https://github.com/Questeria/helix (README),
+  https://arxiv.org/html/2605.01660v2 (Axon), https://veritylabs.dev/papers/verity.pdf,
+  https://dl.acm.org/doi/full/10.1145/3763052 (Pyrosome)
 
