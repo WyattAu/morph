@@ -37,7 +37,7 @@ changes kind, update the row in the same commit.
 | Claim | Evidence | Anchor |
 |---|---|---|
 | Allocations/frees/writes/casts and store steps preserve `HeapSafe` | proved | `Morph/MemoryLemmas.lean`, `Morph/ClifStore.lean` (`stepStore` preservation) |
-| The executable borrow checker is sound (accepted ⇒ invariant preserved) | proved | `Borrows_preserves_WFBorrow2`, `borrowCheckInstr_bridge`, `borrowCheckInstr_sound`, `borrowCheckSeq_sound` (`Morph/Borrows.lean`) |
+| The executable borrow checker is sound (accepted ⇒ invariant preserved) | proved | `Borrows_preserves_WFBorrow2`, `borrowCheckInstr_bridge`, `borrowCheckInstr_sound`, `borrowCheckSeq_sound` (`Morph/Borrows.lean`); checker-agreement pins there. Note: the Rust compiler has no borrow checker (only the `BorrowCap` instruction) — the checker lives in Lean |
 | Borrow-checker completeness (accepts all safe programs) | **not claimed** | — |
 | Low/external observers cannot distinguish hidden-state differences (full policy) | proved | `evalStore_low_agree_full` (+ size form with block case) |
 | Taint noninterference for the first-order fragment | proved | `eval_low_agree` (`Morph/Noninterference.lean`) |

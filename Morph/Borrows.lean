@@ -773,4 +773,48 @@ example :
     (borrowCheckSeq [] [.alloc 1 .iso .intType,
       .load 3 1 .val]) = some [] := by native_decide
 
+/-! ### Checker-agreement pins
+
+The executable checker's accept/reject verdicts on whole sequences,
+mirroring the store corpus's shapes (roundtrip, cast chain, freed
+access, closure capture). Accept cases land in `some []` (no loans
+outstanding), so `WFBorrow2` of the result is the empty case proved
+below; the general preservation is `borrowCheckSeq_sound`. -/
+
+/-- Roundtrip accept: alloc → store → load → free on a fresh place,
+the `store_roundtrip.hum` shape at MIR level. -/
+example :
+    (borrowCheckSeq [] [.alloc 1 .iso .intType, .store 1 2 .iso,
+      .load 3 1 .val, .free 1]) = some [] := by native_decide
+
+/-- The accept pin's invariant: the result carries no loans, so
+`WFBorrow2` holds vacuously — the base case `borrowCheckSeq_sound`
+generalizes. -/
+example : WFBorrow2 ([] : Provenances) := by
+  intro l₁ h₁
+  simp at h₁
+
+/-- Cast-chain accept: alloc → cast (attenuate) → load. -/
+example :
+    (borrowCheckSeq [] [.alloc 1 .iso .intType, .cast 2 1 .val,
+      .load 3 1 .val]) = some [] := by native_decide
+
+/-- Mid-sequence refusal: a passing prefix does not rescue a later
+conflicting store; the first refusal refuses the rest. -/
+example :
+    (borrowCheckSeq [{ place := .base 1, cap := .iso, lifetime := 0 }]
+      [.const 4 (.int 0), .store 1 2 .iso]) = none := by native_decide
+
+/-- Closure capture conflict: capturing a place under an outstanding
+`iso` loan refuses at the `allocClosure` itself. -/
+example :
+    (borrowCheckSeq [{ place := .base 1, cap := .iso, lifetime := 0 }]
+      [.allocClosure 7 "f" [1]]) = none := by native_decide
+
+/-- Closure loan then store: the captured place carries the closure's
+`iso` loan, so a direct store afterwards refuses. -/
+example :
+    (borrowCheckSeq [] [.allocClosure 7 "f" [1],
+      .store 1 2 .iso]) = none := by native_decide
+
 end Morph.Borrows
